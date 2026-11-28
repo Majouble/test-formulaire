@@ -95,6 +95,10 @@
         <div class="bandeau-veille" id="bandeau-veille" role="status" hidden></div>
         <div class="bandeau-campagne" id="bandeau-campagne" role="status" hidden></div>
         <div class="bandeau-visa" id="bandeau-visa" role="status" hidden></div>
+        <section id="demandes-accueil" aria-labelledby="titre-demandes" hidden>
+          <h2 id="titre-demandes">Demandes de compléments</h2>
+          <div id="demandes-liste"></div>
+        </section>
         <div class="portes">
           <button type="button" class="porte porte-nouveau" id="porte-nouveau">
             <svg
@@ -256,6 +260,16 @@
               hidden
             >
               Visas
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="onglet-complements"
+              aria-controls="panneau-complements"
+              aria-selected="false"
+              hidden
+            >
+              Compléments
             </button>
           </nav>
 
@@ -562,6 +576,28 @@
               <div class="actions">
                 <button type="submit" class="primaire">Enregistrer le visa académique</button>
                 <span class="statut" id="statut-aca" role="status"></span>
+              </div>
+            </form>
+          </section>
+
+          <!-- ===== Compléments : éléments réservés aux services (partie de rôle « r » du formulaire) ===== -->
+          <section id="panneau-complements" role="tabpanel" aria-labelledby="onglet-complements" hidden>
+            <!-- Données structurelles demandées aux services (colonnes du référentiel, carte de l'administration › Référentiel) -->
+            <div id="bloc-structurel" hidden>
+              <h2>
+                Données de l'établissement <span class="pastille pastille-a-completer" id="nb-structurel" hidden></span>
+              </h2>
+              <p class="note" id="note-structurel"></p>
+              <div id="champs-structurel"></div>
+              <p class="statut" id="statut-structurel" role="status"></p>
+            </div>
+            <form id="form-reserve" novalidate autocomplete="off">
+              <h2>Éléments réservés</h2>
+              <p class="note" id="note-reserve"></p>
+              <div id="champs-res"></div>
+              <div class="actions">
+                <button type="submit" class="primaire">Enregistrer les éléments réservés</button>
+                <span class="statut" id="statut-res" role="status"></span>
               </div>
             </form>
           </section>

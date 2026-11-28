@@ -1,19 +1,38 @@
 /* =====================================================================
    Administration v2 — onglet « Référentiel » : référentiel de l'enseignement supérieur (classeur Excel)
    ---------------------------------------------------------------------
-   Import du classeur consolidé des établissements, composantes et sites de l'ESR (onglets « Etablissements_ESR »,
-   « Campus et sites », « Sites base mouvements », « Lignes fusionnées »), lu dans le navigateur :
-   - établissements, composantes internes et sites ou campus → référentiel des établissements choisi (par défaut
-     celui du champ ESR) ; rapprochement par identifiant ETAB-xxxx, puis UAI, puis nom ; « Établissement de
-     rattachement » → colonne Rattachement (référence vers la même table) ;
-   - campus et sites → référentiel des sites (repris s'il existe, sinon Referentiel_sites créée) ; rapprochement par
-     identifiant SITE-xxxx, puis établissement et nom ;
+   Import du classeur consolidé des établissements, composantes et sites de l'ESR, lu dans le navigateur.
+   Deux formats : v7 (onglets « Établissements », « Sites », « Lignes retirées », règle des 3 questions appliquée dans
+   le classeur) et l'ancien format (« Etablissements_ESR », « Campus et sites », « Sites base mouvements »,
+   « Lignes fusionnées »).
+   - établissements et composantes internes → référentiel des établissements choisi (par défaut celui du champ ESR) ;
+     rapprochement par identifiant ETAB-xxxx (ETAB-A…, ETAB-L…, ETAB-N… compris), puis UAI, puis nom ;
+     « Établissement de rattachement » → colonne Rattachement (référence vers la même table), écrite pour les
+     composantes et effacée pour les lignes de niveau « Établissement » ; « Membre de » → liste de références
+     (EPE, IEP rattachés, périmètres partiels) ; « Siège » → référence vers le référentiel des sites ;
+   - sites → référentiel des sites (repris s'il existe, sinon Referentiel_sites créée) ; rapprochement par
+     identifiant SITE-xxxx, puis établissement et nom ; l'établissement d'un site est toujours la personne morale,
+     la composante va dans « Composante concernée » ;
    - sites saisis dans la base d'octobre → table Sites_correspondances (libellé saisi → site, « Validé ») ;
-   - lignes fusionnées : la ligne existante absorbée est marquée (colonne Etat) et, sur option, les références qui y
-     renvoient (signalements…) sont reportées sur l'établissement conservé.
+   - lignes retirées (ou fusionnées) : la ligne existante est marquée (colonnes État et Remplacé par) et, sur option,
+     les références qui y renvoient (signalements, sites…) sont reportées sur l'établissement qui la remplace.
+   Le widget n'applique aucune règle de classement : la règle des 3 questions (une personne morale = un
+   établissement) est appliquée dans le classeur. L'ancienne règle « une école d'ingénieurs compte pour un
+   établissement » (clé regles_esr) est abandonnée depuis la 2.56.
    Rien n'est supprimé, une cellule vide du classeur n'efface rien, une colonne formule n'est jamais écrite.
    Les établissements sans coordonnées prennent celles d'un de leurs sites situé dans leur commune.
    Bilan affiché avant toute écriture ; réimporter une version corrigée du classeur met à jour sans doublon.
+   Format v8 (2.62) : en plus,
+   - établissements : Nom court, Ministère de contrat ou de reconnaissance, Périmètre, Statut juridique, Domaine ;
+   - sites : Actif, Nom d'usage, Voie, Numéro, Occupants (liste de références vers les établissements et composantes),
+     Remplacé par (site qui remplace un site fusionné ou fermé) ; références vers un site fusionné (signalements, sièges,
+     correspondances…) reportées sur le site qui le remplace, sur option ; colonnes formules « Nom calculé »
+     (« Site de <Commune> – <nom d'usage> », nom court de l'établissement pour un monosite, à défaut la voie) et
+     « Libellé » (nom calculé + composantes présentes, rangées par effectif, 4 au plus), créées si absentes ;
+   - tables annexes, créées si absentes et tenues à jour : Liaisons_sites (site – composante ; les liaisons d'origine
+     « Unité Atlas », dérivées, sont remplacées à chaque import), Unites_Atlas (UAI de l'Atlas → établissement,
+     composante, site), Confirmations_sites (site confirmé en revue), Effectifs (UAI, année, effectif) ; formules
+     d'effectif (dernière année) par unité, par site et par établissement ou composante.
    ===================================================================== */
 (function () {
   "use strict";
@@ -44,19 +63,25 @@
       .trim();
   const vide = (v) => v == null || (typeof v === "string" && !v.trim());
   const idDe = (v, p) => {
-    const m = new RegExp(`^${p}-\\d+`).exec(String(v ?? "").trim());
+    const m = new RegExp(`^${p}-[A-Z]{0,2}\\d+`).exec(String(v ?? "").trim());
     return m ? m[0] : null;
-  };
+  }; // ETAB-0001, ETAB-A0123, SITE-X1781…
   const LOT = 400;
   const ORIGINE = "Référentiel ESR";
   const TABLE_SITES = "Referentiel_sites",
     TABLE_ALIAS = "Sites_correspondances";
+  // onglets : format v7 d'abord, puis l'ancien format
   const FEUILLES = {
-    etab: "Etablissements_ESR",
-    sites: "Campus et sites",
-    alias: "Sites base mouvements",
-    fusions: "Lignes fusionnées",
+    etab: ["Établissements", "Etablissements_ESR"],
+    sites: ["Sites", "Campus et sites"],
+    alias: ["Sites base mouvements"],
+    fusions: ["Lignes retirées", "Lignes fusionnées"],
+    liaisons: ["Liaisons"],
+    unites: ["Unités Atlas"],
+    confirmations: ["Confirmations"],
+    effectifs: ["Effectifs"],
   };
+  const nomsF = (k) => FEUILLES[k].map((n) => `« ${n} »`).join(" ou ");
 
   // Colonnes reprises d'office (créées si besoin). role : rôle du socle à défaut d'une colonne du même nom.
   const CHAMPS_ETAB = [
@@ -79,6 +104,16 @@
     { entete: "Identifiant Paysage", id: "Identifiant_Paysage" },
     { entete: "Statut de la ligne", id: "Statut_ligne" },
     { entete: "Points à vérifier", id: "Points_a_verifier" },
+    { entete: "Autres noms", id: "Autres_noms" }, // lue par la recherche d'établissement (saisie, référentiel des sites)
+    { entete: "Membre de", id: "Membre_de", liste: true }, // EPE, IEP rattachés… (jamais « rattach » ni « parent » : ce n'est pas le parent)
+    { entete: "Siège", id: "Siege", siege: true },
+    { entete: "Ministère de tutelle", id: "Ministere_tutelle", type: "Choice" },
+    { entete: "Ministère de contrat ou de reconnaissance", id: "Ministere_contrat", type: "Choice" }, // privé : contrat, EESPIG, reconnaissance, agrément (v8)
+    { entete: "Périmètre", id: "Perimetre", type: "Choice" },
+    { entete: "Statut juridique", id: "Statut_juridique", type: "Choice" },
+    { entete: "Domaine", id: "Domaine", type: "Choice" },
+    { entete: "Nom court", id: "Nom_court" }, // lu par les formules des sites (nom d'un monosite, libellé)
+    { entete: "Commentaire", id: "Commentaire" },
   ];
   const CHAMPS_SITES = [
     { entete: "Site ID", id: "Site_id", cleRef: true },
@@ -97,8 +132,80 @@
     { entete: "Précision des coordonnées", id: "Precision_coordonnees" },
     { entete: "Implantation multi-occupants", id: "Multi_occupants" },
     { entete: "Autres occupants", id: "Autres_occupants" },
+    { entete: "Actif", id: "Actif", type: "Bool" },
+    { entete: "Nom d'usage", id: "Nom_usage" },
+    { entete: "Voie", id: "Voie" },
+    { entete: "Numéro", id: "Numero" },
+    { entete: "Occupants", id: "Occupants", occ: true }, // autres établissements et composantes présents sur le site (v8)
+    { entete: "Remplacé par", id: "Remplace_par", siteRef: true }, // site fusionné ou fermé → site qui le remplace (v8)
   ];
-  const SITES_IGNORES = ["Établissement", "Établissement (base des sites)"]; // noms en clair : l'identifiant suffit
+  // noms en clair (l'identifiant suffit) ; « Libellé » est une colonne formule du document (voir formulesSites)
+  const SITES_IGNORES = ["Établissement", "Établissement (base des sites)", "Libellé"];
+  // tables annexes du format v8 : feuille → table, colonnes (ref : etab | site), clé de rapprochement
+  const ANNEXES = [
+    {
+      cle: "liaisons",
+      table: "Liaisons_sites",
+      titre: "Liaisons site – composante",
+      feuille: "liaisons",
+      cles: ["Site ID", "Composante ID", "Origine"],
+      derivees: { col: "Origine", valeur: "Unité Atlas" },
+      cols: [
+        { entete: "Site ID", id: "Site", ref: "site" },
+        { entete: "Composante ID", id: "Composante", ref: "etab" },
+        { entete: "Origine", id: "Origine", type: "Choice" },
+      ],
+    },
+    {
+      cle: "unites",
+      table: "Unites_Atlas",
+      titre: "Unités de l'Atlas",
+      feuille: "unites",
+      cles: ["UAI"],
+      cols: [
+        { entete: "UAI", id: "UAI" },
+        { entete: "Libellé Atlas", id: "Libelle_Atlas" },
+        { entete: "Catégorie Atlas", id: "Categorie_Atlas", type: "Choice" },
+        { entete: "Secteur", id: "Secteur", type: "Choice" },
+        { entete: "Commune", id: "Commune" },
+        { entete: "UAI établissement (Atlas)", id: "UAI_etablissement_Atlas" },
+        { entete: "Établissement ID", id: "Etablissement", ref: "etab" },
+        { entete: "Composante ID", id: "Composante", ref: "etab" },
+        { entete: "Site ID", id: "Site", ref: "site" },
+        { entete: "Méthode site", id: "Methode_site", type: "Choice" },
+        { entete: "Décision", id: "Decision", type: "Choice" },
+        { entete: "Motif", id: "Motif" },
+        { entete: "Site à confirmer", id: "Site_a_confirmer", type: "Bool" },
+        { entete: "Année de début", id: "Annee_debut", type: "Int" },
+        { entete: "Source", id: "Source" },
+      ],
+    },
+    {
+      cle: "confirmations",
+      table: "Confirmations_sites",
+      titre: "Confirmations de site",
+      feuille: "confirmations",
+      cles: ["UAI", "Site ID"],
+      cols: [
+        { entete: "UAI", id: "UAI" },
+        { entete: "Site ID", id: "Site", ref: "site" },
+        { entete: "Motif", id: "Motif" },
+        { entete: "Date", id: "Date", type: "Date" },
+      ],
+    },
+    {
+      cle: "effectifs",
+      table: "Effectifs",
+      titre: "Effectifs",
+      feuille: "effectifs",
+      cles: ["UAI", "Année"],
+      cols: [
+        { entete: "UAI", id: "UAI" },
+        { entete: "Année", id: "Annee", type: "Int" },
+        { entete: "Effectif", id: "Effectif", type: "Int" },
+      ],
+    },
+  ];
 
   let racine = null,
     classeur = null,
@@ -287,7 +394,8 @@
     }
   }
   const optionsCochees = { etab: null, sites: null }; // en-têtes facultatifs cochés (null : colonnes déjà présentes)
-  let reporter = true;
+  let reporter = true,
+    reporterSites = true;
 
   /* ---------- Lecture du classeur (.xlsx = zip de XML) ---------- */
   let chargementZip = null;
@@ -421,7 +529,17 @@
         : null);
     return c || null;
   }
-  const typeCreation = (ch, table) => (ch.ratt ? `Ref:${table}` : ch.etab ? `Ref:${table}` : ch.type || "Text");
+  let tableSitesCible = TABLE_SITES; // pour le type de la colonne Siège
+  const typeCreation = (ch, table) =>
+    ch.ratt
+      ? `Ref:${table}`
+      : ch.liste
+        ? `RefList:${table}`
+        : ch.siege
+          ? `Ref:${tableSitesCible}`
+          : ch.etab
+            ? `Ref:${table}`
+            : ch.type || "Text";
   function plan(tm, champs, entetes, options, roles, table, etabTable) {
     const prises = new Set(),
       lignes = [],
@@ -451,12 +569,20 @@
         continue;
       }
       const id = tm && tm.colonnes[ch.id] ? `${ch.id}_ESR` : ch.id;
+      // Remplacé par (site → site) : créée après la table des sites, qu'elle désigne
       const m = {
         colId: id,
-        type: ch.etab ? `Ref:${etabTable}` : typeCreation(ch, table),
+        type: ch.etab
+          ? `Ref:${etabTable}`
+          : ch.occ
+            ? `RefList:${etabTable}`
+            : ch.siteRef
+              ? `Ref:${table}`
+              : typeCreation(ch, table),
         label: ch.entete,
         isFormula: false,
         widgetOptions: "",
+        differe: !!(ch.siege || ch.siteRef),
       };
       creer.push(m);
       prises.add(id);
@@ -564,25 +690,47 @@
       .sort((a, b) => b[1] - a[1])
       .map(([c]) => c)[0] || null;
 
+  // en-têtes du format v7 → en-têtes historiques du classeur (même colonnes Grist, mêmes rapprochements)
+  const EN_TETES_V7 = {
+    Établissement: "Nom",
+    "Type d'établissement": "Type",
+    "Identifiant(s) UAI": "UAI",
+    "Région académique": "Région académique (siège)",
+  };
+  function renommerV7(f) {
+    for (const [v7, ancien] of Object.entries(EN_TETES_V7)) {
+      if (!f.entetes.includes(v7) || f.entetes.includes(ancien)) continue;
+      f.entetes = f.entetes.map((h) => (h === v7 ? ancien : h));
+      f.lignes.forEach((l) => {
+        l[ancien] = l[v7];
+        delete l[v7];
+      });
+    }
+  }
+  const premierUai = (v) =>
+    String(v || "")
+      .trim()
+      .toUpperCase()
+      .split(/[\s,;|]+/)[0] || ""; // « 0350936C, 0352480F » : le premier
+
   /* ---------- Analyse (rien n'est écrit) ---------- */
   async function analyser() {
     const ctx = await contexte();
     const table = ctx.cibles.includes(choixTable) ? choixTable : ctx.parDefaut;
     if (!table)
       throw new Error("Aucun référentiel des établissements dans le document : terminez d'abord l'installation.");
-    const [fE0, fS0, fA, fF] = await Promise.all([
-      classeur.lire(FEUILLES.etab),
-      classeur.lire(FEUILLES.sites),
-      classeur.lire(FEUILLES.alias),
-      classeur.lire(FEUILLES.fusions),
+    const [fE, fS, fA, fF] = await Promise.all([
+      classeur.lireUne(FEUILLES.etab),
+      classeur.lireUne(FEUILLES.sites),
+      classeur.lireUne(FEUILLES.alias),
+      classeur.lireUne(FEUILLES.fusions),
     ]);
-    if (!fE0 || !fE0.entetes.includes("Établissement ID"))
+    if (!fE || !fE.entetes.includes("Établissement ID"))
       throw new Error(
-        `Onglet « ${FEUILLES.etab} » (avec la colonne « Établissement ID ») introuvable dans ce classeur. Onglets lus : ${classeur.noms.join(", ")}.`,
+        `Onglet ${nomsF("etab")} (avec la colonne « Établissement ID ») introuvable dans ce classeur. Onglets lus : ${classeur.noms.join(", ")}.`,
       );
-    const regle = appliquerRegleClasseur(fE0, fS0),
-      fE = regle.fE,
-      fS = regle.fS;
+    tableSitesCible = tableSitesDe(ctx, table) || TABLE_SITES;
+    if (fE.nom === "Établissements") renommerV7(fE);
     const tm = ctx.meta[table],
       esp = ctx.esp.find((e) => e.referentiel === table) || {};
     const roles = Socle.associerColonnes(
@@ -633,12 +781,7 @@
     existant.id.forEach((rid, i) => {
       const k = lCle && existant[lCle.col] ? idDe(existant[lCle.col][i], "ETAB") : null;
       if (k && !idx.id.has(k)) idx.id.set(k, rid);
-      const u =
-        colUai && existant[colUai]
-          ? String(existant[colUai][i] || "")
-              .trim()
-              .toUpperCase()
-          : "";
+      const u = colUai && existant[colUai] ? premierUai(existant[colUai][i]) : "";
       if (u && !idx.uai.has(u)) idx.uai.set(u, rid);
       colNoms.forEach((c) => {
         const n = nomNorm(existant[c][i]);
@@ -660,16 +803,7 @@
       }
     };
     lignes.forEach((o) => essayer(o, "identifiant", o.id, idx.id));
-    lignes.forEach((o) =>
-      essayer(
-        o,
-        "UAI",
-        String(o.l.UAI || "")
-          .trim()
-          .toUpperCase(),
-        idx.uai,
-      ),
-    );
+    lignes.forEach((o) => essayer(o, "UAI", premierUai(o.l.UAI), idx.uai));
     lignes.forEach((o) =>
       [o.l["Nom (source)"], o.l.Nom, o.l["Libellé consolidé (liste déroulante)"]].forEach((n) =>
         essayer(o, "nom", nomNorm(n), idx.nom),
@@ -679,10 +813,12 @@
 
     // lignes fusionnées : ligne existante absorbée par un établissement conservé
     const absorbees = [];
+    const retirees = !!(fF && fF.nom === "Lignes retirées");
     if (fF)
       for (const l of fF.lignes) {
-        const sup = idDe(l["Ligne supprimée"], "ETAB"),
-          vers = idDe(l["Fusionnée dans"], "ETAB");
+        // v7 : Établissement ID, Établissement, Résultat, Remplacé par, Remplacé par (nom) ; ancien format : Ligne supprimée, Nom, Fusionnée dans, Nom retenu
+        const sup = idDe(l["Ligne supprimée"] ?? l["Établissement ID"], "ETAB"),
+          vers = idDe(l["Fusionnée dans"] ?? l["Remplacé par"], "ETAB");
         if (!sup || !vers || !parId.has(vers)) continue;
         const o = { id: sup, ex: null };
         essayer(o, "identifiant", sup, idx.id);
@@ -694,8 +830,15 @@
             .toUpperCase(),
           idx.uai,
         );
-        essayer(o, "nom", nomNorm(l.Nom), idx.nom);
-        if (o.ex) absorbees.push({ ex: o.ex, sup, vers, nom: String(l["Nom retenu"] || parId.get(vers).l.Nom || "") });
+        if (!retirees) essayer(o, "nom", nomNorm(l.Nom), idx.nom);
+        if (o.ex)
+          absorbees.push({
+            ex: o.ex,
+            sup,
+            vers,
+            nom: String(l["Nom retenu"] ?? l["Remplacé par (nom)"] ?? parId.get(vers).l.Nom ?? ""),
+            resultat: String(l["Résultat"] || ""),
+          });
       }
 
     // sites (pour les coordonnées des établissements, puis leur propre import)
@@ -715,7 +858,7 @@
       return Number.isFinite(n) && v !== null && v !== "" ? n : null;
     };
     function coordonneesDe(o) {
-      const corr = String(o.l["Site(s) correspondant(s)"] || "").match(/SITE-\d+/g) || [];
+      const corr = String(o.l["Site(s) correspondant(s)"] || "").match(/SITE-[A-Z]{0,2}\d+/g) || [];
       for (const s of corr) {
         const l = sitesParId.get(s);
         if (l && num(l.Latitude) != null) return [num(l.Latitude), num(l.Longitude), l];
@@ -743,7 +886,7 @@
     for (const o of lignes) {
       const f = {};
       for (const c of pE.lignes) {
-        if (!c.col || c.ratt) continue;
+        if (!c.col || c.ratt || c.liste || c.siege) continue;
         const v = c.cleRef ? o.id : await conv(c.meta, o.l[c.entete]);
         if (v !== undefined) f[c.col] = v;
       }
@@ -762,7 +905,10 @@
       }
       o.ratt = lRatt && lRatt.col ? idDe(o.l[lRatt.entete], "ETAB") : null;
       o.rattTexte = lRatt && lRatt.col ? o.l[lRatt.entete] : null;
-      o.rattEfface = !!o.l.__rattEfface;
+      // niveau « Établissement » : une personne morale n'a pas de rattachement (règle des 3 questions)
+      o.rattEfface = !o.ratt && fE.entetes.includes("Niveau") && nomNorm(o.l.Niveau) === "etablissement";
+      o.membres = String(o.l["Membre de"] ?? "").match(/ETAB-[A-Z]{0,2}\d+/g) || [];
+      o.siege = idDe(o.l["Siège"], "SITE");
       if (o.ex == null) {
         if (cOrig) f[cOrig.col] = await conv(cOrig.meta, ORIGINE);
         ajouts.push({ o, f });
@@ -834,7 +980,8 @@
             (l.etab && l.entete === "Établissement ID" && id === "etab"),
         ) || {};
       const cActif = tmS && tmS.colonnes.Actif && tmS.colonnes.Actif.type === "Bool" ? "Actif" : !tmS ? "Actif" : null;
-      if (!tmS) pS.creer.push({ colId: "Actif", type: "Bool", label: "Actif", isFormula: false, widgetOptions: "" });
+      if (!tmS && !pS.creer.some((c) => c.colId === "Actif"))
+        pS.creer.push({ colId: "Actif", type: "Bool", label: "Actif", isFormula: false, widgetOptions: "" });
       const kS = lS("cle").col,
         nS = lS("nom").col,
         eS = lS("etab").col;
@@ -865,21 +1012,35 @@
         }
         if (ex != null) prisS.add(ex);
         const f = {},
-          refs = {};
+          refs = {},
+          occ = {},
+          remp = {};
         for (const c of pS.lignes) {
           if (!c.col) continue;
+          // v8 : occupants (liste d'identifiants ETAB-…) et site qui remplace un site fusionné : résolus après l'écriture des sites
+          if (c.occ) {
+            const ids = [...new Set(String(l[c.entete] ?? "").match(/ETAB-[A-Z]{0,2}\d+/g) || [])];
+            if (ids.length) occ[c.col] = ids;
+            continue;
+          }
+          if (c.siteRef) {
+            const r = idDe(l[c.entete], "SITE");
+            if (r && r !== sid) remp[c.col] = r;
+            continue;
+          }
           if (c.etab) {
             const r = idDe(l[c.entete], "ETAB");
             if (r) refs[c.col] = r;
-            else if (l.__compEfface && c.entete === "Composante concernée") refs[c.col] = null;
+            else if (c.entete === "Composante concernée" && fS.nom === "Sites" && idDe(l["Établissement ID"], "ETAB"))
+              refs[c.col] = null;
             continue;
-          }
+          } // v7 : composante vide = aucune
           const v = c.cleRef ? sid : await convS(c.meta, l[c.entete]);
           if (v !== undefined) f[c.col] = v;
         }
         if (ex == null) {
-          if (cActif) f[cActif] = true;
-          ajoutsS.push({ sid, f, refs });
+          if (cActif && f[cActif] === undefined) f[cActif] = true;
+          ajoutsS.push({ sid, f, refs, occ, remp });
           continue;
         }
         const i = posS.get(ex),
@@ -890,9 +1051,27 @@
           id: ex,
           f: diff,
           refs,
-          avant: Object.fromEntries(Object.keys(refs).map((k) => [k, exS[k] ? refId(exS[k][i]) : null])),
+          occ,
+          remp,
+          avant: Object.fromEntries(
+            [...Object.keys(refs), ...Object.keys(occ), ...Object.keys(remp)].map((k) => [
+              k,
+              exS[k] ? exS[k][i] : null,
+            ]),
+          ),
         });
       }
+      // sites fusionnés ou fermés déjà dans Grist : références (signalements, sièges, correspondances…) à reporter
+      const lRemp = pS.lignes.find((c) => c.siteRef && c.col);
+      const fusionnesS = lRemp
+        ? majsS.filter((m) => m.remp[lRemp.col]).map((m) => ({ ex: m.id, sid: m.sid, vers: m.remp[lRemp.col] }))
+        : [];
+      const referencesS =
+        tS && fusionnesS.length
+          ? await window.References.chercher(ctx.meta, tS, new Set(fusionnesS.map((x) => x.ex)), {
+              exclure: (t, c) => t === tS && c === lRemp.col,
+            })
+          : [];
       sites = {
         table: tS || TABLE_SITES,
         cree: !tS,
@@ -902,6 +1081,9 @@
         nouveauxChoix: nvChoixS,
         cleCol: kS,
         ex: exS,
+        fusionnes: fusionnesS,
+        references: referencesS,
+        occupants: [...ajoutsS, ...majsS].filter((x) => Object.keys(x.occ).length).length,
         absents: exS.id
           .filter((rid) => !prisS.has(rid))
           .map((rid) => String(nS && exS[nS] ? (exS[nS][posS.get(rid)] ?? "") : rid)),
@@ -945,6 +1127,20 @@
       alias = { cree: !exA, lignes: lignesA, decides };
     }
 
+    // tables annexes (format v8) : lues ici, écrites après les établissements et les sites
+    const annexes = [];
+    for (const def of ANNEXES) {
+      const f = await classeur.lireUne(FEUILLES[def.feuille]);
+      if (!f || !def.cles.every((h) => f.entetes.includes(h))) continue;
+      const lignesA = f.lignes.filter((l) => def.cles.every((h) => !vide(l[h])));
+      annexes.push({
+        def,
+        lignes: lignesA,
+        existe: !!ctx.meta[def.table],
+        avant: ctx.meta[def.table] ? (await grist.docApi.fetchTable(def.table)).id.length : 0,
+      });
+    }
+
     return {
       ctx,
       table,
@@ -968,7 +1164,10 @@
       nouveauxChoix,
       sites,
       alias,
-      separees: regle.n,
+      annexes,
+      retirees,
+      membres: lignes.filter((o) => o.membres.length).length,
+      sieges: lignes.filter((o) => o.siege).length,
       stats: {
         etab: lignes.length,
         niveaux: lignes.reduce((a, o) => {
@@ -1001,14 +1200,12 @@
       <div class="esr-cases">${p.facultatifs.map((f) => `<label><input type="checkbox" data-opt="${cleOpt}" value="${esc(f.entete)}"${f.formule ? " disabled" : ""}${(optionsCochees[cleOpt] ? optionsCochees[cleOpt].includes(f.entete) : f.existante) ? " checked" : ""}> ${esc(f.entete)}${f.existante ? ` <span class="aide">(${f.formule ? "formule" : "colonne existante"})</span>` : ""}</label>`).join("")}</div></details>`
         : "";
     racine.innerHTML = `<h2>Référentiel de l'enseignement supérieur (classeur)</h2>
-      <p class="aide">Import du classeur consolidé des établissements, composantes et sites (onglets « ${FEUILLES.etab} », « ${FEUILLES.sites} », « ${FEUILLES.alias} », « ${FEUILLES.fusions} »).
+      <p class="aide">Import du classeur consolidé des établissements, composantes et sites (onglets ${nomsF("etab")}, ${nomsF("sites")}, ${nomsF("alias")}, ${nomsF("fusions")}).
         Les lignes sont rapprochées par identifiant (ETAB-…, SITE-…), puis UAI, puis nom : les existantes sont mises à jour, les nouvelles ajoutées. Rien n'est supprimé, une cellule vide n'efface rien.
         Un bilan s'affiche avant toute écriture ; un classeur corrigé peut être réimporté.</p>
-      <div class="esr-regle">
-        <label><input type="checkbox" id="esr-regle-ecoles"${regleEcoles ? " checked" : ""}> Une école d'ingénieurs compte pour un établissement, même membre d'un groupe ou d'une université (écoles de l'IMT, d'un INP, Polytech, écoles internes…)</label>
-        <div class="boutons" style="margin-top:4px"><button type="button" class="secondaire" id="esr-regle-appliquer">Appliquer au référentiel actuel</button><span class="statut" id="esr-regle-statut" role="status"></span></div>
-        <p class="aide">L'école devient un établissement à part entière (le formulaire ne renvoie plus vers le groupe, « À vérifier » ne la signale plus), son groupe d'origine est gardé dans la colonne Groupe, ses sites et ses campus passent sur l'école. Réglage repris à chaque import du classeur. Les autres composantes (IUT, INSPÉ, IAE…) restent rattachées à leur établissement.</p>
-      </div>
+      <p class="aide esr-regle">Unité de compte : <strong>une personne morale = un établissement</strong> (règle des 3 questions, appliquée dans le classeur depuis la v7).
+        Une composante interne (UFR, IUT, école interne d'une université, d'un INP ou de l'IMT…) est rattachée à sa personne morale ; ses sites restent ceux de la personne morale, la composante dans « Composante concernée ».
+        Le rattachement est effacé sur les lignes de niveau « Établissement ».</p>
       <div class="esr-outils">
         <label>Classeur <input type="file" id="esr-fichier" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
         ${a && a.ctx.cibles.length > 1 ? `<label>Référentiel des établissements <select id="esr-table">${a.ctx.cibles.map((t) => `<option${t === a.table ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>` : ""}
@@ -1028,13 +1225,14 @@
         ${ligneT("À ajouter", `<strong>${nf(a.ajouts.length)}</strong>`)}
         ${ligneT("À mettre à jour", `<strong>${nf(a.majs.length)}</strong> <span class="aide">rapprochées : ${nf(a.parMode.identifiant)} par identifiant, ${nf(a.parMode.UAI)} par UAI, ${nf(a.parMode.nom)} par nom</span>`)}
         ${ligneT("Inchangées", nf(a.inchanges))}
-        ${a.separees ? ligneT("Écoles d'ingénieurs", `${nf(a.separees)} école(s) comptée(s) comme établissement (rattachement effacé, groupe dans la colonne Groupe)`) : ""}
+        ${a.membres ? ligneT("Membre de", `${nf(a.membres)} établissement(s) membre(s) d'un regroupement (EPE, IEP rattaché…)`) : ""}
+        ${a.sieges ? ligneT("Siège", `${nf(a.sieges)} établissement(s) avec un site désigné comme siège${a.sites ? "" : ' <span class="aide">(sans onglet des sites : seuls les sièges déjà dans Grist sont repris)</span>'}`) : ""}
         ${ligneT("Coordonnées reprises d'un site", `${nf(a.coordsCompletees)} <span class="aide">(établissements sans coordonnées : site de la même commune)</span>`)}
         ${
           a.absorbees.length
             ? ligneT(
-                "Lignes fusionnées",
-                `${nf(a.absorbees.length)} ligne(s) existante(s) absorbée(s) par un autre établissement : marquées dans la colonne État, conservées.
+                a.retirees ? "Lignes retirées" : "Lignes fusionnées",
+                `${nf(a.absorbees.length)} ligne(s) existante(s) ${a.retirees ? "retirée(s) (devenues des sites ou fusionnées)" : "absorbée(s) par un autre établissement"} : marquées dans les colonnes État et Remplacé par, conservées.
           ${a.references.length ? `<br><label><input type="checkbox" id="esr-reporter"${reporter ? " checked" : ""}> reporter les ${nf(a.references.length)} référence(s) (signalements, sites…) sur l'établissement conservé</label>` : ""}`,
               )
             : ""
@@ -1050,14 +1248,41 @@
         ${ligneT("Sites du classeur", `<strong>${nf(a.sites.ajouts.length + a.sites.majs.length)}</strong>`)}
         ${ligneT("À ajouter", `<strong>${nf(a.sites.ajouts.length)}</strong>`)}
         ${ligneT("Existants", `${nf(a.sites.majs.length)} <span class="aide">(dont ${nf(a.sites.inchanges)} sans changement de valeur)</span>`)}
+        ${a.sites.occupants ? ligneT("Occupants", `${nf(a.sites.occupants)} site(s) avec d'autres établissements ou composantes occupants`) : ""}
+        ${
+          a.sites.fusionnes.length
+            ? ligneT(
+                "Sites fusionnés ou fermés",
+                `${nf(a.sites.fusionnes.length)} site(s) déjà dans Grist, remplacé(s) par un autre site (colonne Remplacé par)
+          ${a.sites.references.length ? `<br><label><input type="checkbox" id="esr-reporter-sites"${reporterSites ? " checked" : ""}> reporter les ${nf(a.sites.references.length)} référence(s) (signalements, sièges, correspondances…) sur le site qui le remplace</label>` : ""}`,
+              )
+            : ""
+        }
         ${a.sites.absents.length ? ligneT("Sites absents du classeur", `${nf(a.sites.absents.length)} <span class="aide">conservés : ${a.sites.absents.slice(0, 12).map(esc).join(" ; ")}${a.sites.absents.length > 12 ? " ; …" : ""}</span>`) : ""}
       </tbody></table>${a.sites.cree ? "" : colonnes(a.sites.plan, a.sites.table)}${formules(a.sites.plan)}${facultatifs(a.sites.plan, "sites")}`
-          : `<p class="aide">Pas d'onglet « ${FEUILLES.sites} » : sites non importés.</p>`
+          : `<p class="aide">Pas d'onglet ${nomsF("sites")} : sites non importés.</p>`
       }
       ${
         a.alias
           ? `<h3 class="esr-titre">Sites saisis dans la base d'octobre → ${TABLE_ALIAS}${a.alias.cree ? ' <span class="pastille reco">table créée</span>' : ""}</h3>
         <p>${nf(a.alias.lignes.filter((l) => l.statut === "Validé").length)} correspondance(s) libellé saisi → site, ${nf(a.alias.lignes.filter((l) => l.statut !== "Validé").length)} saisie(s) visant l'établissement entier (écartées)${a.alias.decides ? `, ${nf(a.alias.decides)} déjà décidée(s) dans Grist (inchangées)` : ""}.</p>`
+          : ""
+      }
+      ${
+        a.annexes.length
+          ? `<h3 class="esr-titre">Tables annexes (unités de l'Atlas, effectifs, liaisons)</h3>
+      <table class="eq-table esr-bilan"><tbody>
+        ${a.annexes
+          .map((x) =>
+            ligneT(
+              `${esc(x.def.titre)} → ${esc(x.def.table)}${x.existe ? "" : ' <span class="pastille reco">table créée</span>'}`,
+              `<strong>${nf(x.lignes.length)}</strong> ligne(s) dans le classeur${x.existe ? ` <span class="aide">(${nf(x.avant)} dans Grist ; rapprochées par ${x.def.cles.join(" + ")}${x.def.derivees ? ` ; liaisons « ${esc(x.def.derivees.valeur)} » recalculées : celles absentes du classeur sont retirées` : ""})</span>` : ""}`,
+            ),
+          )
+          .join("")}
+      </tbody></table>
+      <p class="aide">Colonnes formules créées si absentes : effectif de la dernière année par unité (Unites_Atlas), par site, par établissement ou composante ;
+        « Nom calculé » et « Libellé » des sites (nom d'usage, nom court d'un monosite, voie ; composantes présentes rangées par effectif).</p>`
           : ""
       }
       <div class="boutons"><button class="primaire" id="esr-importer"${enCours ? " disabled" : ""}>Importer dans Grist</button><span class="statut${type ? ` ${type}` : ""}" id="esr-statut" role="status">${esc(message || "")}</span></div>`
@@ -1110,6 +1335,11 @@
     if (r)
       r.addEventListener("change", () => {
         reporter = r.checked;
+      });
+    const rs = $("esr-reporter-sites");
+    if (rs)
+      rs.addEventListener("change", () => {
+        reporterSites = rs.checked;
       });
     racine.querySelectorAll("[data-opt]").forEach((c) =>
       c.addEventListener("change", () => {
@@ -1193,6 +1423,278 @@
     }
     if (acts.length) await actions(acts);
   }
+
+  /* ---------- Tables annexes (format v8) ---------- */
+  // date du classeur : numéro de série Excel, ou texte AAAA-MM-JJ → secondes (Date de Grist)
+  const dateGrist = (v) => {
+    if (typeof v === "number") return v > 1e7 ? v : Math.round((v - 25569) * 86400);
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ""));
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 1000 : null;
+  };
+  async function importerAnnexes(a, rowDe, siteDe, tSites) {
+    const bilan = [];
+    let creees = false;
+    const etabInv = new Map([...rowDe].map(([k, r]) => [r, k])),
+      siteInv = new Map([...siteDe].map(([k, r]) => [r, k]));
+    for (const x of a.annexes) {
+      const def = x.def,
+        cols = def.cols.filter((c) => c.ref !== "site" || tSites);
+      const typeDe = (c) =>
+        c.ref === "etab" ? `Ref:${a.table}` : c.ref === "site" ? `Ref:${tSites}` : c.type || "Text";
+      let meta = await S.lireMeta();
+      if (!meta[def.table]) {
+        await actions([["AddTable", def.table, cols.map((c) => ({ id: c.id, type: typeDe(c), isFormula: false }))]]);
+        await actions(
+          cols.flatMap((c) => [
+            ["ModifyColumn", def.table, c.id, { untieColIdFromLabel: true }],
+            ["ModifyColumn", def.table, c.id, { label: c.entete }],
+          ]),
+        );
+        creees = true;
+      } else {
+        const manq = cols.filter((c) => !meta[def.table].colonnes[c.id]);
+        if (manq.length)
+          await actions(
+            manq.map((c) => [
+              "AddColumn",
+              def.table,
+              c.id,
+              { type: typeDe(c), label: c.entete, isFormula: false, untieColIdFromLabel: true },
+            ]),
+          );
+      }
+      meta = await S.lireMeta();
+      const tm = meta[def.table],
+        choix = new Map();
+      const ecrit = cols.filter((c) => tm.colonnes[c.id] && !tm.colonnes[c.id].isFormula);
+      const val = (c, v) => {
+        if (c.ref === "etab") {
+          const id = idDe(v, "ETAB");
+          return id ? rowDe.get(id) || 0 : 0;
+        }
+        if (c.ref === "site") {
+          const id = idDe(v, "SITE");
+          return id ? siteDe.get(id) || 0 : 0;
+        }
+        if (vide(v)) return null;
+        const t = c.type || "Text";
+        if (t === "Int") {
+          const n = typeof v === "number" ? v : Number(String(v).replace(",", ".").replace(/\s/g, ""));
+          return Number.isFinite(n) ? Math.round(n) : null;
+        }
+        if (t === "Bool") return typeof v === "boolean" ? v : /^(oui|vrai|true|1|x)$/i.test(String(v).trim());
+        if (t === "Date") return dateGrist(v);
+        const s2 = typeof v === "string" ? v.trim() : String(v);
+        if (t === "Choice") {
+          if (!choix.has(c.id)) choix.set(c.id, new Set());
+          choix.get(c.id).add(s2);
+        }
+        return s2;
+      };
+      const ex = await grist.docApi.fetchTable(def.table),
+        colDe = (h) => cols.find((c) => c.entete === h);
+      const cleEx = (i) =>
+        def.cles
+          .map((h) => {
+            const c = colDe(h),
+              v = c && ex[c.id] ? ex[c.id][i] : null;
+            return !c
+              ? ""
+              : c.ref === "etab"
+                ? etabInv.get(refId(v)) || ""
+                : c.ref === "site"
+                  ? siteInv.get(refId(v)) || ""
+                  : String(v ?? "").trim();
+          })
+          .join("|");
+      const cleCl = (l) =>
+        def.cles
+          .map((h) => {
+            const c = colDe(h);
+            return !c ? "" : c.ref ? idDe(l[h], c.ref === "etab" ? "ETAB" : "SITE") || "" : String(l[h] ?? "").trim();
+          })
+          .join("|");
+      const idx = new Map(),
+        pos = new Map(ex.id.map((rid, i) => [rid, i]));
+      ex.id.forEach((rid, i) => {
+        const k = cleEx(i);
+        if (!idx.has(k)) idx.set(k, rid);
+      });
+      const vus = new Set(),
+        ajouts = [],
+        majs = [];
+      for (const l of x.lignes) {
+        const k = cleCl(l);
+        if (vus.has(k)) continue;
+        vus.add(k);
+        const f = {};
+        for (const c of ecrit) {
+          if (!(c.entete in l)) continue;
+          const v = val(c, l[c.entete]);
+          if (v === null) continue;
+          f[c.id] = v;
+        }
+        const rid = idx.get(k);
+        if (rid == null) {
+          ajouts.push(f);
+          continue;
+        }
+        const i = pos.get(rid),
+          diff = {};
+        for (const [c, v] of Object.entries(f)) if (!memeValeur(ex[c] ? ex[c][i] : undefined, v)) diff[c] = v;
+        if (Object.keys(diff).length) majs.push(["UpdateRecord", def.table, rid, diff]);
+      }
+      await etendreChoix(def.table, choix);
+      await ajouterLignes(def.table, ajouts, def.titre);
+      await parLots(majs, def.titre);
+      // liaisons dérivées (origine « Unité Atlas ») absentes du classeur : retirées, elles se recalculent à chaque version
+      let retirees = 0;
+      if (def.derivees && ex[def.derivees.col]) {
+        const rm = ex.id.filter(
+          (rid, i) => String(ex[def.derivees.col][i] ?? "") === def.derivees.valeur && !vus.has(cleEx(i)),
+        );
+        for (let k = 0; k < rm.length; k += LOT) await actions([["BulkRemoveRecord", def.table, rm.slice(k, k + LOT)]]);
+        retirees = rm.length;
+      }
+      bilan.push(
+        `${def.table} : ${nf(ajouts.length)} ajoutée(s), ${nf(majs.length)} mise(s) à jour${retirees ? `, ${nf(retirees)} retirée(s)` : ""}`,
+      );
+    }
+    return { bilan, creees };
+  }
+  /* Colonnes formules (créées si absentes, jamais modifiées si elles existent) : effectifs de la dernière année et noms des sites */
+  async function poserFormules(a, tSites) {
+    const meta = await S.lireMeta(),
+      acts = [],
+      noms = [],
+      E = a.table,
+      tmE = meta[E],
+      tmS = tSites ? meta[tSites] : null;
+    const ajout = (t, id, label, type, formula) => {
+      if (!meta[t] || meta[t].colonnes[id]) return;
+      acts.push(["AddColumn", t, id, { type, label, isFormula: true, formula, untieColIdFromLabel: true }]);
+      noms.push(`${t}.${id}`);
+    };
+    const colE = (id) => {
+      const l = a.plan.lignes.find((x) => x.id === id && x.col);
+      return l && tmE.colonnes[l.col] ? l.col : tmE.colonnes[id] ? id : null;
+    };
+    const colS = (id) => {
+      if (!tmS) return null;
+      const l = a.sites && a.sites.plan.lignes.find((x) => x.id === id && x.col);
+      return l && tmS.colonnes[l.col] ? l.col : tmS.colonnes[id] ? id : null;
+    };
+    if (meta.Unites_Atlas && meta.Effectifs)
+      ajout(
+        "Unites_Atlas",
+        "Effectif",
+        "Effectif (dernière année)",
+        "Int",
+        "r = Effectifs.lookupRecords(UAI=$UAI)\nreturn max(r, key=lambda x: x.Annee or 0).Effectif if r else None",
+      );
+    const effU = !!(
+      meta.Unites_Atlas &&
+      (meta.Unites_Atlas.colonnes.Effectif || noms.includes("Unites_Atlas.Effectif"))
+    );
+    const niv = colE("Niveau");
+    if (effU) {
+      ajout(
+        E,
+        "Effectif_Atlas",
+        "Effectif (Atlas, dernière année)",
+        "Int",
+        (niv
+          ? `if $${niv} == "Composante interne":\n  return sum(u.Effectif or 0 for u in Unites_Atlas.lookupRecords(Composante=$id))\n`
+          : "") + "return sum(u.Effectif or 0 for u in Unites_Atlas.lookupRecords(Etablissement=$id))",
+      );
+      if (tmS)
+        ajout(
+          tSites,
+          "Etudiants_Atlas",
+          "Étudiants (Atlas, dernière année)",
+          "Int",
+          "return sum(u.Effectif or 0 for u in Unites_Atlas.lookupRecords(Site=$id))",
+        );
+    }
+    if (tmS) {
+      const cE = colS("Etablissement"),
+        cC = colS("Composante"),
+        cO = colS("Occupants"),
+        cCo = colS("Commune"),
+        cU = colS("Nom_usage"),
+        cV = colS("Voie"),
+        cA = colS("Actif");
+      const court = colE("Nom_court"),
+        nom = colE("Nom"),
+        sigle = colE("Sigle");
+      if (cCo && cU && cV) {
+        // colonnes du format v8 : la formule n'est posée qu'une fois toutes présentes
+        const monosite =
+          cE && court
+            ? `if not u and $${cE}${cC ? ` and not $${cC}` : ""}${cO ? ` and not $${cO}` : ""}:\n` +
+              `  if len([s for s in ${tSites}.lookupRecords(${cE}=$${cE}.id)${cA ? ` if s.${cA}` : ""}]) == 1:\n    u = ($${cE}.${court} or "").strip()\n`
+            : "";
+        ajout(
+          tSites,
+          "Nom_calcule",
+          "Nom calculé",
+          "Text",
+          [
+            "import re",
+            `c = ($${cCo} or "").strip()`,
+            'if not c:\n  base = "Site"',
+            'elif c.startswith("Le "):\n  base = "Site du " + c[3:]',
+            'elif c.startswith("Les "):\n  base = "Site des " + c[4:]',
+            'elif c[:2] in ("L\'", u"L\u2019"):\n  base = "Site de l\'" + c[2:]',
+            'elif re.match(u"[AEIOUYÀÂÄÉÈÊËÎÏÔÖÙÛÜ]", c[0].upper()):\n  base = "Site d\'" + c',
+            'else:\n  base = "Site de " + c',
+            `u = (${cU ? `$${cU}` : '""'} or "").strip()`,
+            monosite.trimEnd(),
+            cV ? `if not u:\n  u = ($${cV} or "").strip()` : "",
+            'return base + (u" \u2013 " + u if u else "")',
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        );
+      }
+      if (meta.Liaisons_sites && cE) {
+        const nc =
+          [court, sigle, nom]
+            .filter(Boolean)
+            .map((c) => `c.${c}`)
+            .join(" or ") || '""';
+        ajout(
+          tSites,
+          "Libelle",
+          "Libellé",
+          "Text",
+          [
+            tmS.colonnes.Nom_calcule || noms.includes(`${tSites}.Nom_calcule`)
+              ? 'n = $Nom_calcule or ""'
+              : `n = $${colS("Nom") || "Nom"} or ""`,
+            "vus = set()",
+            "parts = []",
+            "for l in Liaisons_sites.lookupRecords(Site=$id):",
+            "  c = l.Composante",
+            "  if not c or c.id in vus:\n    continue",
+            "  vus.add(c.id)",
+            effU
+              ? "  eff = sum(u.Effectif or 0 for u in Unites_Atlas.lookupRecords(Site=$id, Composante=c.id))"
+              : "  eff = 0",
+            "  parts.append((eff, c))",
+            court ? `ec = ($${cE}.${court} or "").strip() if $${cE} else ""` : 'ec = ""',
+            "noms = []",
+            "for eff, c in sorted(parts, key=lambda x: -x[0])[:4]:",
+            `  x = (${nc} or "").strip()`,
+            "  if x and x != ec and x not in noms:\n    noms.append(x)",
+            'return n + (" (" + " - ".join(noms) + ")" if noms else "")',
+          ].join("\n"),
+        );
+      }
+    }
+    if (acts.length) await actions(acts);
+    return noms;
+  }
   async function importer() {
     if (!analyse || enCours) return;
     enCours = true;
@@ -1203,9 +1705,10 @@
     try {
       let tablesCreees = false;
       // 1. colonnes du référentiel des établissements
-      if (a.plan.creer.length)
+      const creerE = a.plan.creer.filter((c) => !c.differe); // Siège : créée après le référentiel des sites
+      if (creerE.length)
         await actions(
-          a.plan.creer.map((c) => [
+          creerE.map((c) => [
             "AddColumn",
             table,
             c.colId,
@@ -1263,10 +1766,45 @@
           if (!memeValeur(estRef ? refId(avant) : avant, v)) champsDe(rid)[a.lRatt.col] = v;
         }
       }
+      // Membre de : liste de références (une cellule vide n'efface rien)
+      const lMembre = a.plan.lignes.find((l) => l.liste && l.col);
+      if (lMembre)
+        for (const o of a.lignes) {
+          if (!o.membres.length) continue;
+          const rid = rowDe.get(o.id);
+          if (rid == null) continue;
+          const ids = [...new Set(o.membres.map((m) => rowDe.get(m)).filter((x) => x != null && x !== rid))];
+          if (!ids.length) continue;
+          const avant = t2[lMembre.col] ? t2[lMembre.col][pos2.get(rid)] : null,
+            av = Array.isArray(avant) ? avant.slice(avant[0] === "L" ? 1 : 0) : [];
+          if (av.length !== ids.length || av.some((x, k) => x !== ids[k])) champsDe(rid)[lMembre.col] = ["L", ...ids];
+        }
       const colEtat = (a.plan.lignes.find((l) => l.id === "Etat") || {}).col;
+      let colRemp = null;
+      if (a.absorbees.length) {
+        const m = (await S.lireMeta())[table];
+        colRemp =
+          (Object.values(m.colonnes).find((c) => c.type === `Ref:${table}` && /remplac/i.test(c.colId)) || {}).colId ||
+          null;
+        if (!colRemp) {
+          await actions([
+            [
+              "AddColumn",
+              table,
+              "Remplace_par",
+              { type: `Ref:${table}`, label: "Remplacé par", isFormula: false, untieColIdFromLabel: true },
+            ],
+          ]);
+          colRemp = "Remplace_par";
+        }
+      }
       for (const x of a.absorbees) {
         const f = champsDe(x.ex);
-        if (colEtat) f[colEtat] = `Fusionnée dans ${x.vers}${x.nom ? ` (${x.nom})` : ""}`;
+        if (colEtat)
+          f[colEtat] = a.retirees
+            ? `Retiré : ${x.resultat ? x.resultat.toLowerCase() + ", " : ""}remplacé par ${x.vers}${x.nom ? ` (${x.nom})` : ""}`
+            : `Fusionnée dans ${x.vers}${x.nom ? ` (${x.nom})` : ""}`;
+        if (colRemp && rowDe.get(x.vers) != null) f[colRemp] = rowDe.get(x.vers);
         if (colCle && vide(t2[colCle] && t2[colCle][pos2.get(x.ex)])) f[colCle] = x.sup;
       }
       await parLots(
@@ -1277,41 +1815,37 @@
       let reportees = 0;
       if (reporter && a.references.length) {
         const vers = new Map(a.absorbees.map((x) => [x.ex, rowDe.get(x.vers)]).filter(([, r]) => r != null));
-        const acts = a.references.map((r) => {
-          const v = r.liste
-            ? [
-                "L",
-                ...[
-                  ...new Set(
-                    (Array.isArray(r.valeur) ? r.valeur.slice(r.valeur[0] === "L" ? 1 : 0) : []).map(
-                      (x) => vers.get(x) || x,
-                    ),
-                  ),
-                ],
-              ]
-            : vers.get(refId(r.valeur)) || refId(r.valeur);
-          return ["UpdateRecord", r.table, r.id, { [r.col]: v }];
-        });
+        const acts = window.References.actions(a.references, vers);
         await parLots(acts, "Références reportées");
         reportees = acts.length;
       }
       // 5. sites
       let nSitesA = 0,
-        nSitesM = 0;
+        nSitesM = 0,
+        reporteesS = 0;
       const siteDe = new Map();
       if (a.sites) {
         const s = a.sites;
         if (s.cree) {
-          await actions([
-            ["AddTable", s.table, s.plan.creer.map((c) => ({ id: c.colId, type: c.type, isFormula: false }))],
-          ]);
+          const d0 = s.plan.creer.filter((c) => !c.differe),
+            d1 = s.plan.creer.filter((c) => c.differe); // Remplacé par : vers la table elle-même, après sa création
+          await actions([["AddTable", s.table, d0.map((c) => ({ id: c.colId, type: c.type, isFormula: false }))]]);
           // libellés : identifiant détaché du libellé d'abord, sinon Grist renommerait la colonne
           await actions(
-            s.plan.creer.flatMap((c) => [
+            d0.flatMap((c) => [
               ["ModifyColumn", s.table, c.colId, { untieColIdFromLabel: true }],
               ["ModifyColumn", s.table, c.colId, { label: c.label }],
             ]),
           );
+          if (d1.length)
+            await actions(
+              d1.map((c) => [
+                "AddColumn",
+                s.table,
+                c.colId,
+                { type: `Ref:${s.table}`, label: c.label, isFormula: false, untieColIdFromLabel: true },
+              ]),
+            );
           tablesCreees = true;
         } else if (s.plan.creer.length)
           await actions(
@@ -1342,7 +1876,7 @@
           const f = { ...m.f };
           for (const [c, eid] of Object.entries(m.refs)) {
             const rid = eid === null ? 0 : rowDe.get(eid);
-            if (rid != null && rid !== (m.avant[c] || 0)) f[c] = rid;
+            if (rid != null && rid !== (refId(m.avant[c]) || 0)) f[c] = rid;
           }
           if (Object.keys(f).length) acts.push(["UpdateRecord", s.table, m.id, f]);
         }
@@ -1355,6 +1889,75 @@
             const k = idDe(tS[kS][i], "SITE");
             if (k && !siteDe.has(k)) siteDe.set(k, rid);
           });
+        // 5 a. occupants et site qui remplace (identifiants résolus maintenant que tous les sites existent)
+        const posT = new Map(tS.id.map((rid, i) => [rid, i])),
+          actsO = [];
+        for (const x of [...s.ajouts, ...s.majs]) {
+          const rid = siteDe.get(x.sid);
+          if (rid == null) continue;
+          const f = {},
+            i = posT.get(rid);
+          for (const [c, ids] of Object.entries(x.occ || {})) {
+            const v = [...new Set(ids.map((e) => rowDe.get(e)).filter((r) => r != null))];
+            if (!v.length) continue;
+            const av = Array.isArray(tS[c] && tS[c][i]) ? tS[c][i].slice(tS[c][i][0] === "L" ? 1 : 0) : [];
+            if (av.length !== v.length || av.some((r, k) => r !== v[k])) f[c] = ["L", ...v];
+          }
+          for (const [c, sid2] of Object.entries(x.remp || {})) {
+            const r = siteDe.get(sid2);
+            if (r != null && r !== rid && refId(tS[c] && tS[c][i]) !== r) f[c] = r;
+          }
+          if (Object.keys(f).length) actsO.push(["UpdateRecord", s.table, rid, f]);
+        }
+        await parLots(actsO, "Occupants et sites remplacés");
+        // 5 b. références vers les sites fusionnés ou fermés → site qui les remplace
+        if (reporterSites && s.references.length) {
+          const vers = new Map(s.fusionnes.map((x) => [x.ex, siteDe.get(x.vers)]).filter(([, r]) => r != null));
+          const acts = window.References.actions(s.references, vers);
+          await parLots(acts, "Références de sites reportées");
+          reporteesS = acts.length;
+        }
+      }
+      // 5 bis. siège : référence vers le référentiel des sites (colonne créée au besoin)
+      let nSieges = 0;
+      if (a.sieges) {
+        const tSites = a.sites ? a.sites.table : tableSitesDe(await contexte(), table);
+        const meta = await S.lireMeta(),
+          tm = meta[table];
+        let cS = (a.plan.lignes.find((l) => l.siege && l.col) || {}).col;
+        if (cS && !tm.colonnes[cS] && tSites)
+          await actions([
+            [
+              "AddColumn",
+              table,
+              cS,
+              { type: `Ref:${tSites}`, label: "Siège", isFormula: false, untieColIdFromLabel: true },
+            ],
+          ]);
+        if (cS && tSites) {
+          if (!siteDe.size) {
+            const tS = await grist.docApi.fetchTable(tSites),
+              kS = colonneIdentifiants(tS, "SITE");
+            if (kS)
+              tS.id.forEach((rid, i) => {
+                const k = idDe(tS[kS][i], "SITE");
+                if (k && !siteDe.has(k)) siteDe.set(k, rid);
+              });
+          }
+          const t3 = await grist.docApi.fetchTable(table),
+            pos3 = new Map(t3.id.map((rid, i) => [rid, i])),
+            acts = [];
+          for (const o of a.lignes) {
+            if (!o.siege) continue;
+            const rid = rowDe.get(o.id),
+              sid = siteDe.get(o.siege);
+            if (rid == null || sid == null) continue;
+            if (refId(t3[cS] ? t3[cS][pos3.get(rid)] : null) !== sid)
+              acts.push(["UpdateRecord", table, rid, { [cS]: sid }]);
+          }
+          await parLots(acts, "Sièges");
+          nSieges = acts.length;
+        }
       }
       // 6. correspondances
       let nAlias = 0;
@@ -1407,6 +2010,25 @@
         await ajouterLignes(TABLE_ALIAS, ajouts, "Correspondances ajoutées");
         nAlias = acts.length + ajouts.length;
       }
+      // 6 bis. tables annexes (unités de l'Atlas, effectifs, liaisons, confirmations) puis colonnes formules
+      let bilanAnnexes = [],
+        formulesPosees = [];
+      if (a.annexes.length) {
+        const tSites = a.sites ? a.sites.table : tableSitesDe(await contexte(), table);
+        if (tSites && !siteDe.size) {
+          const tS = await grist.docApi.fetchTable(tSites),
+            kS = colonneIdentifiants(tS, "SITE");
+          if (kS)
+            tS.id.forEach((rid, i) => {
+              const k = idDe(tS[kS][i], "SITE");
+              if (k && !siteDe.has(k)) siteDe.set(k, rid);
+            });
+        }
+        const r = await importerAnnexes(a, rowDe, siteDe, tSites);
+        bilanAnnexes = r.bilan;
+        if (r.creees) tablesCreees = true;
+        formulesPosees = await poserFormules(a, tSites);
+      } else if (a.sites) formulesPosees = await poserFormules(a, a.sites.table);
       // 7. trace dans Config, règles d'accès des tables créées
       const config = await Socle.lireConfig();
       await actions([
@@ -1420,24 +2042,43 @@
           sites_importes: a.sites ? a.sites.ajouts.length + a.sites.majs.length : 0,
         }),
       ]);
-      let acces = "";
-      if (tablesCreees && window.OngletAcces && window.OngletAcces.reappliquerSiBesoin) {
+      // Règles d'accès vérifiées après chaque import (tables et colonnes ajoutées), puis copie des colonnes lue par les
+      // liens (établissements, agents invités) et les partenaires : sans elle, ces comptes travaillaient sur l'ancienne
+      // structure du référentiel (2.62.0-alpha.61)
+      let acces = "",
+        accesErr = false;
+      if (window.OngletAcces && window.OngletAcces.reappliquerSiBesoin) {
         try {
           const r = await window.OngletAcces.reappliquerSiBesoin();
-          if (r && ["incomplet", "refusees", "illisibles"].includes(r.etat)) acces = ` Règles d'accès : ${r.texte}`;
+          if (r && ["incomplet", "refusees", "illisibles"].includes(r.etat)) {
+            acces = ` Règles d'accès : ${r.texte}`;
+            accesErr = true;
+          }
         } catch (e) {
           acces = ` Règles d'accès non appliquées (${e.message || e}).`;
+          accesErr = true;
+        }
+      }
+      if (window.OngletAcces && window.OngletAcces.rafraichirCopies) {
+        try {
+          if (await window.OngletAcces.rafraichirCopies())
+            acces += " Copie des colonnes pour les liens et les invités mise à jour.";
+        } catch (_) {
+          /* rien */
         }
       }
       Donnees.viderCache();
       const bilan =
-        `Import terminé : ${nf(a.ajouts.length)} établissement(s) ajouté(s), ${nf(champs.size)} mis à jour${reportees ? `, ${nf(reportees)} référence(s) reportée(s)` : ""}` +
+        `Import terminé : ${nf(a.ajouts.length)} établissement(s) ajouté(s), ${nf(champs.size)} mis à jour${reportees ? `, ${nf(reportees)} référence(s) reportée(s)` : ""}${nSieges ? `, ${nf(nSieges)} siège(s)` : ""}` +
         (a.sites ? `, ${nf(nSitesA)} site(s) ajouté(s), ${nf(nSitesM)} mis à jour` : "") +
+        (reporteesS ? `, ${nf(reporteesS)} référence(s) de site reportée(s)` : "") +
         (nAlias ? `, ${nf(nAlias)} correspondance(s)` : "") +
         "." +
+        (bilanAnnexes.length ? ` Tables annexes : ${bilanAnnexes.join(" ; ")}.` : "") +
+        (formulesPosees.length ? ` Formules créées : ${formulesPosees.join(", ")}.` : "") +
         acces;
       enCours = false;
-      await relancer(bilan, acces ? "err" : "ok");
+      await relancer(bilan, accesErr ? "err" : "ok");
       if (window.OngletSitesESR) window.OngletSitesESR.afficher();
     } catch (e) {
       enCours = false;
@@ -1464,8 +2105,6 @@
       racine.innerHTML = `<h2>Référentiel de l'enseignement supérieur (classeur)</h2><p class="statut err">${esc(e.message || e)}</p>`;
       return;
     }
-    const rg = ctx.config.valeurs.regles_esr;
-    regleEcoles = !(rg && rg.ecoles_ingenieurs === false);
     let info = "";
     const r = ctx.config.valeurs.referentiel_esr;
     if (r && r.derniere_mise_a_jour)
@@ -1473,5 +2112,5 @@
     dessiner();
     if (info) racine.querySelector(".esr-outils").insertAdjacentHTML("afterend", `<p class="aide">${esc(info)}</p>`);
   }
-  window.OngletReferentielESR = { afficher, lireClasseur };
+  window.OngletReferentielESR = { afficher, lireClasseur, analyse: () => analyse };
 })();

@@ -1560,6 +1560,10 @@
 #formulaires .feuille.visa {
   background: var(--x-fffdf8);
 }
+#formulaires .feuille.reserve {
+  background: var(--x-f2faf6);
+  border-left: 4px solid var(--x-0b6b4f);
+}
 #formulaires .fixe-note {
   font-size: 0.78rem;
   color: var(--gris);
@@ -2649,6 +2653,8 @@
 
 /* Thème clair / sombre (commun/theme.js) : couleurs des règles, valeurs sombres déduites des claires */
 :root {
+  --x-0b6b4f: #0b6b4f;
+  --x-f2faf6: #f2faf6;
   --x-18753c: #18753c;
   --x-333333: #333333;
   --x-3a1c00: #3a1c00;
@@ -2685,6 +2691,8 @@
   --x-ffffff: #ffffff;
 }
 :root[data-theme="dark"] {
+  --x-0b6b4f: #4cc79a;
+  --x-f2faf6: #13221c;
   --x-18753c: #27a658;
   --x-333333: #d1d1d1;
   --x-3a1c00: #fadcc0;

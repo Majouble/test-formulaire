@@ -31,12 +31,13 @@ function vue(chemin) {
     return clic.call(this);
   }; })();</script>`,
   );
+  // ?v=<version> (outils/versionner.js) ignoré : le fichier est intégré
   html = html.replace(
-    /<script src="((?!https?:)[^"]+\.js)"\s*><\/script>/g,
+    /<script src="((?!https?:)[^"?]+\.js)(?:\?v=[^"]*)?"\s*><\/script>/g,
     (_, src) => `<script>\n${enScript(lire(path.join(dossier, src)))}\n</script>`,
   );
   html = html.replace(
-    /<link rel="stylesheet" href="([\w.-]+\.css)"\s*\/?>/g,
+    /<link rel="stylesheet" href="([\w.-]+\.css)(?:\?v=[^"]*)?"\s*\/?>/g,
     (_, href) => `<style>\n${lire(path.join(dossier, href))}\n</style>`,
   );
   const reste = html.match(/<script[^>]+src="https?:[^"]+"|<link[^>]+href="https?:[^"]+"/i);

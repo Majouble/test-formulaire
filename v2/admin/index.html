@@ -9,6 +9,7 @@
     <script src="../commun/donnees.js"></script>
     <script src="../commun/theme.js"></script>
     <script src="../commun/marque.js"></script>
+    <script src="../commun/menu-deroulant.js"></script>
     <script src="../commun/socle.js"></script>
     <script src="../commun/metier/etablissements.js"></script>
     <script src="../commun/metier/planning.js"></script>
@@ -211,6 +212,7 @@
       <section class="carte" id="ref-esr"></section>
       <section class="carte" id="ref-sites"></section>
       <section class="carte" id="ref-effectifs"></section>
+      <section class="carte" id="ref-structurel"></section>
     </main>
     <main id="onglet-equipe" hidden>
       <div id="eq-synthese-zone"></div>
@@ -224,6 +226,8 @@
     <main id="liens" hidden>
       <div id="liens-contenu"></div>
       <div id="campagnes"></div>
+      <div id="demandes"></div>
+      <div id="fermetures"></div>
     </main>
     <main id="validation" hidden></main>
     <main id="veille" hidden></main>
@@ -329,6 +333,7 @@
     <script src="configuration.js"></script>
     <script src="secours.js"></script>
     <script src="point-situation.js"></script>
+    <script src="../tableau-de-bord/episodes.js"></script>
     <script src="../tableau-de-bord/tableau.js"></script>
     <script src="../tableau-de-bord/modules/01-outils.js"></script>
     <script src="../tableau-de-bord/modules/02-donnees.js"></script>
@@ -346,6 +351,7 @@
     <script src="../tableau-de-bord/modules/14-source-des-blocs.js"></script>
     <script src="../tableau-de-bord/modules/15-grist.js"></script>
     <script src="tableau-de-bord.js"></script>
+    <script src="formulaires.js"></script>
     <script src="formulaires/fondations.js"></script>
     <script src="formulaires/donnees.js"></script>
     <script src="formulaires/formulaire-courant.js"></script>
@@ -367,15 +373,21 @@
     <script src="actions.js"></script>
     <script src="liens.js"></script>
     <script src="campagnes.js"></script>
+    <script src="../commun/demandes.js"></script>
+    <script src="demandes.js"></script>
+    <script src="fermetures.js"></script>
     <script src="validation.js"></script>
     <script src="veille.js"></script>
     <script src="../commun/qualite-moteur.js"></script>
     <script src="../commun/qualite-edition.js"></script>
     <script src="qualite.js"></script>
     <script src="../commun/fiche-etab.js"></script>
+    <script src="../commun/references.js"></script>
     <script src="referentiel-esr.js"></script>
     <script src="sites.js"></script>
     <script src="effectifs.js"></script>
+    <script src="structurel.js"></script>
+    <script src="partenaires.js"></script>
     <script>
       if (window.SocleTheme) window.SocleTheme.bouton(document.getElementById("theme-bouton"));
     </script>
@@ -395,6 +407,7 @@
             if (window.OngletReferentielESR) window.OngletReferentielESR.afficher();
             if (window.OngletSitesESR) window.OngletSitesESR.afficher();
             if (window.OngletEffectifs) window.OngletEffectifs.afficher();
+            if (window.OngletStructurel) window.OngletStructurel.afficher();
           }
           if (b.dataset.onglet === "installation" && window.CarteReglagesSaisie) window.CarteReglagesSaisie.afficher();
           if (b.dataset.onglet === "onglet-equipe") window.OngletEquipeGroupe.afficher();
@@ -402,6 +415,8 @@
           if (b.dataset.onglet === "liens") {
             window.OngletLiens.afficher();
             if (window.OngletCampagnes) window.OngletCampagnes.afficher();
+            if (window.OngletDemandes) window.OngletDemandes.afficher();
+            if (window.OngletFermetures) window.OngletFermetures.afficher();
           }
           if (b.dataset.onglet === "validation") window.OngletValidation.afficher();
           if (b.dataset.onglet === "veille") window.OngletVeille.afficher();

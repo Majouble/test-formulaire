@@ -10,7 +10,10 @@
     <script src="../commun/donnees.js"></script>
     <script src="../commun/theme.js"></script>
     <script src="../commun/marque.js"></script>
+    <script src="../commun/menu-deroulant.js"></script>
     <script src="../commun/socle.js"></script>
+    <script src="../commun/filtres-colonnes.js"></script>
+    <script src="../commun/demandes.js"></script>
     <script src="../commun/metier/etablissements.js"></script>
     <script src="../commun/metier/planning.js"></script>
     <script src="../commun/metier/validation.js"></script>
@@ -291,9 +294,38 @@
         width: 180px;
       }
       .filtres-col .ligne select.op {
-        width: 130px;
+        width: 150px;
       }
-      .filtres-col .ligne input {
+      .filtres-col .ligne input[data-champ="val"] {
+        width: 200px;
+      }
+      .filtres-col .filtre {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        padding: 4px 0;
+        border-bottom: 1px dashed var(--bord);
+      }
+      .filtres-col .filtre:last-of-type {
+        border-bottom: none;
+      }
+      .filtres-col .portee {
+        margin-left: 26px;
+        font-size: 12px;
+        flex-wrap: wrap;
+      }
+      .filtres-col .portee select {
+        width: auto;
+      }
+      .filtres-col .portee input[type="number"] {
+        width: 70px;
+      }
+      .filtres-col .resume {
+        margin-left: 26px;
+        font-size: 11px;
+        color: var(--gris);
+      }
+      #formule {
         width: 200px;
       }
       .filtres-col .num-f {
@@ -385,9 +417,15 @@
             <label class="titre">Colonnes fusionnées</label>
             <div class="cases" id="fusCols"></div>
             <div class="aide">
-              Valeurs de toutes les versions, dans l'ordre chronologique, sans doublons. Choix multiples : liste des
-              éléments distincts.
+              Valeurs des versions de l'établissement, dans l'ordre chronologique (valeurs vides ignorées).
             </div>
+            <label for="fusion">Valeurs répétées</label>
+            <select id="fusion">
+              <option value="distinct">Une seule fois (à sa première date)</option>
+              <option value="changements">À chaque changement (A, B, A)</option>
+              <option value="toutes">Toutes les versions, même répétées</option>
+            </select>
+            <div class="aide" id="fusionAide"></div>
             <label><input type="checkbox" id="prefixeDate" /> Préfixer chaque valeur par sa date</label>
           </div>
           <div>
@@ -422,10 +460,14 @@
         <div class="bloc filtres-col">
           <span class="titre"
             ><b>Valeurs dans les colonnes</b>
-            <select id="combinaison" style="width: auto" title="Comment se combinent les filtres de colonnes">
-              <option value="cascade">en cascade : tous les filtres</option>
-              <option value="autonome">autonomes : au moins un filtre</option>
-            </select>
+            <select id="combinaison" style="width: auto" title="Comment se combinent les filtres de colonnes"></select>
+            <input
+              type="text"
+              id="formule"
+              placeholder="ex. 1 ET (2 OU 3)"
+              aria-label="Formule de combinaison des filtres"
+              hidden
+            />
           </span>
           <div id="filtresCol"></div>
           <button type="button" class="lien" id="ajoutFiltreCol">+ Ajouter un filtre de colonne</button>
@@ -440,6 +482,13 @@
         <span class="compte" id="compte">Chargement…</span>
         <span class="spacer" style="flex: 1"></span>
         <button id="btnRafraichir">Rafraîchir les données</button>
+        <button
+          id="btnDemande"
+          hidden
+          title="Demander aux partenaires (DSDEN, rectorats…) de compléter les fiches des établissements retenus"
+        >
+          Demander des compléments…
+        </button>
         <button id="btnExcel" class="principal">Télécharger Excel</button>
       </div>
 
@@ -478,10 +527,19 @@
         modelesPage = [],
         socleConfig = null,
         socleGeneral = null;
+      let demandeSource = null; // { colEtab, referentiel } : table de réponses du socle, établissements des lignes retenues
       let tri = { key: null, sens: -1 };
       let resultat = { colonnes: [], lignes: [], total: 0 };
       let optionsChargees = false;
 
+      // valeurs répétées dans les colonnes fusionnées (2.62.0-alpha.42) : réglage du modèle, « distinct » par défaut (comportement antérieur)
+      const FUSIONS = {
+        distinct:
+          "Une valeur déjà vue n'est pas reprise : elle garde sa première date. Choix multiples sans date : liste des éléments distincts.",
+        changements:
+          "Une valeur n'est reprise que si elle diffère de la précédente : un retour à une valeur antérieure est listé (A, B, A).",
+        toutes: "Chaque version non vide donne une entrée, même identique à la précédente.",
+      };
       function configParDefaut() {
         return {
           tableId: "",
@@ -492,6 +550,7 @@
           gravite: [],
           idCols: [],
           fusCols: [],
+          fusion: "distinct",
           prefixeDate: true,
           calc: Object.fromEntries(CALCULEES.map((c) => [c.key, c.defaut])),
         };
@@ -506,19 +565,13 @@
           qualValeurs: [],
           colonnes: [],
           combinaison: "cascade",
+          formule: "",
         };
       }
-      /* Filtres de colonnes (2.52) : plusieurs colonnes, chacune avec un opérateur ; « en cascade » = un établissement doit
-   satisfaire tous les filtres, « autonomes » = au moins un (union sans doublon : une ligne par établissement, la colonne
-   « Filtres vérifiés » dit lesquels). Reprise de l'ancien filtre unique (chercheCol, chercheTexte). */
-      const OPERATEURS = [
-        { id: "contient", label: "contient" },
-        { id: "egal", label: "est égal à" },
-        { id: "exclut", label: "ne contient pas" },
-        { id: "rempli", label: "est renseigné" },
-        { id: "vide", label: "n'est jamais renseigné" },
-      ];
-      const sansTexte = (op) => op === "rempli" || op === "vide";
+      /* Filtres de colonnes : moteur dans filtres-colonnes.js (FiltresColonnes) — condition sur la ligne, portée ou
+   comptage avec seuil, versions prises en compte, combinaison ET / OU / formule. Ici : reprise des réglages
+   enregistrés, contexte de lecture des lignes, affichage. */
+      const FC = window.FiltresColonnes;
       function normaliserFiltres(f) {
         const o = Object.assign(filtresVides(), f || {});
         if (!Array.isArray(o.colonnes)) o.colonnes = [];
@@ -526,38 +579,64 @@
           o.colonnes = [{ col: o.chercheCol, op: "contient", texte: o.chercheTexte || "" }];
         delete o.chercheCol;
         delete o.chercheTexte;
-        if (!["cascade", "autonome"].includes(o.combinaison)) o.combinaison = "cascade";
+        o.colonnes = o.colonnes.map(FC.reprendre);
+        if (!FC.COMBINAISONS.some((x) => x[0] === o.combinaison)) o.combinaison = "cascade";
+        o.formule = o.formule || "";
         return o;
       }
-      // filtres de colonnes complets (colonne choisie, texte saisi sauf pour « renseigné » / « jamais renseigné »), numérotés
+      // filtres de colonnes pris en compte, avec leur numéro (F1 = premier de la liste, même incomplet)
       function filtresColActifs() {
-        return filtres.colonnes
-          .map((f, i) => ({ ...f, n: i + 1 }))
-          .filter((f) => f.col && (sansTexte(f.op) || String(f.texte || "").trim()));
+        return filtres.colonnes.map((f, i) => ({ ...f, n: i + 1 })).filter(FC.actif);
       }
       function libelleFiltre(f) {
-        const op = (OPERATEURS.find((o) => o.id === f.op) || OPERATEURS[0]).label;
-        return `F${f.n} : « ${libelle(f.col)} » ${op}${sansTexte(f.op) ? "" : ` « ${String(f.texte).trim()} »`}`;
+        return `F${f.n} : ${FC.libelle(f, libelle)}`;
       }
-      // un groupe (les lignes d'un établissement sur la période) vérifie-t-il le filtre ? (sur l'ensemble de ses lignes)
-      function verifieFiltre(T, f, rs) {
-        const valeurs = rs.map(({ r }) => normaliser(texteCellule(T, f.col, r[f.col]).trim()));
-        const alt = String(f.texte || "")
-          .split(";")
-          .map((x) => normaliser(x.trim()))
-          .filter(Boolean);
-        switch (f.op) {
-          case "egal":
-            return valeurs.some((v) => alt.includes(v));
-          case "exclut":
-            return !valeurs.some((v) => alt.some((a) => v.includes(a)));
-          case "rempli":
-            return valeurs.some(Boolean);
-          case "vide":
-            return !valeurs.some(Boolean);
-          default:
-            return valeurs.some((v) => alt.some((a) => v.includes(a)));
+      // colonne « Filtres vérifiés » : utile quand un établissement peut être retenu sans vérifier tous les filtres
+      const avecFiltresVerifies = () => filtres.combinaison !== "cascade" && filtresColActifs().length > 1;
+      // lignes « dernière version de leur dossier » : colonne Derniere_version si la table en a une, sinon dernière ligne
+      // (jour des faits, puis numéro) de chaque dossier (colonne Dossier) ; sans l'une ni l'autre, chaque ligne est un dossier
+      function dernieresVersions(T) {
+        const m = meta[T] || {},
+          ids = new Set();
+        if (m.Derniere_version) {
+          lignes.forEach((r) => {
+            if (r.Derniere_version === true || r.Derniere_version === 1) ids.add(r.id);
+          });
+          return ids;
         }
+        if (!m.Dossier) {
+          lignes.forEach((r) => ids.add(r.id));
+          return ids;
+        }
+        const der = new Map(),
+          typeDate = config.dateCol ? (m[config.dateCol] || {}).type : "";
+        lignes.forEach((r) => {
+          const d = typeof r.Dossier === "number" && r.Dossier ? r.Dossier : r.id,
+            j = config.dateCol ? jourISO(r[config.dateCol], typeDate) : "";
+          const x = der.get(d);
+          if (!x || (j || "") > x.j || ((j || "") === x.j && r.id > x.r.id)) der.set(d, { r, j: j || "" });
+        });
+        der.forEach((x) => ids.add(x.r.id));
+        return ids;
+      }
+      function contexteFiltres(T) {
+        const derniere = dernieresVersions(T),
+          typeDe = (c) => ((meta[T] || {})[c] || {}).type || "";
+        return {
+          texte: (c, r) => texteCellule(T, c, r[c]),
+          elements: (c, r) => elementsListe(T, c, r[c]),
+          nombre: (c, r) => {
+            const v = r[c];
+            if (typeof v === "number") return v;
+            if (typeof v === "boolean") return v ? 1 : 0;
+            const n = enNombre(texteCellule(T, c, v));
+            return n === null ? NaN : n;
+          },
+          jour: (r, c) =>
+            c ? jourISO(r[c], typeDe(c)) : config.dateCol ? jourISO(r[config.dateCol], typeDe(config.dateCol)) : "",
+          estDate: (c) => /^Date/.test(typeDe(c)),
+          estDerniere: (r) => derniere.has(r.id),
+        };
       }
 
       // ---------- Utilitaires ----------
@@ -855,12 +934,39 @@
           },
         );
         $("prefixeDate").checked = !!config.prefixeDate;
+        if (!FUSIONS[config.fusion]) config.fusion = "distinct";
+        $("fusion").value = config.fusion;
+        $("fusionAide").textContent = FUSIONS[config.fusion];
       }
 
+      // valeurs proposées dans le menu déroulant d'un filtre de colonne (commun/menu-deroulant.js) : valeurs distinctes de
+      // la colonne dans la table, les plus fréquentes d'abord (éléments un à un pour les choix multiples), 500 au plus
+      function valeursProposees(col) {
+        if (!col) return [];
+        const T = config.tableId,
+          n = new Map();
+        for (const r of lignes) for (const v of elementsListe(T, col, r[col])) n.set(v, (n.get(v) || 0) + 1);
+        return [...n]
+          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"))
+          .slice(0, 500)
+          .map(([valeur, k]) => ({ valeur, n: k }));
+      }
+      const options = (liste, v) =>
+        liste
+          .map(([id, lib]) => `<option value="${id}"${id === v ? " selected" : ""}>${echapper(lib)}</option>`)
+          .join("");
       function afficherFiltresCol() {
         const cols = colonnesTable(),
           div = $("filtresCol");
-        if (!filtres.colonnes.length) filtres.colonnes = [{ col: "", op: "contient", texte: "" }];
+        const optCols = (v, vide) =>
+          `<option value="">${vide}</option>` +
+          cols
+            .map(
+              (c) => `<option value="${echapper(c.id)}"${c.id === v ? " selected" : ""}>${echapper(c.label)}</option>`,
+            )
+            .join("");
+        const nombres = cols.filter((c) => ["Int", "Numeric", "Any"].includes(c.type));
+        if (!filtres.colonnes.length) filtres.colonnes = [FC.nouveau()];
         div.innerHTML = filtres.colonnes
           .map(
             (f, i) => `<div class="ligne" data-i="${i}">
@@ -874,17 +980,29 @@
           .join("");
         majCombinaison();
       }
-      // choix cascade / autonomes : utile à partir de deux filtres complets (sans redessiner les lignes : la saisie garde le focus)
+      // combinaison : utile à partir de deux filtres complets (sans redessiner les lignes : la saisie garde le focus)
       function majCombinaison() {
-        $("combinaison").value = filtres.combinaison;
-        const n = filtresColActifs().length;
-        $("combinaison").disabled = n < 2;
+        const sel = $("combinaison"),
+          n = filtresColActifs().length;
+        if (!sel.options.length) sel.innerHTML = options(FC.COMBINAISONS, filtres.combinaison);
+        sel.value = filtres.combinaison;
+        sel.disabled = n < 2;
+        const formule = $("formule");
+        formule.hidden = filtres.combinaison !== "formule" || n < 2;
+        if (document.activeElement !== formule) formule.value = filtres.formule || "";
+        const err =
+          filtres.combinaison === "formule" && n > 1 ? FC.erreurFormule(filtres.formule, filtres.colonnes.length) : "";
+        formule.style.borderColor = err ? "var(--rouge)" : "";
         $("aideCombinaison").textContent =
           n < 2
-            ? "Ajoutez un deuxième filtre pour choisir cascade ou autonomes."
+            ? "Ajoutez un deuxième filtre pour choisir comment ils se combinent."
             : filtres.combinaison === "cascade"
-              ? "Établissements qui vérifient tous les filtres (sur l'ensemble de leurs lignes de la période)."
-              : "Établissements qui vérifient au moins un filtre, sans doublon : la colonne « Filtres vérifiés » dit lesquels.";
+              ? "Établissements qui vérifient tous les filtres."
+              : filtres.combinaison === "autonome"
+                ? "Établissements qui vérifient au moins un filtre, sans doublon : la colonne « Filtres vérifiés » dit lesquels."
+                : err
+                  ? `Formule à corriger : ${err}. En attendant, tous les filtres s'appliquent.`
+                  : "Numéros des filtres, ET, OU, NON et parenthèses ; la colonne « Filtres vérifiés » dit lesquels sont vrais.";
       }
       function afficherFiltres() {
         $("du").value = filtres.du;
@@ -973,8 +1091,17 @@
           });
         });
         config.fusCols.forEach((c) => colonnes.push({ key: "fus_" + c, label: libelle(c), type: "text" }));
-        if (filtres.combinaison === "autonome" && filtresColActifs().length > 1)
-          colonnes.push({ key: "filtresOk", label: "Filtres vérifiés", type: "text" });
+        // filtres de colonnes : valeur comptée de chaque filtre à seuil, puis filtres vérifiés (combinaisons OU et formule)
+        filtresColActifs()
+          .filter((f) => f.portee === "compter")
+          .forEach((f) =>
+            colonnes.push({
+              key: "fc_" + f.n,
+              label: `F${f.n} : ${(FC.MESURES.find((x) => x[0] === f.mesure) || FC.MESURES[0])[1]}${FC.avecColonneMesure(f.mesure) ? " " + libelle(f.colMesure) : ""}`,
+              type: "num",
+            }),
+          );
+        if (avecFiltresVerifies()) colonnes.push({ key: "filtresOk", label: "Filtres vérifiés", type: "text" });
         if (!T || !cle) return { colonnes, lignes: [], total: 0, sources: 0 };
 
         // 1. Filtre de période sur les lignes sources
@@ -996,7 +1123,8 @@
 
         // 3. Agrégation
         const fcol = filtresColActifs(),
-          autonome = filtres.combinaison === "autonome" && fcol.length > 1;
+          ctxFiltres = fcol.length ? contexteFiltres(T) : null,
+          plusieursPossibles = avecFiltresVerifies();
         const sortie = [];
         for (const [k, rs] of groupes) {
           const avecJour = rs
@@ -1045,12 +1173,19 @@
             o.qualHist = qs.filter((q, i) => i === 0 || q !== qs[i - 1]).join(" → ");
           }
           o.nbVersions = rs.length;
+          /* Colonnes fusionnées : une entrée par valeur, dans l'ordre chronologique ; les valeurs répétées suivent le réglage
+       « fusion » (2.62.0-alpha.42) : « distinct » (une fois, à sa première date ; défaut), « changements » (reprise si elle
+       diffère de la précédente entrée), « toutes » (chaque version non vide). Avec « préfixer par la date »
+       (2.53), chaque entrée porte sa date, y compris pour les choix multiples (valeur de la ligne : « a, b ») et les
+       lignes sans date (« sans date ») ; une valeur sur plusieurs lignes garde ses retours à la ligne et les entrées
+       sont alors séparées par une ligne vide, pour que chaque date ouvre bien son entrée. */
           config.fusCols.forEach((c) => {
             const vus = new Set(),
-              morceaux = [];
+              morceaux = [],
+              mode = FUSIONS[config.fusion] ? config.fusion : "distinct";
             const estListe = avecJour.some(({ r }) => Array.isArray(r[c]) && r[c][0] === "L");
-            if (estListe) {
-              // choix multiples : liste des éléments distincts, sans date
+            if (estListe && !config.prefixeDate && mode === "distinct") {
+              // choix multiples sans date : liste des éléments distincts
               avecJour.forEach(({ r }) =>
                 elementsListe(T, c, r[c]).forEach((t) => {
                   if (!vus.has(t)) {
@@ -1062,13 +1197,17 @@
               o["fus_" + c] = morceaux.join(", ");
               return;
             }
+            let precedente = null;
             avecJour.forEach(({ r, j }) => {
-              const t = texteCellule(T, c, r[c]).trim();
-              if (!t || vus.has(t)) return;
+              const t = (estListe ? elementsListe(T, c, r[c]).join(", ") : texteCellule(T, c, r[c])).trim();
+              if (!t) return;
+              if (mode === "distinct" && vus.has(t)) return;
+              if (mode === "changements" && t === precedente) return;
               vus.add(t);
-              morceaux.push(config.prefixeDate && j ? `${jourCourt(j)} : ${t}` : t);
+              precedente = t;
+              morceaux.push(config.prefixeDate && config.dateCol ? `${j ? jourCourt(j) : "sans date"} : ${t}` : t);
             });
-            o["fus_" + c] = morceaux.join("\n");
+            o["fus_" + c] = morceaux.join(config.prefixeDate && morceaux.some((m) => m.includes("\n")) ? "\n\n" : "\n");
           });
 
           // 4. Filtres sur les établissements regroupés
@@ -1084,8 +1223,17 @@
             if (!ok) continue;
           }
           if (fcol.length) {
-            const ok = fcol.filter((f) => verifieFiltre(T, f, avecJour));
-            if (autonome ? !ok.length : ok.length < fcol.length) continue;
+            const rsGroupe = avecJour.map((x) => x.r),
+              parNumero = [];
+            for (const f of fcol) {
+              const res = FC.evaluer(f, rsGroupe, ctxFiltres);
+              parNumero[f.n - 1] = res.ok;
+              if (f.portee === "compter")
+                o["fc_" + f.n] = isNaN(res.valeur) ? null : Math.round(res.valeur * 100) / 100;
+            }
+            for (let i = 0; i < filtres.colonnes.length; i++) if (!(i in parNumero)) parNumero[i] = undefined;
+            if (!FC.combiner(filtres.combinaison, filtres.formule, parNumero)) continue;
+            const ok = fcol.filter((f) => parNumero[f.n - 1]);
             o.filtresOk = ok.map((f) => "F" + f.n).join(", ");
             o._nbFiltres = ok.length;
           }
@@ -1109,7 +1257,7 @@
           lignes: sortie,
           total: groupes.size,
           sources: sources.length,
-          plusieurs: autonome ? sortie.filter((o) => o._nbFiltres > 1).length : 0,
+          plusieurs: plusieursPossibles ? sortie.filter((o) => o._nbFiltres > 1).length : 0,
         };
 
         function comparer(x, y, type) {
@@ -1309,9 +1457,9 @@
         if (fcol.length > 1)
           p.push([
             "Filtres de colonnes",
-            filtres.combinaison === "autonome"
-              ? "autonomes : au moins un filtre (sans doublon)"
-              : "en cascade : tous les filtres",
+            filtres.combinaison === "formule"
+              ? `combinaison : ${filtres.formule}`
+              : (FC.COMBINAISONS.find((x) => x[0] === filtres.combinaison) || [])[1],
           ]);
         fcol.forEach((f) => p.push([`Filtre F${f.n}`, libelleFiltre(f).replace(/^F\d+ : /, "")]));
         p.push(["Établissements retenus", `${resultat.lignes.length} sur ${resultat.total}`]);
@@ -1365,7 +1513,7 @@
 
       // ---------- Événements ----------
       async function changerTable(tableId) {
-        const garde = { calc: config.calc, prefixeDate: config.prefixeDate };
+        const garde = { calc: config.calc, prefixeDate: config.prefixeDate, fusion: config.fusion };
         config = Object.assign(configParDefaut(), garde, { tableId });
         filtres = filtresVides();
         await chargerEtAfficher(true);
@@ -1410,11 +1558,48 @@
                 .slice(0, 4);
           if (config.qualCol && !valeursQualification().includes(config.exclure)) config.exclure = "";
         }
+        await majDemande();
         afficherReglages();
         afficherFiltres();
         majResultat();
         sauvegarder();
       }
+      /* Demande de compléments (2.62.0-alpha.41) : les établissements retenus par l'extraction (colonne Établissement d'une
+   table de réponses du socle) sont proposés aux partenaires ; fenêtre commune (commun/demandes.js). */
+      async function majDemande() {
+        demandeSource = null;
+        const roles = window.Demandes && socleConfig ? await rolesSocle(config.tableId) : null,
+          colEtab = roles && roles.Etablissement;
+        const ref = colEtab && ((meta[config.tableId] || {})[colEtab] || {}).refTable;
+        if (ref) demandeSource = { colEtab, referentiel: ref };
+        $("btnDemande").hidden = !demandeSource;
+      }
+      function resumeDemande() {
+        const m = $("modele").value !== "" && modeles[$("modele").value];
+        const p = resumeParametres()
+          .filter(
+            ([k]) => !/^(Extraction réalisée|Table|Regroupement|Jours non comptés|Établissements retenus)/.test(k),
+          )
+          .map(([k, v]) => `${k} : ${v}`);
+        return ["Extractions" + (m ? ` (modèle « ${m.nom} »)` : ""), ...p].join(" ; ").slice(0, 400);
+      }
+      $("btnDemande").addEventListener("click", async () => {
+        if (!demandeSource || !resultat) return;
+        const ids = new Set();
+        resultat.lignes.forEach((o) =>
+          (o._rs || []).forEach(({ r }) => {
+            const v = r[demandeSource.colEtab];
+            const id = typeof v === "number" ? v : Array.isArray(v) ? v[2] : null;
+            if (id) ids.add(id);
+          }),
+        );
+        await window.Demandes.ouvrirCreation({
+          referentiel: demandeSource.referentiel,
+          etabs: [...ids],
+          source: resumeDemande(),
+          dire: (t, err) => message(t, err ? "erreur" : "info"),
+        });
+      });
 
       $("table").addEventListener("change", (e) => changerTable(e.target.value));
       ["cleCol", "dateCol"].forEach((id) =>
@@ -1452,6 +1637,12 @@
         majResultat();
         sauvegarder();
       });
+      $("fusion").addEventListener("change", (e) => {
+        config.fusion = e.target.value;
+        $("fusionAide").textContent = FUSIONS[config.fusion] || "";
+        majResultat();
+        sauvegarder();
+      });
       ["idCols", "fusCols", "calcCols"].forEach((id) => $(id).addEventListener("change", sauvegarder));
       [
         ["du", "change"],
@@ -1471,8 +1662,11 @@
       $("filtresCol").addEventListener("input", (e) => {
         const el = e.target.closest("[data-champ]");
         if (!el) return;
-        const i = +el.closest("[data-i]").dataset.i;
-        filtres.colonnes[i][el.dataset.champ] = el.value;
+        const i = +el.closest("[data-i]").dataset.i,
+          f = filtres.colonnes[i];
+        f[el.dataset.champ] = el.value;
+        if (el.dataset.champ === "mesure" && FC.avecColonneMesure(f.mesure) && !f.colMesure && f.col)
+          f.colMesure = f.col;
         if (el.tagName === "SELECT") afficherFiltresCol();
         else majCombinaison();
         majResultat();
@@ -1487,7 +1681,7 @@
         sauvegarder();
       });
       $("ajoutFiltreCol").addEventListener("click", () => {
-        filtres.colonnes.push({ col: "", op: "contient", texte: "" });
+        filtres.colonnes.push(FC.nouveau());
         afficherFiltresCol();
         const sel = $("filtresCol").querySelectorAll("select.col");
         sel[sel.length - 1].focus();
@@ -1495,6 +1689,13 @@
       $("combinaison").addEventListener("change", (e) => {
         filtres.combinaison = e.target.value;
         afficherFiltresCol();
+        majResultat();
+        sauvegarder();
+        if (e.target.value === "formule") $("formule").focus();
+      });
+      $("formule").addEventListener("input", (e) => {
+        filtres.formule = e.target.value;
+        majCombinaison();
         majResultat();
         sauvegarder();
       });
