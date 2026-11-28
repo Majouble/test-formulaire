@@ -142,6 +142,11 @@ module.exports = [
     },
   },
   {
+    // moteurs purs aussi chargés par Node dans les tests (« if (typeof module !== "undefined") module.exports = … »)
+    files: ["v2/commun/filtres-colonnes.js", "v2/fiche/fiche-moteur.js", "v2/tableau-de-bord/episodes.js"],
+    languageOptions: { globals: { module: "readonly" } },
+  },
+  {
     files: ["outils/**/*.js"],
     languageOptions: { ecmaVersion: "latest", sourceType: "commonjs", globals: globals.node },
   },
