@@ -5,7 +5,8 @@
    invité. La clé d'accès et la formule de la colonne Auteur sont dans commun/socle.js (INVITE, formuleAuteur).
    Chargé par la page d'administration seulement, après commun/socle.js et commun/metier/.
 
-   Définit (sur window.Socle) : DUREES_INVITE, ANCIENNE_FORMULE_LIEN_INVITE, formuleLienInvite, colonnesAgents.
+   Définit (sur window.Socle) : DUREES_INVITE, ANCIENNE_FORMULE_LIEN_INVITE, formuleLienInvite, colonnesAgents,
+     reglagesPartenaires, nomPartenaireLieu (réglages des liens de partenaires, clé « partenaires » de Config).
    Utilise (window.Socle) : CHAMPS, choix, general, INVITE, json, STYLE_LIEN, reglagesPlanning, COLONNES_VISEURS.
    ===================================================================== */
 (function () {
@@ -78,8 +79,20 @@ return sorted(champs)`;
     ];
   }
 
+  // Réglages des partenaires (clé « partenaires » de Config) : tables ouvertes, durée de validité des liens
+  function reglagesPartenaires(config) {
+    const v = (config && config.valeurs && config.valeurs.partenaires) || {};
+    return {
+      tables: Array.isArray(v.tables) ? v.tables : [],
+      duree: DUREES_INVITE.some((d) => d[0] === v.duree) ? v.duree : "30j",
+    };
+  }
+  const nomPartenaireLieu = (echelon, lieu) => `${echelon === "Académique" ? "Rectorat" : "DSDEN"} ${lieu}`;
+
   Object.assign(window.Socle, {
     DUREES_INVITE,
+    reglagesPartenaires,
+    nomPartenaireLieu,
     ANCIENNE_FORMULE_LIEN_INVITE,
     formuleLienInvite,
     colonnesAgents,

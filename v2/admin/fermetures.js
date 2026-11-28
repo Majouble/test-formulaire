@@ -59,9 +59,9 @@
       tableChoisie = (espaces.find(e => e.reponses === reglage.table) || espaces.find(e => e.champ === "EN") || espaces[0]).reponses;
     const espace = espaces.find(e => e.reponses === tableChoisie);
     const roles = config.valeurs.roles || {};
-    const rRep = S.resoudreRoles("reponses", meta[espace.reponses], { reponses: espace.reponses, referentiel: espace.referentiel },
+    const rRep = S.associerColonnes("reponses", meta[espace.reponses], { reponses: espace.reponses, referentiel: espace.referentiel },
       espace.reponses === general.reponses ? roles.reponses || {} : {}, {});
-    const rRef = S.resoudreRoles("referentiel", meta[espace.referentiel], { reponses: espace.reponses, referentiel: espace.referentiel },
+    const rRef = S.associerColonnes("referentiel", meta[espace.referentiel], { reponses: espace.reponses, referentiel: espace.referentiel },
       espace.referentiel === general.referentiel ? roles.referentiel || {} : {}, {});
     const c = r => (rRep[r] && rRep[r].col) || null, colsRep = meta[espace.reponses].colonnes;
     const ecrivable = id => id && colsRep[id] && !colsRep[id].isFormula;
@@ -79,18 +79,18 @@
     if (!ecrivable(cols.auteur) && !ecrivable(cols.comm)) manque.push("Auteur ou Commentaire (pour reconnaître les dossiers importés)");
     const mq = colsRep[cols.qualif] || {};
     let opts = {}; try { opts = mq.widgetOptions ? JSON.parse(mq.widgetOptions) : {}; } catch (_) { opts = {}; }
-    const retour = new Set((general.retour_normale || ["RAS"]).map(S.norm));
+    const retour = new Set((general.retour_normale || ["RAS"]).map(S.normaliser));
     const choix = Array.isArray(opts.choices) ? opts.choices : [];
     return { meta, config, general, reglage, espaces, espace, cols, manque, ecrivable, retour,
-      qualif: { type: String(mq.type || ""), liste: /^ChoiceList/.test(mq.type || ""), choix, opts, graves: choix.filter(q => !retour.has(S.norm(q))) } };
+      qualif: { type: String(mq.type || ""), liste: /^ChoiceList/.test(mq.type || ""), choix, opts, graves: choix.filter(q => !retour.has(S.normaliser(q))) } };
   }
   // Rang de gravité d'une qualification (0 = la plus grave) ; hors des choix : après tous les choix
   const rang = q => { const i = ctx.qualif.graves.indexOf(q); return i < 0 ? ctx.qualif.graves.length : i; };
   // Valeur du fichier → choix de la colonne Qualification (sans accents ni majuscules) ; colonne sans choix : états connus
   function qualificationDe(brut) {
-    const n = S.norm(brut); if (!n) return null;
+    const n = S.normaliser(brut); if (!n) return null;
     const liste = ctx.qualif.choix.length ? ctx.qualif.graves : ETATS;
-    return liste.find(q => S.norm(q) === n) || null;
+    return liste.find(q => S.normaliser(q) === n) || null;
   }
 
   /* ---------- Formule de l'état le plus grave : ordre de gravité figé à l'installation ---------- */
@@ -107,7 +107,7 @@
     const res = {}, pris = new Set();
     for (const [cle, motifs] of Object.entries(ENTETES)) {
       for (const m of motifs) {
-        const h = entetes.find(e => !pris.has(e) && m.test(S.norm(e)) && !(cle === "etat" && /statut/.test(S.norm(e))));
+        const h = entetes.find(e => !pris.has(e) && m.test(S.normaliser(e)) && !(cle === "etat" && /statut/.test(S.normaliser(e))));
         if (h) { res[cle] = h; pris.add(h); break; }
       }
     }
@@ -251,7 +251,7 @@
     enCours = true; message = null;
     try {
       // relecture juste avant l'écriture : un agent a pu saisir entre-temps
-      S.viderCacheLecture();
+      Donnees.viderCache();
       ctx = await contexte(); plan = await analyser();
       const table = ctx.espace.reponses;
       total = plan.creations.length + plan.versions.length; fait = 0;
@@ -271,7 +271,7 @@
       const cfg = await S.lireConfig(), r = (cfg && cfg.valeurs.fermetures) || {};
       await S.ecrireConfig("fermetures", { ...r, table, imports: [...(r.imports || []), trace].slice(-MAX_HISTORIQUE) });
       message = { texte: `Import terminé : ${nf(trace.crees)} dossier(s) créé(s), ${nf(trace.versions)} version(s) ajoutée(s).`, ok: true };
-      S.viderCacheLecture();
+      Donnees.viderCache();
       ctx = await contexte(); plan = await analyser();
     } catch (e) {
       message = { texte: `Échec de l'import : ${e.message || e}. Les lignes déjà écrites restent ; relancer l'import ne crée pas de doublon.`, ok: false };
@@ -281,8 +281,8 @@
   /* ---------- Réglages de la colonne Qualification ---------- */
   async function ajouterChoix(valeurs) {
     const { qualif, cols, espace, retour } = ctx, choix = qualif.choix.slice();
-    const pos = choix.findIndex(q => retour.has(S.norm(q)));   // avant les qualifications de retour à la normale
-    const nouveaux = valeurs.filter(v => !choix.some(q => S.norm(q) === S.norm(v)));
+    const pos = choix.findIndex(q => retour.has(S.normaliser(q)));   // avant les qualifications de retour à la normale
+    const nouveaux = valeurs.filter(v => !choix.some(q => S.normaliser(q) === S.normaliser(v)));
     choix.splice(pos < 0 ? choix.length : pos, 0, ...nouveaux);
     await grist.docApi.applyUserActions([["ModifyColumn", espace.reponses, cols.qualif, { widgetOptions: JSON.stringify({ ...qualif.opts, choices: choix }) }]]);
     if (window.Repartition && window.Repartition.majSchemaPublic) {   // copie des colonnes lue par les liens d'établissement
@@ -397,7 +397,7 @@
     dessiner();
   }
   async function rafraichir() {
-    S.viderCacheLecture();
+    Donnees.viderCache();
     ctx = await contexte();
     if (fichier && fichier.colonnes.etat && !ctx.manque.length) plan = await analyser();
     dessiner();

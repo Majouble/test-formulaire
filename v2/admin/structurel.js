@@ -38,7 +38,7 @@
       if (!meta[t] || referentiels.some(x => x.table === t)) continue;
       let donnees = null;
       try { donnees = await grist.docApi.fetchTable(t); } catch (_) { donnees = null; }
-      const roles = S.resoudreRoles("referentiel", meta[t], { reponses: e.reponses, referentiel: t }, {}, {});
+      const roles = S.associerColonnes("referentiel", meta[t], { reponses: e.reponses, referentiel: t }, {}, {});
       const annuaire = new Set(ROLES_ANNUAIRE.map(r => roles[r] && roles[r].col).filter(Boolean));
       referentiels.push({ table: t, libelle: e.libelle || t, donnees, annuaire });
     }
@@ -126,7 +126,7 @@
   async function ajouterColonne(k, sec) {
     const ref = referentiels[k], champ = sec.querySelector("[data-st-nouv]"), lib = champ.value.trim(), type = sec.querySelector("[data-st-type]").value;
     if (!lib) { champ.focus(); return; }
-    let cid = S.norm(lib).replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^(\d)/, "C_$1") || "Information";
+    let cid = S.normaliser(lib).replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^(\d)/, "C_$1") || "Information";
     cid = cid.charAt(0).toUpperCase() + cid.slice(1);
     while (meta[ref.table].colonnes[cid]) cid += "_2";
     try {

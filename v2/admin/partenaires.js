@@ -261,7 +261,7 @@
   function lier() {
     const on = (sel, fn) => { const b = racine.querySelector(sel); if (b) b.addEventListener("click", fn); };
     on("[data-pa-act=preparer]", async () => {
-      try { await grist.docApi.applyUserActions(preparations().acts); if (S.oublierStructure) S.oublierStructure(); const acces = await reappliquer(); await recharger(); dire(`Document préparé.${acces ? ` ${acces}` : ""}`); }
+      try { await grist.docApi.applyUserActions(preparations().acts); if (Donnees.oublierStructure) Donnees.oublierStructure(); const acces = await reappliquer(); await recharger(); dire(`Document préparé.${acces ? ` ${acces}` : ""}`); }
       catch (e) { dire(`Échec : ${e.message || e}`, true); }
     });
     on("[data-pa-act=pages]", async () => {

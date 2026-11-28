@@ -6,7 +6,8 @@
    - les colonnes attendues par les widgets (établissement, date, statut…) et leur association aux colonnes réelles
      du document ;
    - les champs suivis (EN, ESR), chacun avec sa table de réponses et son référentiel ;
-   - la colonne Auteur des réponses et la clé des liens d'invités ;
+   - la colonne Auteur des réponses, la clé des liens d'invités et des liens de partenaires ;
+   - les éléments réservés aux services et les données structurelles demandées aux services ;
    - la lecture et l'écriture de la table Config.
    Les règles métier (planning, validation, veille, campagnes…) sont dans commun/metier/ et admin/metier/ : elles
    ajoutent leurs fonctions au même objet window.Socle.
@@ -14,15 +15,44 @@
    Chargé par chaque page, après commun/outils.js et commun/donnees.js, avant commun/metier/.
 
    Définit (window.Socle) : VERSION, TABLE_CONFIG, TABLE_ADMIN, TABLE_CELLULE, STYLE_LIEN, DEFAUTS_GENERAL, NATURES,
-     normaliser, cibleRef, json, COLONNES_ATTENDUES, COLONNES_ETABLISSEMENT, formuleDerniereVersion, CHAMPS,
-     AUTRE_CHAMP_DEFAUT, espaces, espaceDeTable, choix, INVITE, formuleAuteur, auteurAMettreAJour, listeChoix,
+     normaliser, cibleRef, json, COLONNES_ATTENDUES, COLONNES_ETABLISSEMENT, formuleDerniereVersion, formuleEtatPlusGrave, CHAMPS,
+     AUTRE_CHAMP_DEFAUT, espaces, espaceDeTable, choix, INVITE, PARTENAIRES, ECHELONS_PARTENAIRE, formuleAuteur,
+     auteurAMettreAJour, MARQUE_REPRISE, formuleReprise, STRUCTUREL, DROITS_ETAB_STRUCTUREL, reglagesStructurel,
+     formuleAuteurStructurel, listeChoix,
      lireMeta, lireConfig, general, actionConfig, ecrireConfig, associerColonnes, colonnesCompatibles.
    Utilise : Donnees (lecture et écriture du document).
    ===================================================================== */
 (function () {
   "use strict";
 
-  const VERSION = "2.54.0 (06/11/2026)";
+  const VERSION = "2.63.0-alpha.1 (29/11/2026)";
+
+  /* ---------- version publiée ----------
+     GitHub Pages laisse les navigateurs garder chaque fichier 10 minutes. Au chargement, la page lit version.json sans
+     cache ; si une autre version est publiée, elle se recharge une fois avec ?v=<version> : la page et ses scripts
+     (appelés avec ?v=<version>, outils/versionner.js) sont alors pris à jour. Rien en local (file:) ni dans le kit. */
+  (function verifierVersion() {
+    try {
+      const s = document.currentScript;
+      if (!s || !s.src || !/^https?:$/.test(location.protocol) || window.__KIT_WIDGET_VERSION__ || !window.fetch)
+        return;
+      fetch(new URL("../version.json", s.src).href, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (!j || !j.version || j.version === VERSION) return;
+          const num = String(j.version).split(" ")[0],
+            p = new URLSearchParams(location.search);
+          if (p.get("v") === num) return; // déjà rechargée pour cette version : le serveur n'est pas encore à jour
+          p.set("v", num);
+          location.replace(`${location.pathname}?${p}${location.hash}`);
+        })
+        .catch(() => {
+          /* version.json illisible : la page reste telle quelle */
+        });
+    } catch (_) {
+      /* pas de vérification */
+    }
+  })();
 
   /* ---------- Noms par défaut ---------- */
   const TABLE_CONFIG = "Config"; // seul nom fixe : c'est là qu'on lit les autres
@@ -587,6 +617,31 @@ return "".join(resultat)`;
     expire: "Lien_expire_le",
     valide: "Lien_valide",
   };
+  /* Partenaires (2.62) : consultation des fiches établissement par lien personnel (?Partenaire_=<clé>).
+     Table Partenaires : une ligne par partenaire (nom, clé, lien, actif) ; colonne Fiche = ses réglages, filtres et
+     modèles de la fiche (JSON), qu'il est seul à lire et modifier. Attribut utilisateur « Partenaire » (onglet Accès) :
+     lecture seule des tables ouvertes aux partenaires (clé « partenaires » de Config), rien d'autre. */
+  const PARTENAIRES = {
+    table: "Partenaires",
+    attribut: "Partenaire",
+    nom: "Nom",
+    cle: "Cle",
+    lien: "Lien",
+    actif: "Actif",
+    fiche: "Fiche",
+    lecture: "Lecture_seule", // case cochée : lien d'affichage seul (ni réglages, ni modèles, ni filtres enregistrés)
+    academies: "Academies", // périmètre (liste d'académies ; vide : toutes) : seules les lignes dont la colonne Academie y figure
+    colAcademie: "Academie", // colonne des tables ouvertes comparée au périmètre (formule $Etablissement.Academie au besoin)
+    schema: "schema_partenaires", // copie des colonnes des tables ouvertes (clé de Config)
+    // 2.62.0-alpha.37 : un partenaire est aussi un service (DSDEN, rectorat…) : périmètre par échelon (Départemental +
+    // Departements, Académique + Academies, National : tout le document ; liste vide : rien), lien à échéance ; il consulte
+    // la fiche établissement et le tableau de bord, et complète les fiches (données demandées, éléments réservés)
+    echelon: "Echelon",
+    departements: "Departements",
+    expire: "Lien_expire_le",
+    valide: "Lien_valide",
+  };
+  const ECHELONS_PARTENAIRE = ["Départemental", "Académique", "National"];
   // Auteur d'une ligne (formule d'initialisation) : adresse du compte Grist, sinon « Invité : <nom> » pour le lien d'un agent,
   // sinon « Établissement : <UAI> <nom> » pour le lien d'un établissement (colonneEtablissement : colonne Réf. de l'établissement de la ligne).
   // La première ligne sert de marque de version : une formule qui ne la porte pas est proposée à la mise à jour.
@@ -624,6 +679,52 @@ return "".join(resultat)`;
     );
   }
 
+  // Éléments réservés aux services (partie de rôle « r » d'un formulaire, 2.62.0-alpha.33) : formule d'initialisation qui reprend, dans
+  // chaque nouvelle version d'un dossier, la valeur de la version précédente. Calculée par Grist à la création de la ligne,
+  // elle s'applique aussi quand l'établissement, qui ne lit pas ces colonnes, publie un suivi.
+  const MARQUE_REPRISE = "# Reprise des éléments réservés (socle v2.62)";
+  function formuleReprise(table, colDossier, col) {
+    return [
+      MARQUE_REPRISE,
+      `if not $${colDossier}:`,
+      `  return None`,
+      `prec = [v for v in ${table}.lookupRecords(${colDossier}=$${colDossier}) if v.id < $id]`,
+      `return getattr(max(prec, key=lambda v: v.id), "${col}") if prec else None`,
+    ].join("\n");
+  }
+  // Données structurelles demandées aux services (2.62.0-alpha.34, carte de l'onglet Référentiel, clé « structurel » de
+  // Config) : colonnes du référentiel que les départements et les académies complètent depuis l'onglet Compléments de la
+  // saisie. Réglage d'un référentiel : { colonnes: { <colonne>: "masquee" | "lecture" | "modification" (ce qu'en fait
+  // l'établissement) }, echelons: ["dep", "aca"] }. Deux colonnes du référentiel datent et signent chaque modification
+  // (formules d'initialisation recalculées quand une colonne demandée change).
+  const STRUCTUREL = { le: "Donnees_maj_le", par: "Donnees_maj_par" };
+  const DROITS_ETAB_STRUCTUREL = [
+    ["masquee", "Masquée"],
+    ["lecture", "Lecture"],
+    ["modification", "Modification"],
+  ];
+  function reglagesStructurel(config, table) {
+    const t = config && config.valeurs && config.valeurs.structurel && config.valeurs.structurel.tables;
+    const r = t && t[table];
+    if (!r || !r.colonnes || !Object.keys(r.colonnes).length) return null;
+    return { colonnes: { ...r.colonnes }, echelons: Array.isArray(r.echelons) ? r.echelons : ["dep", "aca"] };
+  }
+  // Auteur d'une modification du référentiel : comme l'auteur d'un signalement, « Établissement » pour un lien d'établissement
+  function formuleAuteurStructurel(g) {
+    const l = formuleAuteur(g, null).split("\n");
+    l[0] = "# Auteur de la mise à jour (socle v2.62)";
+    l.splice(
+      l.length - 1,
+      0,
+      `if lk.get("${PARTENAIRES.attribut}"):`,
+      `  p = ${PARTENAIRES.table}.lookupOne(${PARTENAIRES.cle}=lk["${PARTENAIRES.attribut}"])`,
+      `  return ("Partenaire : " + p.${PARTENAIRES.nom}) if p else "Partenaire"`,
+      `if any(k.startswith("Etab") and v for k, v in lk.items()):`,
+      `  return "Établissement"`,
+    );
+    return l.join("\n");
+  }
+
   /* ---------- Lecture des métadonnées Grist ---------- */
   async function lireMeta() {
     const [tablesGrist, colonnesGrist] = await Promise.all([
@@ -650,6 +751,7 @@ return "".join(resultat)`;
         isFormula: !!colonnesGrist.isFormula[i],
         formula: colonnesGrist.formula[i] || "",
         widgetOptions: colonnesGrist.widgetOptions[i] || "",
+        visibleCol: (colonnesGrist.visibleCol && colonnesGrist.visibleCol[i]) || 0, // référence : colonne affichée de la table visée
       };
     });
     return tables;
@@ -774,14 +876,23 @@ return "".join(resultat)`;
     COLONNES_ATTENDUES,
     COLONNES_ETABLISSEMENT,
     formuleDerniereVersion,
+    formuleEtatPlusGrave,
     CHAMPS,
     AUTRE_CHAMP_DEFAUT,
     espaces,
     espaceDeTable,
     choix,
     INVITE,
+    PARTENAIRES,
+    ECHELONS_PARTENAIRE,
     formuleAuteur,
     auteurAMettreAJour,
+    MARQUE_REPRISE,
+    formuleReprise,
+    STRUCTUREL,
+    DROITS_ETAB_STRUCTUREL,
+    reglagesStructurel,
+    formuleAuteurStructurel,
     listeChoix,
     lireMeta,
     lireConfig,

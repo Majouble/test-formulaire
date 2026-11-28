@@ -5,7 +5,8 @@
    le widget de saisie lit alors une copie des colonnes utiles, rangée dans la clé « schema » de Config (lisible par les
    établissements). La copie est rafraîchie à la publication d'un formulaire, à l'ouverture de l'onglet Établissements
    et à l'application des règles d'accès.
-   Chargé par la page d'administration seulement, après commun/socle.js et commun/metier/.
+   Chargé par la page d'administration et par la fiche établissement (structure des tables lisible par les partenaires),
+   après commun/socle.js.
 
    Définit (sur window.Socle) : instantaneSchema, majSchemaPublic.
    Utilise (window.Socle) : ecrireConfig, lireConfig.

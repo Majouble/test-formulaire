@@ -1441,7 +1441,7 @@
         cols = def.cols.filter((c) => c.ref !== "site" || tSites);
       const typeDe = (c) =>
         c.ref === "etab" ? `Ref:${a.table}` : c.ref === "site" ? `Ref:${tSites}` : c.type || "Text";
-      let meta = await S.lireMeta();
+      let meta = await Socle.lireMeta();
       if (!meta[def.table]) {
         await actions([["AddTable", def.table, cols.map((c) => ({ id: c.id, type: typeDe(c), isFormula: false }))]]);
         await actions(
@@ -1463,7 +1463,7 @@
             ]),
           );
       }
-      meta = await S.lireMeta();
+      meta = await Socle.lireMeta();
       const tm = meta[def.table],
         choix = new Map();
       const ecrit = cols.filter((c) => tm.colonnes[c.id] && !tm.colonnes[c.id].isFormula);
@@ -1564,7 +1564,7 @@
   }
   /* Colonnes formules (créées si absentes, jamais modifiées si elles existent) : effectifs de la dernière année et noms des sites */
   async function poserFormules(a, tSites) {
-    const meta = await S.lireMeta(),
+    const meta = await Socle.lireMeta(),
       acts = [],
       noms = [],
       E = a.table,
@@ -1782,7 +1782,7 @@
       const colEtat = (a.plan.lignes.find((l) => l.id === "Etat") || {}).col;
       let colRemp = null;
       if (a.absorbees.length) {
-        const m = (await S.lireMeta())[table];
+        const m = (await Socle.lireMeta())[table];
         colRemp =
           (Object.values(m.colonnes).find((c) => c.type === `Ref:${table}` && /remplac/i.test(c.colId)) || {}).colId ||
           null;
@@ -1922,7 +1922,7 @@
       let nSieges = 0;
       if (a.sieges) {
         const tSites = a.sites ? a.sites.table : tableSitesDe(await contexte(), table);
-        const meta = await S.lireMeta(),
+        const meta = await Socle.lireMeta(),
           tm = meta[table];
         let cS = (a.plan.lignes.find((l) => l.siege && l.col) || {}).col;
         if (cS && !tm.colonnes[cS] && tSites)

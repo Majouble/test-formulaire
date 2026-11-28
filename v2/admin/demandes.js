@@ -126,7 +126,7 @@
       ...lignes.map(l => [texte(cols.uai, l.i), texte(cols.nom, l.i), texte(cols.commune, l.i), texte(cols.dep, l.i), texte(cols.aca, l.i), manqueTexte(d, l)].map(q).join(";"))].join("\r\n") + "\r\n";
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([contenu], { type: "text/csv;charset=utf-8" }));
-    a.download = `a-completer-${S.norm(d.nom).slice(0, 40)}-${S.jourParis(Date.now() / 1000)}.csv`;
+    a.download = `a-completer-${S.normaliser(d.nom).slice(0, 40)}-${S.jourParis(Date.now() / 1000)}.csv`;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
     dire(`${nf(lignes.length)} établissement(s) dans le fichier.`);
   }

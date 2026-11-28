@@ -7,10 +7,14 @@
      Tables et colonnes choisies dans les réglages du widget (options de la page, clé « fiche ») ; calculs dans fiche-moteur.js. -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
-<script src="../commun/theme.js?v=2.62.0-alpha.62"></script>
-<script src="../commun/marque.js?v=2.62.0-alpha.62"></script>
-<script src="../commun/menu-deroulant.js?v=2.62.0-alpha.62"></script>
-<script src="../commun/socle.js?v=2.62.0-alpha.62"></script>
+<script src="../commun/outils.js"></script>
+<script src="../commun/donnees.js"></script>
+<script src="../commun/theme.js"></script>
+<script src="../commun/marque.js"></script>
+<script src="../commun/menu-deroulant.js"></script>
+<script src="../commun/socle.js"></script>
+<script src="../commun/metier/etablissements.js"></script>
+<script src="../commun/metier/schema-public.js"></script>
 <script src="../commun/filtres-colonnes.js?v=2.62.0-alpha.62"></script>
 <script src="../commun/demandes.js?v=2.62.0-alpha.62"></script>
 <script src="fiche-moteur.js?v=2.62.0-alpha.62"></script>
@@ -1215,12 +1219,12 @@ async function configurationDeDepart() {
     const assoc = (sc && sc.valeurs.roles) || {}, ctx = { reponses: g.reponses, referentiel: g.referentiel };
     const col = (r, role) => (r[role] && r[role].col) || "";
     if (meta[g.referentiel]) {
-      const rf = Socle.resoudreRoles("referentiel", meta[g.referentiel], ctx, assoc.referentiel || {}, {});
+      const rf = Socle.associerColonnes("referentiel", meta[g.referentiel], ctx, assoc.referentiel || {}, {});
       c.referentiel = { table: g.referentiel, titre: col(rf, "Nom"), cle: col(rf, "UAI"), details: [col(rf, "Type"), col(rf, "Commune"), col(rf, "Academie"), col(rf, "UAI")].filter(Boolean) };
       c.filtresRapides = [col(rf, "Academie"), col(rf, "Departement"), col(rf, "Type")].filter(Boolean);
     }
     if (meta[g.reponses]) {
-      const rr = Socle.resoudreRoles("reponses", meta[g.reponses], ctx, assoc.reponses || {}, {});
+      const rr = Socle.associerColonnes("reponses", meta[g.reponses], ctx, assoc.reponses || {}, {});
       const etab = col(rr, "Etablissement"), dossier = col(rr, "Dossier"), saisie = col(rr, "Cree_le"), faits = col(rr, "Date_faits") || saisie;
       const qualif = col(rr, "Qualification"), desc = col(rr, "Description");
       const base = { table: g.reponses, lien: etab, parDossier: dossier, date: faits, saisie, source: "PRISME" };

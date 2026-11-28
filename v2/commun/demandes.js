@@ -53,7 +53,7 @@
       const res = reserveesDe(conf).filter(c => meta[table].colonnes[c]);
       if (!res.length) return;
       const assoc = table === g.reponses ? ((config && config.valeurs.roles && config.valeurs.roles.reponses) || {}) : {};
-      const rr = S().resoudreRoles("reponses", meta[table], { reponses: table, referentiel }, assoc, {});
+      const rr = S().associerColonnes("reponses", meta[table], { reponses: table, referentiel }, assoc, {});
       const col = r => (rr[r] && rr[r].col) || null, etab = col("Etablissement");
       if (!etab || !meta[table].colonnes[etab] || S().cibleRef(meta[table].colonnes[etab].type) !== referentiel) return;
       const x = parTable.get(table) || { table, etab, dossier: col("Dossier"), cree: col("Cree_le"), reservees: [], echelons: [] };

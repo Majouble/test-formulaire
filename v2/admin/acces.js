@@ -47,7 +47,7 @@
   // Périmètre de visa d'une règle de colonne : liste vide = tout le document
   const perimVisa = (u, liste, c) => (!c ? "" : ` and (not ${u}.${liste} or rec.${c} in ${u}.${liste})`);
   // Partenaires (consultation des fiches établissement par lien)
-  const PART = S.PARTENAIRES;
+  const PART = Socle.PARTENAIRES;
   const avecPartenaires = () => !!(meta && meta[PART.table]);
   const condPart = () =>
     `user.${PART.attribut} and user.LinkKey.${PART.attribut} and user.${PART.attribut}.${PART.actif}` +
@@ -62,7 +62,13 @@
     const U = `user.${PART.attribut}`,
       cols = meta[t] ? meta[t].colonnes : {},
       l = [];
-    const rf = S.resoudreRoles("referentiel", meta[t] || { colonnes: {} }, { reponses: t, referentiel: t }, {}, {});
+    const rf = Socle.associerColonnes(
+      "referentiel",
+      meta[t] || { colonnes: {} },
+      { reponses: t, referentiel: t },
+      {},
+      {},
+    );
     const col = (role) =>
       (rf[role] && rf[role].col && cols[rf[role].col] ? rf[role].col : null) || (cols[role] ? role : null);
     const dep = colonneTexte(cols, col("Departement"));
@@ -90,9 +96,9 @@
   const tablesFermees = () =>
     new Set(
       [
-        S.TABLE_CONFIG,
-        S.TABLE_ADMIN,
-        S.TABLE_CELLULE,
+        Socle.TABLE_CONFIG,
+        Socle.TABLE_ADMIN,
+        Socle.TABLE_CELLULE,
         PART.table,
         general.formulaires,
         general.agents,
@@ -571,12 +577,12 @@
      droits de modification ; l'établissement ne les lit pas, mais les écrit quand il corrige une donnée (Grist applique
      les règles à la formule, comme pour l'auteur). */
   function reglesStructurel(out) {
-    for (const e of S.espaces(general)) {
+    for (const e of Socle.espaces(general)) {
       const t = e.referentiel,
-        r = S.reglagesStructurel(config, t);
+        r = Socle.reglagesStructurel(config, t);
       if (!r || !meta[t] || out.some((p) => p.tableId === t && p.structurel)) continue;
       const cols = meta[t].colonnes,
-        rf = S.resoudreRoles("referentiel", meta[t], { reponses: e.reponses, referentiel: t }, {}, {});
+        rf = Socle.associerColonnes("referentiel", meta[t], { reponses: e.reponses, referentiel: t }, {}, {});
       const col = (role) => (rf[role] && rf[role].col) || (cols[role] ? role : null);
       const perim = (u, liste, c) => perimVisa(u, liste, colonneTexte(cols, c));
       const avecViseurs = !!(meta[general.agents] && meta[general.agents].colonnes.Echelon_visa),
@@ -595,7 +601,7 @@
       Object.entries(r.colonnes).forEach(([c, d]) => {
         if (cols[c] && !cols[c].isFormula && parDroit[d]) parDroit[d].push(c);
       });
-      const maj = [S.STRUCTUREL.le, S.STRUCTUREL.par].filter((c) => cols[c]);
+      const maj = [Socle.STRUCTUREL.le, Socle.STRUCTUREL.par].filter((c) => cols[c]);
       const ETAB = {
         masquee: "ni lecture ni modification",
         lecture: "lecture de sa ligne",
@@ -938,7 +944,7 @@
           "*",
           `${t} — lecture pour les établissements`,
           [
-            ...(t === S.TABLE_CONFIG
+            ...(t === Socle.TABLE_CONFIG
               ? [
                   {
                     aclFormula: `(${cond}) and rec.Cle == "demandes"`,
@@ -953,7 +959,7 @@
               memo: `${MEMO} — établissements (lien) : lecture, pour le formulaire`,
             },
           ],
-          t === S.TABLE_CONFIG
+          t === Socle.TABLE_CONFIG
             ? [
                 "Établissement ouvert par son lien : lecture des réglages, sauf les demandes de compléments adressées aux partenaires (ligne « demandes »).",
               ]
@@ -1058,9 +1064,9 @@
     // fiche : seules lignes de Config lisibles
     if (modeEchelon()) return reglesPartenairesServices(out, P, qui, ajouterEn);
     ajouterEn(
-      S.TABLE_CONFIG,
+      Socle.TABLE_CONFIG,
       "*",
-      `${S.TABLE_CONFIG} — structure des tables et modèles de fiche pour les partenaires`,
+      `${Socle.TABLE_CONFIG} — structure des tables et modèles de fiche pour les partenaires`,
       [
         {
           aclFormula: `${P} and rec.Cle in ["${PART.schema}", "fiche"]`,
@@ -1191,7 +1197,7 @@
   function reglesPartenairesServices(out, P, qui, ajouterEn) {
     const { saisie, referentiels } = tablesGerees();
     for (const t of [
-      S.TABLE_CONFIG,
+      Socle.TABLE_CONFIG,
       general.formulaires,
       "Parametres",
       general.vigilances,
@@ -1699,7 +1705,7 @@
   /* ---------- Carte « Partenaires » : table des partenaires, liens, tables ouvertes ---------- */
   const pagePartenaires = () => (pagesDoc || []).find((x) => x.partenaires) || null;
   const formuleLienPartenaire = (page) =>
-    `(SELF_HYPERLINK(page=${page ? page.viewRef : "None"}, LinkKey_${PART.attribut}=$${PART.cle})${S.STYLE_LIEN}) if $${PART.cle} else ""`;
+    `(SELF_HYPERLINK(page=${page ? page.viewRef : "None"}, LinkKey_${PART.attribut}=$${PART.cle})${Socle.STYLE_LIEN}) if $${PART.cle} else ""`;
   function cartePartenaires() {
     const page = pagePartenaires(),
       ouvertes = new Set(tablesPartenaires()),
@@ -1941,15 +1947,15 @@
       ? (({ saisie, referentiels }) => [...saisie.keys(), ...referentiels])(tablesGerees())
       : [];
     const tables = [...new Set([...tablesPartenaires(), ...lues, PART.table])].filter((t) => meta[t]);
-    const v = { tables: await S.instantaneSchema(tables), maj: new Date().toISOString() };
+    const v = { tables: await Socle.instantaneSchema(tables), maj: new Date().toISOString() };
     const avant = config && config.valeurs && config.valeurs[PART.schema];
-    if (!avant || JSON.stringify(avant.tables) !== JSON.stringify(v.tables)) await S.ecrireConfig(PART.schema, v);
+    if (!avant || JSON.stringify(avant.tables) !== JSON.stringify(v.tables)) await Socle.ecrireConfig(PART.schema, v);
   }
   async function enregistrerTablesPartenaires() {
     const tables = [...document.querySelectorAll("[data-part-table]:checked")].map((i) => i.dataset.partTable);
     try {
       const v = (config && config.valeurs && config.valeurs.partenaires) || {};
-      await S.ecrireConfig("partenaires", { ...v, tables });
+      await Socle.ecrireConfig("partenaires", { ...v, tables });
       await charger();
       await majSchemaPartenaires();
       await charger();
