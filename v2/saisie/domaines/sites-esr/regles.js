@@ -3,7 +3,7 @@
    Chargé par saisie/index.html dans l'ordre : fondations, composants, domaines, demarrage.js. Les fichiers partagent
    leurs noms (scripts classiques, sans import) : au chargement, un fichier ne fait que définir. */
 /* Définit, Utilise : calculés d'après le code (outils de relecture), à refaire après une modification.
-   Définit : sitesDeLEtablissement, formulaireParSite, modeRepriseSites, rangGravite, plusGrave, texteQualifSite,
+   Définit : sitesDeLEtablissement, NOTE_SITE_UNIQUE, formulaireParSite, modeRepriseSites, rangGravite, plusGrave, texteQualifSite,
      dernierEtatSites, qualifDesSites, ecartQualification, messagesControleSites.
    Utilise :
      fondations/outils : colonneDe, idDossierDe, listeQualif, refId, secondes, valeurLigne.
@@ -18,10 +18,17 @@
 function sitesDeLEtablissement(definitionSite, idEtablissement, optionsSites, choisi) {
   if (definitionSite._inactifs && definitionSite._inactifs.size)
     optionsSites = optionsSites.filter((option) => !definitionSite._inactifs.has(option.id) || option.id === choisi);
+  const occupe = (option, idOccupant) =>
+    !!(
+      definitionSite._siteOcc &&
+      definitionSite._siteOcc.get(option.id) &&
+      definitionSite._siteOcc.get(option.id).has(idOccupant)
+    ); // occupant (établissement ou composante)
   const sitesEtablissement = optionsSites.filter(
     (option) =>
       definitionSite._siteEtab.get(option.id) === idEtablissement ||
       (definitionSite._siteComp && definitionSite._siteComp.get(option.id) === idEtablissement) ||
+      occupe(option, idEtablissement) ||
       option.id === choisi,
   );
   const idParent = definitionSite._parent && definitionSite._parent.get(idEtablissement);
@@ -31,14 +38,18 @@ function sitesDeLEtablissement(definitionSite, idEtablissement, optionsSites, ch
       : optionsSites.filter((option) => definitionSite._siteEtab.get(option.id) === idParent || option.id === choisi);
   // dossier ouvert depuis une composante : ses sites d'abord
   const idComposante =
-    etatSaisie.composanteChoisie && definitionSite._siteComp ? etatSaisie.composanteChoisie.id : null;
+    etatSaisie.composanteChoisie && (definitionSite._siteComp || definitionSite._siteOcc)
+      ? etatSaisie.composanteChoisie.id
+      : null;
+  const deLaComposante = (option) =>
+    (definitionSite._siteComp && definitionSite._siteComp.get(option.id) === idComposante) ||
+    occupe(option, idComposante);
   return idComposante
-    ? [
-        ...sitesRetenus.filter((option) => definitionSite._siteComp.get(option.id) === idComposante),
-        ...sitesRetenus.filter((option) => definitionSite._siteComp.get(option.id) !== idComposante),
-      ]
+    ? [...sitesRetenus.filter(deLaComposante), ...sitesRetenus.filter((option) => !deLaComposante(option))]
     : sitesRetenus;
 }
+// Note affichée au-dessus du tableau des sites quand le site unique de l'établissement a été présélectionné
+const NOTE_SITE_UNIQUE = "Seul site de cet établissement au référentiel : présélectionné (modifiable).";
 const formulaireParSite = () => etatSaisie.defsQuestions.some((question) => question.tableau && question.tableau.sites);
 // reprise du dernier état des sites (réglage du tableau des sites) : "auto", "bouton" ou "non" (par défaut)
 const modeRepriseSites = () => {

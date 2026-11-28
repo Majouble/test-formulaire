@@ -13,7 +13,7 @@
      domaines/etablissement/regles : etablissementDuFormulaire, nomEtabId.
      domaines/enregistrement/regles : syntheseTableau, texteAutoLigne.
      domaines/enregistrement/affichage : majApercuAuto, majDescriptionAuto.
-     domaines/sites-esr/regles : sitesDeLEtablissement.
+     domaines/sites-esr/regles : NOTE_SITE_UNIQUE, sitesDeLEtablissement.
      domaines/sites-esr/affichage : majQualifDeduite, reprendreEtatSites.
    Modifie etatSaisie : modifie, qualifTouchee. */
 // Rangement d'un champ dans la ligne : en tête (champs courts), sur sa propre ligne (choix multiples), ou en bas (textes)
@@ -255,7 +255,9 @@ Object.assign(Tableau.prototype, {
     }
     this.el.innerHTML =
       (this.avertissement && !etatSaisie.modeEtab ? `<p class="bandeau">${esc(this.avertissement)}</p>` : "") +
-      (this.noteAuto && this.lignes.some((ligne) => ligne._repris) ? `<p class="note">${esc(this.noteAuto)}</p>` : "") +
+      (this.noteAuto && (this.lignes.some((ligne) => ligne._repris) || this.noteAuto === NOTE_SITE_UNIQUE)
+        ? `<p class="note">${esc(this.noteAuto)}</p>`
+        : "") +
       (this.retires && this.retires.length
         ? `<p class="note retires">${this.retires.length} site${this.retires.length > 1 ? "s" : ""} laissé${this.retires.length > 1 ? "s" : ""} de côté pour ce signalement (${this.retires.map((retire) => esc(this.nomLigne(retire.l))).join(", ")})  : ${this.retires.length > 1 ? "ils ne seront plus proposés" : "il ne sera plus proposé"} ensuite. <button type="button" class="lien-texte" data-action="remettre-retires">Remettre</button></p>`
         : "") +

@@ -3,7 +3,7 @@
    Chargé par saisie/index.html dans l'ordre : fondations, composants, domaines, demarrage.js. Les fichiers partagent
    leurs noms (scripts classiques, sans import) : au chargement, un fichier ne fait que définir. */
 /* Définit, Utilise : calculés d'après le code (outils de relecture), à refaire après une modification.
-   Définit : sitesCtrl, reprendreEtatSites, reprendreSitesAuto, placerQualification, majQualifDeduite,
+   Définit : sitesCtrl, reprendreEtatSites, preselectionnerSiteUnique, reprendreSitesAuto, placerQualification, majQualifDeduite,
      confirmerControleSites, controleSites, brancherEvenementsSitesEsr.
    Utilise :
      fondations/outils : listeQualif, refId.
@@ -12,7 +12,7 @@
      domaines/formulaire/regles : varianteSaisie.
      domaines/formulaire/affichage : cocherQualif, lireQualificationInitiale.
      domaines/sites-esr/regles : dernierEtatSites, ecartQualification, formulaireParSite, messagesControleSites,
-       plusGrave, qualifDesSites.
+       NOTE_SITE_UNIQUE, plusGrave, qualifDesSites.
    Modifie etatSaisie : modifie, qualifTouchee, sitesAutoPour. */
 /* ---------- Formulaire par site (enseignement supérieur) ----------
    Tableau des sites (réglage « sites » d'une question tableau) : chaque ligne est un site, avec sa qualification.
@@ -53,6 +53,28 @@ function reprendreEtatSites(controleur, etabId, avecRas = controleur.sites.avecR
   controleur.dessiner();
   return etats.length;
 }
+/* Site unique : quand l'établissement (ou la composante du dossier) n'a qu'un site proposable et que le tableau des sites
+   est vide, ce site est présélectionné sur la première ligne (l'agent peut le changer ou en ajouter d'autres). */
+function preselectionnerSiteUnique(controleur) {
+  if (
+    !controleur ||
+    !controleur.sites ||
+    !controleur.sites.site ||
+    controleur.lignes.some((ligne) => !controleur.ligneVide(ligne))
+  )
+    return false;
+  const definitionSite = controleur.sousDefs.find((definition) => definition.colId === controleur.sites.site);
+  if (!definitionSite || !definitionSite._siteEtab) return false;
+  const options = controleur.sitesProposables(definitionSite);
+  if (options.length !== 1) return false;
+  let ligneSite = controleur.lignes.find((ligne) => controleur.ligneVide(ligne));
+  if (!ligneSite) {
+    ligneSite = { _id: nouvelIdLigne(), valeurs: {} };
+    controleur.lignes.push(ligneSite);
+  }
+  ligneSite.valeurs[controleur.sites.site] = options[0].id;
+  return true;
+}
 function reprendreSitesAuto() {
   const controleur = sitesCtrl();
   if (!controleur || etatSaisie.dossierId || !etatSaisie.etabCourant || etatSaisie.modeEtab) return;
@@ -65,20 +87,24 @@ function reprendreSitesAuto() {
   etatSaisie.sitesAutoPour = etablissementId;
   if (controleur.sites.reprise === "non") {
     controleur.offreReprise = null;
-    controleur.noteAuto = "";
+    controleur.noteAuto = preselectionnerSiteUnique(controleur) ? NOTE_SITE_UNIQUE : "";
+    if (controleur.noteAuto) controleur.dessiner();
     return;
   }
   if (controleur.sites.reprise === "bouton") {
     // reprise automatique désactivée (administration) : le tableau reste vide, la reprise est proposée par un bouton
     const nombreSitesProposes = dernierEtatSites(controleur, etablissementId, controleur.sites.avecRas).length;
     controleur.offreReprise = nombreSitesProposes ? { etab: etablissementId, n: nombreSitesProposes } : null;
+    if (!nombreSitesProposes && preselectionnerSiteUnique(controleur)) controleur.noteAuto = NOTE_SITE_UNIQUE;
     controleur.dessiner();
     return;
   }
   const nombreSitesRepris = reprendreEtatSites(controleur, etablissementId);
   controleur.noteAuto = nombreSitesRepris
     ? `${nombreSitesRepris} site${nombreSitesRepris > 1 ? "s" : ""} du dernier signalement de cet établissement, dans leur dernier état : confirmez ou modifiez ceux qui ne sont pas revenus à la normale, ajoutez les nouveaux.`
-    : "";
+    : preselectionnerSiteUnique(controleur)
+      ? NOTE_SITE_UNIQUE
+      : "";
   controleur.dessiner();
   etatSaisie.qualifTouchee = false;
   majQualifDeduite();
