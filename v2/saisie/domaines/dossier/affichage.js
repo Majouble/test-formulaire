@@ -48,6 +48,7 @@
      domaines/visas/affichage : majBandeauVisa, remplirVisas.
      domaines/sites-esr/regles : formulaireParSite, plusGrave, qualifDesSites.
      domaines/sites-esr/affichage : majQualifDeduite, reprendreEtatSites, sitesCtrl.
+     domaines/complements/affichage : majDemandesPartenaire.
      domaines/veille/affichage : majBandeauVeille.
      demarrage : montrerVue.
    Modifie etatSaisie : cacheDernieres, creerEtabOuvert, demandeAffichage, descriptionManuelle, dossierId,
@@ -792,6 +793,7 @@ function afficherCartes() {
   majBandeauVisa();
   majBandeauCampagne();
   majBandeauVeille();
+  majDemandesPartenaire(false);
   const recherche = $("recherche-signalements").value.trim();
   const { mots, base0, trouves, tries } = cartesAffichees(etatSaisie.indexRecherche, recherche);
   const nombreVersionsParDossier = compterVersionsParDossier();
@@ -1201,6 +1203,7 @@ function brancherEvenementsDossier() {
   $("btn-retour-liste").addEventListener("click", () => {
     if (!abandonAccepte()) return;
     montrerVue("accueil");
+    if (etatSaisie.modePartenaire) majDemandesPartenaire(true);
     window.scrollTo(0, 0);
   });
   $("cartes-signalements").addEventListener("click", (evenement) => {
