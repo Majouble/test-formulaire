@@ -3,7 +3,7 @@
 // fait à la main, refus, report ; formules de déclenchement « Vérifié par » et Date
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docSites } = require('./run78');
+const { docSites } = require('./sites-esr-reprise-dernier-etat.spec');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6XqXcEAAAAASUVORK5CYII=', 'base64');
 function docFv() {
   const doc = docSites(), T = doc._grist_Tables, C = doc._grist_Tables_column, D = doc.__data;

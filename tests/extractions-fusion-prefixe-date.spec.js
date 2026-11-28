@@ -3,7 +3,7 @@
 // ligne sans date (« sans date ») ; sans préfixe, choix multiples = éléments distincts comme avant
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docValidation } = require('./run108');
+const { docValidation } = require('./validation-et-campagnes.spec');
 function doc2() {
   const doc = docValidation(), T = doc._grist_Tables, C = doc._grist_Tables_column, D = doc.__data, ref = T.id[T.tableId.indexOf('Reponses')];
   C.id.push(Math.max(...C.id) + 1); C.parentId.push(ref); C.colId.push('Motifs'); C.type.push('ChoiceList'); C.label.push('Motifs'); C.isFormula.push(false); C.formula.push(''); C.widgetOptions.push(JSON.stringify({ choices: ['Réforme', 'Budget', 'Conflit'] })); C.visibleCol.push(0); C.parentPos.push(50);

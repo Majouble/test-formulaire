@@ -4,7 +4,7 @@
 // (« 1 ET NON 2 », erreur signalée), colonnes des valeurs comptées, paramètres de l'Excel
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docValidation } = require('./run108');
+const { docValidation } = require('./validation-et-campagnes.spec');
 function docComptages() {
   const doc = docValidation(), T = doc._grist_Tables, C = doc._grist_Tables_column, ref = T.id[T.tableId.indexOf('Reponses')];
   C.id.push(Math.max(...C.id) + 1); C.parentId.push(ref); C.colId.push('Blesses'); C.type.push('Int'); C.label.push('Blessés'); C.isFormula.push(false); C.formula.push(''); C.widgetOptions.push(''); C.visibleCol.push(0); C.parentPos.push(60);

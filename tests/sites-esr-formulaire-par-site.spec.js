@@ -3,7 +3,7 @@
 // dans un nouveau dossier (tableau des sites vide, note « Seul site… »).
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docSites } = require('./run78');
+const { docSites } = require('./sites-esr-reprise-dernier-etat.spec');
 function doc() {
   const d = docSites(), T = d._grist_Tables, C = d._grist_Tables_column, S = d.__data.Referentiel_sites;
   const tr = T.id[T.tableId.indexOf('Referentiel_sites')], n = Math.max(...C.id) + 1;

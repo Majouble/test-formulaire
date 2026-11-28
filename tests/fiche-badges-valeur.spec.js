@@ -3,7 +3,7 @@
 // appliqués d'un choix, remis à « — Modèles — » dès qu'un filtre change, supprimés.
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docFiltres, CONFIG } = require('./run128');
+const { docFiltres, CONFIG } = require('./fiche-filtres.spec');
 
 function ajouterTable(d, tid, cols, lignes) {
   const T = d._grist_Tables, C = d._grist_Tables_column, ref = T.id.length + 1;

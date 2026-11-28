@@ -2,7 +2,7 @@
 // que la version publiée se recharge une fois avec ?v=<version> (servie en http, comme sur GitHub Pages)
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
-const { docSites } = require('./run78');
+const { docSites } = require('./sites-esr-reprise-dernier-etat.spec');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6XqXcEAAAAASUVORK5CYII=', 'base64');
 (async () => {
   console.log('VÉRIFICATION :', execFileSync('node', [path.join(__C.racine, 'outils/versionner.js'), '--verifier']).toString().trim());

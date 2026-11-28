@@ -6,7 +6,7 @@
 // absent pour un viseur académique quand seul le département est coché.
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docValidation } = require('./run108');
+const { docValidation } = require('./validation-et-campagnes.spec');
 
 function ajouterColonne(doc, tid, colId, type, label, valeurs, wo) {
   const T = doc._grist_Tables, C = doc._grist_Tables_column, ref = T.id[T.tableId.indexOf(tid)];

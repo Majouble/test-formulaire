@@ -3,7 +3,7 @@
 // le propriétaire voit « (affichage seul) » dans le choix de la fiche réglée.
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docFiche, CONFIG } = require('./run127');
+const { docFiche, CONFIG } = require('./fiche-configuration-depart.spec');
 
 const MODELE = { ...CONFIG, filtresRapides: ['Type'] };
 const F = t => ({ rapides: { 'col:Type': [t] }, avances: [], combinaison: 'cascade', formule: '' });

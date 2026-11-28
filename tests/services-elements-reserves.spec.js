@@ -5,7 +5,7 @@
 // absent pour un viseur académique quand seul le département est coché, absent pour l'établissement.
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docValidation } = require('./run108');
+const { docValidation } = require('./validation-et-campagnes.spec');
 
 // colonne ajoutée à une table du document d'essai (structure et valeurs)
 function ajouterColonne(doc, tid, colId, type, label, valeurs, wo, formula = '', isFormula = false) {

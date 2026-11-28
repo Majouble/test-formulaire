@@ -3,7 +3,7 @@
 // restreinte respectée) ; mise en page « tuiles détaillées » ; impression de la sélection, une fiche après l'autre.
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docFiche, CONFIG } = require('./run127');
+const { docFiche, CONFIG } = require('./fiche-configuration-depart.spec');
 
 const pages = f => (fs.readFileSync(f, 'latin1').match(/\/Type\s*\/Page(?!s)/g) || []).length;
 (async () => {

@@ -3,7 +3,7 @@
 // gardé dans les filtres (et les modèles), conservé par « Effacer les filtres », retiré par « Retirer ».
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docFiche, CONFIG } = require('./run127');
+const { docFiche, CONFIG } = require('./fiche-configuration-depart.spec');
 (async () => {
   const b = await chromium.launch({ executablePath: __C.chromium });
   const p = await b.newPage({ viewport: { width: 1400, height: 1200 } }); p.on('pageerror', e => console.log('PAGEERROR', e.message));

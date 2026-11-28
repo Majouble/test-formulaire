@@ -5,8 +5,8 @@
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const { execSync } = require('child_process');
-const { publier } = require('./run148');
-const { docAnim } = require('./run152');
+const { publier } = require('./tableau-de-bord-durees-qualification.spec');
+const { docAnim } = require('./tableau-de-bord-cartes-animees.spec');
 
 // effectif fictif de chaque établissement (colonne Effectif des réponses, comme la formule recopiée du référentiel)
 function docEleves() {

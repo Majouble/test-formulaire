@@ -1,7 +1,7 @@
 // 2.62 : Fiche etablissement - couleur de badge sur une valeur avec guillemets, virgule, double espace et retour a la ligne
 // (valeur recopiee sans le retour a la ligne par le champ texte) ; regle sans valeur correspondante signalee.
 const __C = require('./chemins'); const { chromium } = require('playwright'); const fs = require('fs');
-const { docFiche, CONFIG } = require('./run127');
+const { docFiche, CONFIG } = require('./fiche-configuration-depart.spec');
 (async () => {
   const b = await chromium.launch({ executablePath: __C.chromium });
   const V = '"Non, mais une situation  disciplinaire\nen lien avec le mouvement" ';

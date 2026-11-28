@@ -4,8 +4,8 @@
 // la journée (blessés : somme des lignes du jour) ; réglages dans l'atelier.
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
-const { publier } = require('./run148');
-const { docAnim } = require('./run152');
+const { publier } = require('./tableau-de-bord-durees-qualification.spec');
+const { docAnim } = require('./tableau-de-bord-cartes-animees.spec');
 
 function ajTable(doc, nom, cols, data) {
   const T = doc._grist_Tables, C = doc._grist_Tables_column, tid = Math.max(...T.id) + 1;

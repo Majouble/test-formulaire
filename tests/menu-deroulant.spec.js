@@ -4,8 +4,8 @@
 // (flèche = liste complète des sites de l'établissement) ; filtrage à la frappe, clavier, choix qui met à jour le widget
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docValidation } = require('./run108');
-const { docSites } = require('./run78');
+const { docValidation } = require('./validation-et-campagnes.spec');
+const { docSites } = require('./sites-esr-reprise-dernier-etat.spec');
 const liste = page => page.$$eval('.md-liste:not([hidden]) li', l => l.map(x => x.textContent.trim().replace(/\s+/g, ' ')).join(' | ')).catch(() => '(fermée)');
 const ouverte = page => page.$eval('.md-liste', e => !e.hidden).catch(() => false);
 const fleche = async (page, sel) => { const b = await page.$eval(sel, e => { const r = e.getBoundingClientRect(); return { x: r.right - 10, y: r.top + r.height / 2 }; }); await page.mouse.click(b.x, b.y); };

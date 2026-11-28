@@ -5,7 +5,7 @@
 // établissements, visas et auteur illisibles ; page des partenaires reconnue comme page de lien.
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docSites } = require('./run78');
+const { docSites } = require('./sites-esr-reprise-dernier-etat.spec');
 
 function docComplet() {   // comme run112 : document des sites + équipe et planning
   const doc = docSites(), P = JSON.parse(fs.readFileSync(__C.donnees + '/doc_planning.json'));

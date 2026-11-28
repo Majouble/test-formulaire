@@ -2,7 +2,7 @@
 // écrits par lots de 150 avec l'avancement
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docFv } = require('./run124');
+const { docFv } = require('./sites-file-verification.spec');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6XqXcEAAAAASUVORK5CYII=', 'base64');
 (async () => {
   const doc = docFv(), V = doc.__data.Verifications;

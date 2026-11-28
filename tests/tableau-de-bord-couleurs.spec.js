@@ -4,7 +4,7 @@
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const { execSync } = require('child_process');
-const { docDurees, publier, API } = require('./run148');
+const { docDurees, publier, API } = require('./tableau-de-bord-durees-qualification.spec');
 
 const BLOCS = [
   { id: 'barres', type: 'cross', title: 'Barres', measure: { agg: 'count' }, rows: { col: 'Academie' }, cols: { col: 'Qualification' }, conds: [], view: 'chart', chart: 'barh', top: 20,

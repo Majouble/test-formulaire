@@ -7,7 +7,7 @@
 // sur ses compléments, éléments réservés enregistrés).
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docValidation } = require('./run108');
+const { docValidation } = require('./validation-et-campagnes.spec');
 
 function docPartenaires() {
   const doc = docValidation(), T = doc._grist_Tables, C = doc._grist_Tables_column;

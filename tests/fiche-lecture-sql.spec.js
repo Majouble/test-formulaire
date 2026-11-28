@@ -2,7 +2,7 @@
 // Points_situation lue pour sa seule colonne Horodatage ; SQL refusée (lien sans accès complet) : retour à fetchTable.
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docFiche, CONFIG } = require('./run127');
+const { docFiche, CONFIG } = require('./fiche-configuration-depart.spec');
 
 async function ouvrir(b, mode) {
   const d = docFiche(), T = d._grist_Tables, C = d._grist_Tables_column;

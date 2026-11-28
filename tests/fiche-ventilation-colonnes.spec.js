@@ -3,7 +3,7 @@
 // légende {principal}, affichage en barres (trois premières sur la synthèse, toutes dans le détail), réglages, impression.
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docFiche, CONFIG } = require('./run127');
+const { docFiche, CONFIG } = require('./fiche-configuration-depart.spec');
 
 function doc() {
   const d = docFiche(), T = d._grist_Tables, C = d._grist_Tables_column, ref = T.id.length + 1;

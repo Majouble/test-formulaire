@@ -3,7 +3,7 @@
 // OU), sélection parcourue avec ◀ ▶, filtres gardés dans les options, impression de la sélection (une fiche par page).
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docFiche } = require('./run127');
+const { docFiche } = require('./fiche-configuration-depart.spec');
 
 // document de run127, avec deux établissements de plus (autre académie, autre type)
 function docFiltres() {

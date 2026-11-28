@@ -4,7 +4,7 @@
 // réglages, filtres et modèles enregistrés dans sa ligne, jamais dans les options de la page.
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docFiche, CONFIG } = require('./run127');
+const { docFiche, CONFIG } = require('./fiche-configuration-depart.spec');
 
 const MODELE = { ...CONFIG, filtresRapides: ['Type'] };
 const COMMUNS = [{ nom: 'Collèges', filtres: { rapides: { 'col:Type': ['Collège'] }, avances: [], combinaison: 'cascade', formule: '' } }];

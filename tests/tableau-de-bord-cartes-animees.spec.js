@@ -5,7 +5,7 @@
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const { execSync } = require('child_process');
-const { docDurees, publier } = require('./run148');
+const { docDurees, publier } = require('./tableau-de-bord-durees-qualification.spec');
 
 // 48 établissements fictifs dans 8 académies, signalés du lundi 2 au vendredi 20 novembre 2026 (vague qui se déplace
 // du nord vers le sud), un seul signalement le samedi 7, rien le dimanche 8 ni le week-end des 14 et 15

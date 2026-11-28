@@ -6,8 +6,8 @@
 // donnée complétée sur place, compte mis à jour, éléments réservés du dernier signalement).
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docValidation } = require('./run108');
-const { docFiche, CONFIG } = require('./run127');
+const { docValidation } = require('./validation-et-campagnes.spec');
+const { docFiche, CONFIG } = require('./fiche-configuration-depart.spec');
 
 function docDemandes() {
   const doc = docValidation(), T = doc._grist_Tables, C = doc._grist_Tables_column;

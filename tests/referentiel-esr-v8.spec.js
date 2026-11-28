@@ -4,7 +4,7 @@
 // Unites_Atlas, Confirmations_sites, Effectifs), colonnes formules ; réimport sans doublon.
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
-const { docEsr, CLASSEUR } = require('./run81');
+const { docEsr, CLASSEUR } = require('./referentiel-esr-import-classeur.spec');
 const V7 = __C.donnees + '/referentiel_esr_v7_essai.xlsx', V8 = __C.donnees + '/referentiel_esr_v8_essai.xlsx';
 async function ouvrir(browser, doc) {
   const page = await browser.newPage({ viewport: { width: 1300, height: 1800 } });
