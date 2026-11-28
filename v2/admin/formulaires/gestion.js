@@ -7,10 +7,10 @@
    demarrage.js branche les événements et publie l'onglet. */
 /* Définit, Utilise : calculés d'après le code (outils de relecture), à refaire après une modification.
    Définit : remplirChoixFormulaire, brancherEvenementsGestion, ouvrirNouveau, majChoixTable, majInfoReferentiel,
-     creerTableReponses, publier, supprimerFormulaire, ajouterColonneService, devinerTableEtablissements,
+     creerTableReponses, publier, colonnesReserveesDe, actionsReprise, supprimerFormulaire, ajouterColonneService, devinerTableEtablissements,
      referentielDe, colonneUaiDe, colonneNomDe, analyserReferentiel, appliquerReferentiel.
    Utilise :
-     fondations : $, COLONNES_COMMUNES, COLONNES_SERVICE_QUESTIONNAIRE, copie, esc, etatFormulaires, identifiant,
+     fondations : $, COLONNES_COMMUNES, COLONNES_SERVICE_QUESTIONNAIRE, PARTIES_DEFAUT, copie, esc, etatFormulaires, identifiant,
        maintenant, message, normaliser, nouvelId.
      donnees : actions, ajouterColonne, colonnesDe, creerLigneFormulaire, creerTableFormulaires, lireFormulaires,
        lireMeta.
@@ -350,6 +350,7 @@ async function publier() {
           ["ModifyColumn", etatFormulaires.courant.table, colonne.colId, { label: bloc.reglages.libelle }],
         );
     }
+    listeActions.push(...actionsReprise(configuration));
     listeActions.push([
       "UpdateRecord",
       etatFormulaires.tableFormulaires,
@@ -395,6 +396,44 @@ async function publier() {
   } catch (erreur) {
     message(`Publication refusée : ${erreur.message || erreur}`, "err");
   }
+}
+// Éléments réservés (partie de rôle « r ») : formule d'initialisation de reprise sur chaque colonne de question réservée,
+// pour que les versions suivantes du dossier gardent la valeur ; retirée d'une colonne qui n'est plus réservée dans aucun
+// formulaire de la table. Une formule écrite à la main (sans la marque du socle) n'est jamais touchée.
+function colonnesReserveesDe(configuration) {
+  const listeParties =
+    Array.isArray(configuration && configuration.parties) && configuration.parties.length
+      ? configuration.parties
+      : PARTIES_DEFAUT;
+  const idsReserves = new Set(listeParties.filter((partie) => partie.role === "r").map((partie) => partie.id));
+  return ((configuration && configuration.blocs) || [])
+    .filter((bloc) => bloc.genre === "question" && bloc.colonne && idsReserves.has(bloc.section || "q"))
+    .map((bloc) => bloc.colonne);
+}
+function actionsReprise(configuration) {
+  const socle = window.Socle,
+    dossier = etatFormulaires.courant.type === "etablissement" ? rolesEffectifs().Dossier : null;
+  if (!socle.formuleReprise || !dossier || !etatFormulaires.meta[dossier]) return [];
+  const reservees = new Set(colonnesReserveesDe(configuration));
+  for (const autre of etatFormulaires.formulaires)
+    if (autre.id !== etatFormulaires.courant.id && autre.table === etatFormulaires.courant.table) {
+      try {
+        colonnesReserveesDe(JSON.parse(autre.publie || "{}")).forEach((colonne) => reservees.add(colonne));
+      } catch (_) {
+        /* formulaire illisible */
+      }
+    }
+  const listeActions = [];
+  for (const colonne of Object.values(etatFormulaires.meta)) {
+    if (!colonne || colonne.formule || colonne.colId === dossier) continue;
+    const marquee = String(colonne.formuleInit || "").startsWith(socle.MARQUE_REPRISE),
+      voulue = socle.formuleReprise(etatFormulaires.courant.table, dossier, colonne.colId);
+    if (reservees.has(colonne.colId) && (colonne.formuleInit === "" || (marquee && colonne.formuleInit !== voulue)))
+      listeActions.push(["ModifyColumn", etatFormulaires.courant.table, colonne.colId, { formula: voulue }]);
+    else if (!reservees.has(colonne.colId) && marquee)
+      listeActions.push(["ModifyColumn", etatFormulaires.courant.table, colonne.colId, { formula: "" }]);
+  }
+  return listeActions;
 }
 async function supprimerFormulaire() {
   if (
