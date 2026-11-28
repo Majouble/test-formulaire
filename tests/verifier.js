@@ -42,7 +42,7 @@ const INSTABLES = new Set(["secours-mode-veille"]);
 // numéro de version du socle (« 2.53.0 ») : change à chaque publication, sans changer le comportement
 const VERSION = fs
   .readFileSync(path.join(ICI, "..", "v2", "commun", "socle.js"), "utf8")
-  .match(/VERSION = "([\d.]+)/)[1];
+  .match(/VERSION = "([^ "]+)/)[1];
 const REMPLACEMENTS = [
   [new RegExp(`\\b${VERSION.replace(/\./g, "\\.")}\\b`, "g"), "<VERSION>"],
   [/\b\d{4}_\d{2}_\d{2}_\d{2}h\d{2}/g, "<HORODATAGE>"], // noms de fichiers exportés (2026_11_06_18h26_…)
