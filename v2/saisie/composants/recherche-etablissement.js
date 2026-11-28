@@ -124,9 +124,10 @@ function rechercheLocale(recherche) {
           colonne !== colonnesEtab.cle &&
           colonne !== colonnesEtab.lien,
       );
-  // lignes fusionnées dans un autre établissement (référentiel ESR, colonne Etat) : plus proposées
+  // lignes fusionnées dans un autre établissement ou retirées (référentiel ESR, colonne Etat) : plus proposées
   const trouves = etatSaisie.etabs.filter((ligneEtablissement) => {
-    if (typeof ligneEtablissement.Etat === "string" && /^fusionn/i.test(ligneEtablissement.Etat.trim())) return false;
+    if (typeof ligneEtablissement.Etat === "string" && /^(fusionn|retir)/i.test(ligneEtablissement.Etat.trim()))
+      return false;
     const texte = sansAccents(
       colsRecherche
         .map((colonne) => ligneEtablissement[colonne])
@@ -146,7 +147,11 @@ function rechercheLocale(recherche) {
     const titreLigne = titre(ligneEtablissement);
     return mots.filter((mot) => titreLigne.includes(mot)).length * 2 + (titreLigne.startsWith(mots[0]) ? 1 : 0);
   };
-  if (colsRecherche.includes("Mots_cles") || colsRecherche.includes("Libelle_consolide"))
+  if (
+    colsRecherche.includes("Mots_cles") ||
+    colsRecherche.includes("Autres_noms") ||
+    colsRecherche.includes("Libelle_consolide")
+  )
     trouves.sort((a, b) => note(b) - note(a));
   const dedans = perimetreActif() ? trouves.filter(dansPerimetre) : trouves;
   const retenus = dedans.length ? dedans : trouves;
