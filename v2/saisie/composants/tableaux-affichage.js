@@ -130,7 +130,7 @@ Object.assign(Tableau.prototype, {
         ligne._fixe && id && !ligne._deverrouille
           ? ` disabled title="Site du dossier : il ne se remplace pas ; passez-le en RAS s'il est revenu à la normale, ou « Corriger le site » en cas d'erreur"`
           : "";
-      ctl = `<div class="site-combo"><input type="text" class="site-txt" value="${esc(libelleAffiche)}"${id ? ` data-id="${id}"` : ""} autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="${nom}-etiq" placeholder="${libre ? "Nom du site ou mot-clé (un nom absent de la liste est accepté)" : "Nom du site, mot-clé ou commune"}"${fige}>
+      ctl = `<div class="site-combo"><input type="text" class="site-txt${fige ? "" : " md-chevron"}" title="${fige ? "" : "Choisir dans la liste des sites (flèche) ou saisir un nom"}" value="${esc(libelleAffiche)}"${id ? ` data-id="${id}"` : ""} autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="${nom}-etiq" placeholder="${libre ? "Nom du site ou mot-clé (un nom absent de la liste est accepté)" : "Nom du site, mot-clé ou commune"}"${fige}>
         <span class="site-etat">${!id && libelleAffiche ? (ancien ? "ancien nom, absent du référentiel : choisissez le site dans la liste" : "hors référentiel") : ""}</span><ul class="suggestions site-sugg" role="listbox" hidden></ul></div>`;
     } else if (typeDeBase === "Ref") {
       let options = definitionChamp._options || [];
@@ -448,7 +448,7 @@ Object.assign(Tableau.prototype, {
     const identifiantAlias = this.alias.get(`${etablissement || 0}|${texteNormalise}`);
     return identifiantAlias && sitesProposes.some((site) => site.id === identifiantAlias) ? identifiantAlias : 0;
   },
-  suggestionsSite(definitionChamp, texteSaisi) {
+  suggestionsSite(definitionChamp, texteSaisi, max = 30) {
     const mots = texteComparable(texteSaisi).split(" ").filter(Boolean),
       resultats = [];
     for (const site of this.sitesProposables(definitionChamp)) {
@@ -488,14 +488,15 @@ Object.assign(Tableau.prototype, {
         autres,
       });
     }
-    return resultats.sort((a, b) => b.parNom - a.parNom).slice(0, 30);
+    return resultats.sort((a, b) => b.parNom - a.parNom || a.o.libelle.localeCompare(b.o.libelle, "fr")).slice(0, max);
   },
-  montrerSites(inp) {
+  // tout : liste complète des sites de l'établissement, dans l'ordre alphabétique (flèche du menu déroulant, 2.54)
+  montrerSites(inp, tout = false) {
     const blocChamp = inp.closest(".sous-champ"),
       definitionChamp = this.sousDefs.find((definition) => definition.colId === blocChamp.dataset.sous),
       listeSuggestions = blocChamp.querySelector(".site-sugg");
-    const texteSaisi = inp.value.trim(),
-      resultats = this.suggestionsSite(definitionChamp, texteSaisi);
+    const texteSaisi = tout ? "" : inp.value.trim(),
+      resultats = this.suggestionsSite(definitionChamp, texteSaisi, texteSaisi ? 30 : 500);
     const avecLibre = !!this.colLibre(definitionChamp),
       libre =
         avecLibre &&
@@ -528,6 +529,8 @@ Object.assign(Tableau.prototype, {
         : "");
     listeSuggestions.hidden = !listeSuggestions.children.length;
     inp.setAttribute("aria-expanded", String(!listeSuggestions.hidden));
+    if (tout) listeSuggestions.dataset.tout = "1";
+    else delete listeSuggestions.dataset.tout;
   },
   choisirSite(suggestion) {
     const blocChamp = suggestion.closest(".sous-champ"),
@@ -622,6 +625,19 @@ Object.assign(Tableau.prototype, {
       if (suggestion) {
         evenement.preventDefault();
         this.choisirSite(suggestion);
+        return;
+      }
+      // flèche du menu déroulant (à droite du champ) : liste complète des sites, ou fermeture si elle est ouverte
+      const inp = evenement.target.closest(".site-txt.md-chevron");
+      if (inp && evenement.clientX >= inp.getBoundingClientRect().right - 24) {
+        evenement.preventDefault();
+        inp.focus();
+        const listeSuggestions = inp.closest(".site-combo").querySelector(".site-sugg");
+        if (!listeSuggestions.hidden && listeSuggestions.dataset.tout) {
+          listeSuggestions.hidden = true;
+          delete listeSuggestions.dataset.tout;
+          inp.setAttribute("aria-expanded", "false");
+        } else this.montrerSites(inp, true);
       }
     });
     conteneur.addEventListener("keydown", (evenement) => this.surToucheSite(evenement));
