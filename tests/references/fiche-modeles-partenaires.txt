@@ -1,0 +1,5 @@
+PROPRIÉTAIRE À L'OUVERTURE : ★ Lycées · document | 1 / 2 établissements | ★ Par défaut
+PARTENAIRE, MODÈLES : ["— Modèles —","★ Lycées · document","Collèges · commun aux partenaires"]
+PARTENAIRE À L'OUVERTURE (défaut de la page) : ★ Lycées · document | 1 / 2 établissements | Lycée des Lilas
+SUPPRESSION DU MODÈLE DU DOCUMENT : « Lycées » est un modèle du document : il se modifie hors de la page des partenaires, par un propriétaire.
+SON DÉFAUT : La fiche s'ouvrira désormais sur le modèle « Collèges ». | ligne : Collèges | options de la page : null

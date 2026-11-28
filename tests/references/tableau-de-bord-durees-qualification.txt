@@ -1,0 +1,66 @@
+FRISE, LIGNES : Collège Les Pins (Sète) ; Lycée Jean-Moulin (Béziers) ; École Pasteur (Agde) ; Lycée Chateaubriand (Rennes)
+FRISE, JOURS À DROITE : 6 j ; 5 j ; 2 j ; 2 j
+FRISE, BARRES :
+  Collège Les Pins (Sète) · Fermeture → du <DATE> au <DATE> · 6 jours · en cours
+  Lycée Jean-Moulin (Béziers) · Fonctionnement dégradé → du <DATE> au <DATE> · 2 jours
+  Lycée Jean-Moulin (Béziers) · Fermeture → du <DATE> au <DATE> · 3 jours
+  École Pasteur (Agde) · Fonctionnement dégradé → le <DATE> · 1 jour
+  École Pasteur (Agde) · Fonctionnement dégradé → le <DATE> · 1 jour · en cours
+  Lycée Chateaubriand (Rennes) · Perturbation → du <DATE> au <DATE> · 2 jours
+FRISE, FLÈCHES « EN COURS » : 2 | AXE : <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> 6 j 5 j 2 j 2 j | AUJOURD'HUI : true
+FRISE, LÉGENDE : Fermeture | Fonctionnement dégradé | Perturbation | ▸ en cours (pas de RAS depuis) | COULEURS DE GRIST : #E24B4A #EF9F27 #FAC775
+FRISE, TABLEAU :
+  Établissement | Fermeture | Fonctionnement dégradé | Perturbation | Total
+  Collège Les Pins (Sète) | 6 | 0 | 0 | 6
+  Lycée Jean-Moulin (Béziers) | 3 | 2 | 0 | 5
+  École Pasteur (Agde) | 0 | 2 | 0 | 2
+  Lycée Chateaubriand (Rennes) | 0 | 0 | 2 | 2
+  Total | 9 | 4 | 2 | 15
+TYPOLOGIE :
+  Qualification | 1 jour | 2 à 3 jours | 4 à 7 jours | Total
+  Fonctionnement dégradé | 2 | 1 | 0 | 3
+  Fermeture | 0 | 1 | 1 | 2
+  Perturbation | 0 | 1 | 0 | 1
+  Total | 2 | 3 | 1 | 6
+JOURS TOUCHÉS (= jours de mobilisation) :
+  Établissement | Somme de Jours touchés
+  Collège Les Pins (Sète) | 6
+  Lycée Jean-Moulin (Béziers) | 5
+  École Pasteur (Agde) | 2
+  Lycée Chateaubriand (Rennes) | 2
+  Total | 15
+CHIFFRE CLÉ « ENCORE TOUCHÉS » : Établissements encore touchés Durées par établissement (calculées) · Nombre de lignes · En cours (pas de RAS depuis) est coché / Oui ⠿ ↑ ↓ ⧉ ✕ 2 Durées par établissement (calculées) à partir des signalements retenus par les filtres : seuls les jours avec un signalement comptent, chaque jour prend la qualification la plus grave de ses versions, « RAS » ne compte pas. (Message visible seulement en mode modification.) Réglages Durées par établissement (calculées) · Nombre de lignes · 1 condition Source Table du widget (Reponses)Table Table1Table ConfigTable FormulairesTable EtablissementsÉpisodes de qualification (calculés)Durées par établissement (calculées) Les conditions et colonnes proposées sont celles de cette table. Filtres communs et rapides : appliqués quand la table a une colonne du même nom.TitreMesure Nombre de lignesSomme deMoyenne deMinimum deMaximum deNombre de valeurs distinctes deCouverture d'une liste de référence par Afficher le pourcentage : même mesure avec les conditions du bloc ÷ même mesure sans elles Présentation en carte sous-chiffre, comparaison en bas à gauche, référence en bas à droite Sous-chiffreaucune Bas gauche (comparaison)aucune Bas droite (référence)aucune Chaque chiffre vient d'une autre tuile, qui garde ses propres conditions. Les tuiles rattachées sont masquées hors mode modification et dans Word. Libellé vide : le titre de la tuile est repris. Rappel du calcul Laissez vide pour le texte automatique (affiché en grisé). Saisi, votre texte le remplace à l'écran et dans les exports ; {calcul} y insère le texte automatique, *texte* le met en gras. Masquer le rappel du calcul (sous le titre, à l'écran et dans les exports) Colonnes du détail choix automatique · affichées au clic sur un chiffre, une barre ou une case Établissement Nom_etablissement Commune Academie Premier jour Dernier jour Jours touchés Classe de durée Nombre d'épisodes Qualification la plus grave Dernier état En cours (pas de RAS depuis) Jours : Fermeture Jours : Fonctionnement dégradé Jours : Perturbation Aucune case cochée : le widget montre les colonnes du bloc et les colonnes courtes. Conditions ÉtablissementNom_etablissementCommuneAcademiePremier jourDernier jourJours touchésClasse de duréeNombre d'épisodesQualification la plus graveDernier étatEn cours (pas de RAS depuis)Jours : FermetureJours : Fonctionnement dégradéJours : Perturbation est égal àest différent deest l'une des valeurscontientne contient pas>≥<≤est viden'est pas videest coché / Ouin'est pas coché / Non ✕ + Condition
+DÉTAIL D'UNE BARRE : Détail · Durée des qualifications Collège Les Pins (Sète) · Fermeture · 1 ligne ✕ Filtrer le tableau de bord sur cette sélection Télécharger en CSV ÉtablissementQualificationDurée (jours)Nom_etablissementCommuneAcademieDébut Collège Les Pins (Sète)Fermeture6Co
+WORD : word/charts/chart1.xml
+WORD, FRISE : séries début, épisode 1, écart 1, épisode 2 | invisibles 2 | couleurs par barre 0:E24B4A 1:E24B4A 2:EF9F27 3:FAC775 1:EF9F27 2:EF9F27 | axe 46347 / 46338 (dates)
+WORD, LÉGENDE EN TEXTE : ■ Fermeture ■ Fonctionnement dégradé ■ Perturbation ▸ en cours (pas de RAS depuis)
+WORD, FRISE : catégories Collège Les Pins (Sète) · 6 j ▸ ; Lycée Jean-Moulin (Béziers) · 5 j ; École Pasteur (Agde) · 2 j ▸ ; Lycée Chateaubriand (Rennes) · 2 j
+WORD, CLASSEUR INTÉGRÉ : word/embeddings/Classeur_graphique1.xlsx
+FILTRE ACADÉMIE = Rennes, FRISE : Lycée Chateaubriand (Rennes) · Perturbation → du <DATE> au <DATE> · 2 jours
+FILTRE ACADÉMIE = Rennes, TYPOLOGIE : Qualification | 2 à 3 jours | Total / Perturbation | 1 | 1 / Total | 1 | 1
+FRISE, JOURS TOUCHÉS ≥ 3 : Collège Les Pins (Sète) ; Lycée Jean-Moulin (Béziers)
+FRISE DU 16 AU <JJ/MM> : Collège Les Pins (Sète) · Fermeture → du <DATE> au <DATE> · 6 jours ; Lycée Jean-Moulin (Béziers) · Fonctionnement dégradé → du <DATE> au <DATE> · 2 jours ; Lycée Jean-Moulin (Béziers) · Fermeture → du <DATE> au <DATE> · 3 jours ; École Pasteur (Agde) · Fonctionnement dégradé → le <DATE> · 1 jour
+  axe : <JJ/MM> <JJ/MM> <JJ/MM> <JJ/MM> | mesure : 6 j ; 5 j ; 2 j | note : 1 ligne(s) sans période dans les dates affichées (du <DATE> au <DATE>). | tableau : Total | 9 | 4 | 2 | 15
+FRISE, 3 DERNIERS JOURS : Collège Les Pins (Sète) · Fermeture → du <DATE> au <DATE> · 6 jours · en cours ; Lycée Jean-Moulin (Béziers) · Fonctionnement dégradé → du <DATE> au <DATE> · 2 jours ; École Pasteur (Agde) · Fonctionnement dégradé → le <DATE> · 1 jour · en cours
+WORD, 34 LIGNES : 2 graphiques | 25 + 9 lignes | tous les noms : true | mention : (suite : lignes 26 à 34 sur 34) | légendes : 1
+ÉCRAN, FRISE DE 34 LIGNES : 35 filets horizontaux | 8 traits de jour sur les barres | 18 dates (axe en haut et en bas)
+IMAGES : Duree des qualifications 1 sur 2.png ; Duree des qualifications 2 sur 2.png | tailles : 2000×1894 ; 2000×870
+GROUPES, FRISE : Collège Les Pins (Sète) · Fermeture ou dégradé → du <DATE> au <DATE> · 6 jours · en cours [#E24B4A] ; Lycée Jean-Moulin (Béziers) · Fermeture ou dégradé → du <DATE> au <DATE> · 5 jours [#E24B4A] ; École Pasteur (Agde) · Fermeture ou dégradé → le <DATE> · 1 jour [#E24B4A] ; École Pasteur (Agde) · Fermeture ou dégradé → le <DATE> · 1 jour · en cours [#E24B4A] ; Lycée Chateaubriand (Rennes) · Perturbation → du <DATE> au <DATE> · 2 jours [#FAC775]
+GROUPES, LÉGENDE : Fermeture ou dégradé | Perturbation | ▸ en cours (pas de RAS depuis) | TYPOLOGIE : Qualification | 1 jour | 2 à 3 jours | 4 à 7 jours | Total / Fermeture ou dégradé | 2 | 0 | 2 | 4 / Perturbation | 0 | 1 | 0 | 1 / Total | 2 | 1 | 2 | 5
+FRISE, SIGLE DU RÉFÉRENTIEL : CLP ; LJM ; École Pasteur (Agde) ; Lycée Chateaubriand (Rennes)
+DÉTAIL, COLONNES : Établissement | Qualification | Durée (jours) | Nom_etablissement | Commune | Academie | Type (référentiel)
+COLONNE REPRISE (Type) EN LIGNES : Type_etablissement | Somme de Jours touchés / Lycée | 7 / Collège | 6 / École | 2 / Total | 15
+COLONNES DES CONDITIONS : Jours touchés (établissement) ; Nombre d'épisodes (établissement) ; Qualification la plus grave (établissement)
+FENÊTRE « AJOUTER » : true
+MODÈLES : Chiffre clé ; Tableau ; Barres ; Histogramme ; Courbe ; Anneau ; Carte par territoire ; Carte des établissements ; Élèves concernés ; Établissements et élèves concernés ; Établissements concernés ; Frise des durées (Gantt) ; Typologie des durées
+BLOCS CRÉÉS : Durée des qualifications ; Épisodes par classe de durée
+FRISE CRÉÉE, BARRES : 6
+SOURCES PROPOSÉES : Table du widget (Reponses) ; Table Table1 ; Table Config ; Table Formulaires ; Table Etablissements ; Épisodes de qualification (calculés) ; Durées par établissement (calculées)
+PÉRIODE DE LA FRISE : Début : Début (automatique) ; Fin : Fin (automatique)
+RÉGLAGES « DURÉES DE QUALIFICATION » : etab=Etablissement (automatique) ; qualif=Qualification (automatique) ; faits=Date_faits (automatique) ; cree=Cree_le (automatique) ; nom=nom (commune) — automatique ; bornes=1, 3, 7, 14
+NOM AFFICHÉ, CHOIX : nom (commune) — automatique ; Sigle (référentiel)
+COLONNES PROPOSÉES À LA REPRISE : Nature ; Description ; Dossier ; Derniere_version ; Type_etablissement ; ref:Nom ; ref:UAI ; ref:Type ; ref:Commune ; ref:Academie ; ref:Departement ; ref:Region_academique ; ref:Mail ; ref:Statut_public_prive ; ref:Libelle_nature ; ref:Latitude ; ref:Longitude ; ref:Origine ; ref:Nom_circonscription ; ref:Sigle
+LIGNES DE LA FRISE, APRÈS REPRISE : Nom_etablissement ; Academie ; Type_etablissement
+REGROUPEMENTS, CASES : Fermeture ; Fonctionnement dégradé ; Perturbation
+PERTURBATION -> FONCTIONNEMENT DÉGRADÉ, TYPOLOGIE : Fonctionnement dégradé ; Fermeture ; Total
+CLASSES 1, 2, 5 : Qualification | 1 jour | 2 jours | 3 à 5 jours | 6 jours et plus | Total

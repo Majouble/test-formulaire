@@ -1,0 +1,57 @@
+BOUTON « PARTIE RÉSERVÉE » : + Partie réservée aux services
+PANNEAU DE LA PARTIE : ← Réglages du formulaire
+Partie : Éléments réservés
+onglet Compléments, réservé aux services · 0 bloc
+Nom
+Questions que seuls les services renseignent, dans l'onglet « Compléments » du widget de saisie. L'établissement ne les voit jamais, ni dans son formulaire ni dans Grist (règles d'accès). Les réponses portent sur la dernière version du dossier et sont reprises dans les versions suivantes, y compris quand l'établissement publie un suivi.
+QUI LES RENSEIGNE
+Département, dans son périmètre
+Académie, dans son périmètre
+Échelon et périmètre des agents : onglet Validation (viseurs). Les propriétaires et les agents mobilisés au planning peuvent toujours les renseigner.
+Supprimer la partie
+BOUTON APRÈS AJOUT : retiré (une seule partie réservée)
+APERÇU, FEUILLE RÉSERVÉE : ÉLÉMENTS RÉSERVÉS
+onglet Compléments, réservé aux services
++ Ajouter une question
+Appréciation de la DSDEN
++ Ajouter une question
+CHOIX MULTIPLE
+⋮⋮
+↑
+↓
+⧉
+✕
+Moyens engagés
+Équipe mobile de sécurité
+Renfort de personnels
+Demande de sécurisation à la préfecture
++ Ajouter une question
+PUBLICATION : Formulaire publié. Aucune page de Grist ne l'affiche encore : créez les pages des agents dans Équipe › Pages de saisie.
+PARTIES PUBLIÉES : [{"id":"q","nom":"Signalement","role":"q"},{"id":"vd","nom":"Visa départemental","role":"vd"},{"id":"va","nom":"Visa académique","role":"va"},{"id":"r","nom":"Éléments réservés","role":"r","echelons":["dep"]}]
+COLONNES :
+  Appreciation : isFormula=false, formule « # Reprise des éléments réservés (socle v2.62) / if not $Dossier: /   return None / prec = [v for v in Reponses.lookupRecords(Dossier=$Dossier) if v.id < $id] / return getattr(max(prec, key=lambda v: v.id), "Appreciation") if prec else None »
+  Moyens : isFormula=false, formule « # Reprise des éléments réservés (socle v2.62) / if not $Dossier: /   return None / prec = [v for v in Reponses.lookupRecords(Dossier=$Dossier) if v.id < $id] / return getattr(max(prec, key=lambda v: v.id), "Moyens") if prec else None »
+  Obs_dep : isFormula=false, formule «  »
+ACCÈS, éléments réservés :
+  Reponses — éléments réservés (Appreciation, Moyens)
+  Propriétaires et agents mobilisés au planning : modification.
+  Viseurs départementaux (onglet Validation), sur les établissements de leur périmètre : modification.
+  Autres agents de l'équipe : lecture seule.
+  Établissement ouvert par son lien : éléments réservés illisibles (écriture laissée à la formule qui les reprend dans ses suivis).
+  Formules Grist
+ACCÈS, partenaires et établissements : Établissement ouvert par son lien : éléments réservés illisibles (écriture laissée à la formule qui les reprend dans ses suivis).
+DÉPARTEMENT, DOSSIER : Collège Albert Camus Perturbé | onglet Compléments : true
+DÉPARTEMENT, ONGLET : Éléments réservés
+Renseignés par les services, jamais visibles de l'établissement. Ils portent sur la version la plus récente du signalement (suivi du <DATE> <HEURE>) et sont repris dans les suivis suivants.
+Appréciation de la DSDEN
+Moyens engagés
+Équipe mobile de sécurité
+Renfort de personnels
+Demande de sécurisation à la préfecture
+Enregistrer : Éléments réservés
+DÉPARTEMENT, ENREGISTREMENT : Éléments réservés enregistrés.
+DÉPARTEMENT, LIGNES : n° 1 (Nouveau signalement) : null null | n° 5 (Mise à jour) : "Contexte tendu, reprise possible demain." ["L","Équipe mobile de sécurité"]
+ACADÉMIE (département seul coché), onglet Compléments : false
+ACADÉMIE (département et académie cochés), Jules Ferry (Créteil) : true
+ACADÉMIE (département et académie cochés), Lycée Hoche (Versailles, hors périmètre) : false
+ÉTABLISSEMENT, onglet Compléments : false | onglet Visas : true

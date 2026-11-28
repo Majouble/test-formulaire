@@ -1,0 +1,6 @@
+FETCHTABLE, tables lues : Config,Etablissements,Liste_200,Reponses,Faits_etablissement,Bati,Points_situation
+SQL, requêtes : 6 | fetchTable restants : Config
+SQL, POINTS DE SITUATION : SELECT id, "Horodatage" FROM "Points_situation"
+MÊMES TUILES (SQL / fetchTable) : true | 4 tuiles
+REFUS SQL → fetchTable : Config,Etablissements,Liste_200,Reponses,Faits_etablissement,Bati,Points_situation | mêmes tuiles : true
+DURÉES AU SURVOL : Dernier chargement : lecture des tables 0 s, calcul 0 s / Points_situation : 0 s, 1 lignes (SQL) / Faits_etablissement : 0 s, 7 lignes (SQL)

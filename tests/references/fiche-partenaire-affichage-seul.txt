@@ -1,0 +1,4 @@
+PROPRIÉTAIRE, CHOIX : ["Fiche de la page (modèle de départ)","Préfecture des Yvelines","Rectorat de Versailles (affichage seul)"] | réglages visibles : true
+PARTENAIRE EN AFFICHAGE SEUL — boutons visibles : ["ouvrirReglages:false","enregModele:false","defautModele:false","supprModele:false"]
+À L'OUVERTURE : ★ Lycées · document | 1 / 2 établissements | Lycée des Lilas
+MODÈLE APPLIQUÉ : 1 / 2 établissements | ligne inchangée : {"filtres":{"rapides":{"col:Type":["Collège"]},"avances":[],"combinaison":"cascade","formule":""}} | écritures : 0

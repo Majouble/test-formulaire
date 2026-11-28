@@ -1,0 +1,16 @@
+EXTRACTIONS, champ amélioré : md-champ · role=combobox · list natif=false
+CLIC → LISTE : Perturbé4 lignes | Fermé1 ligne
+FRAPPE « fer » : Fermé1 ligne
+ENTRÉE → valeur : Fermé | résultat : 1 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) | liste ouverte : false
+APRÈS « ; » (valeur déjà prise retirée) : Perturbé4 lignes
+CLIC → valeur : Fermé ; Perturbé | résultat : 4 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s)
+FLÈCHE → liste ouverte : true
+FLÈCHE de nouveau → liste ouverte : false
+TABLEAU DE BORD, champ amélioré : md-champ · list natif=false
+CLIC → LISTE : Nouveau signalement | Mise à jour
+« est l'une des valeurs » : séparateur = ;
+DEUX CHOIX → valeur : Nouveau signalement ; Mise à jour
+FORMULAIRE, flèche sur le champ du site : true
+FRAPPE « campus » : Campus Beaulieu | Campus centre | « campus »
+FLÈCHE → LISTE COMPLÈTE : Campus Beaulieu | Campus centre | Site Lorient | Site Villejean
+FLÈCHE de nouveau → fermée : true

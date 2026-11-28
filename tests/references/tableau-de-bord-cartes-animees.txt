@@ -1,0 +1,35 @@
+JOUR, DÉPART : 16 dates | position 15 | ven. <DATE> | Jour : ven. <DATE>
+   Aix-Marseille=3
+JOUR, NOTE : Animation : 16 date(s), du <DATE> au <DATE> ; couleurs calculées sur toute la période. Dans Word : la date affichée.
+JOUR, lundi 2 : lun. <DATE> | Lille=3 | fortes hausses : 0
+JOUR, samedi 7 : sam. <DATE> | Lille=1 | fortes hausses : 0
+JOUR, jeudi 12 : jeu. <DATE> | Lyon=3 ; Orléans-Tours=6 ; Versailles=3 ; Versailles=3 | fortes hausses : 0
+JOUR, lundi 16 (Montpellier : de 0 à 4) : lun. <DATE> | Lyon=5 ; Montpellier=4 ; Orléans-Tours=2 | fortes hausses : 1
+JOUR, LÉGENDE (classes sur toute la période) : Jour : lun. <DATE> | 0 | 1 – 3 | 4 – 5 | 6 | forte hausse (2 classes ou plus)
+LECTURE 0,7 s : avancée à la position 5 | bouton : ▶
+PAUSE : arrêtée
+FIN DE LECTURE : 15 | bouton : ▶
+APRÈS UN RENDU : jeu. <DATE>
+HISTO, jeudi 12 : 16 barres | date affichée : barre 9 (12) | 6 pâles | grises : 0 | hauteurs : 20 33 59 59 59 7 65 52 65 78 59 72 59 59 46 20
+HISTO, CLIC SUR LA 4e DATE : jeu. <DATE> | 16 barres | date affichée : barre 3 (9) | 12 pâles | grises : 0 | hauteurs : 20 33 59 59 59 7 65 52 65 78 59 72 59 59 46 20
+HISTO, DERNIER ÉTAT + CUMUL, dimanche 8 : 19 barres | date affichée : barre 6 (16) | 12 pâles | grises : 2 | hauteurs : 5 9 16 20 29 29 29 35 38 45 54 58 58 58 65 69 78 78 78
+DERNIER + CUMUL : 19 dates | dim. <DATE> | Amiens=6 ; Reims=5 ; Lille=5
+DERNIER, dimanche 8 : dim. <DATE> | Jour : dim. <DATE> (pas de signalement : état du <DATE>)
+CUMUL, lundi 2 : Lille=3
+OUVRÉS : 15 dates | ven. <DATE>
+OUVRÉS, position 5 : lun. <DATE>
+POINTS : 16 dates | ven. <DATE> | 3 points visibles | 43 établissement(s) touché(s) au moins une fois sur la période ; taille des points selon la valeur (jusqu'à 1). / Animation : 16 date(s), du <DATE> au <DATE> ; couleurs calculées sur toute la période. Dans Word : la date affichée.
+POINTS, lundi 2 : 3 points visibles
+FIXE : pas de lecteur | La carte montre le total de chaque ligne ; les colonnes restent visibles dans le tableau.
+HISTO, lundi 16 : 16 barres | date affichée : barre 11 (11) | 4 pâles | grises : 0 | hauteurs : 20 33 59 59 59 7 65 52 65 78 59 72 59 59 46 20
+GIF : Etablissements touches par academie.gif | 457 ko | codec_name=gif|profile=unknown|width=800|height=820|nb_read_frames=16 ; format_name=gif|duration=5.580000
+   GIF animé enregistré : 16 dates, 457 ko (Word : Insertion › Images ; il s'anime à l'écran, pas à l'impression).
+MP4 : Etablissements touches par academie.mp4 | 443 ko | codec_name=h264|profile=Constrained Baseline|width=1920|height=1966|nb_read_frames=16 ; format_name=mov,mp4,m4a,3gp,3g2,mj2|duration=5.500000
+   Vidéo MP4 enregistrée : 16 dates, 6 s (PowerPoint : Insertion › Vidéo › Cet appareil).
+MP4, BOÎTES : type:'ftyp' type:'moov' type:'mvhd' type:'trak' type:'tkhd' type:'mdia' type:'mdhd' type:'hdlr' (moov avant mdat, pas de moof : fichier non fragmenté)
+APRÈS EXPORT : lun. <DATE>
+WORD : 1 image(s)
+ATELIER, AVANT : anim.actif=false
+ATELIER, ACTIVÉE : anim.actif=true ; anim.jours=sauter ; anim.weekend=false ; anim.histo=true ; anim.cumul= ; anim.vitesse=500 | lecteur : true
+ATELIER, DERNIER ÉTAT : 19 dates
+BROUILLON ENREGISTRÉ : {"anim":{"actif":true,"jours":"dernier"},"view":"chart"}

@@ -1,0 +1,65 @@
+EXTRACTION : 3 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) | bouton visible
+FENÊTRE :
+  Demander des compléments aux partenaires
+  3 établissements · Extractions ; Qualification (au moins une fois) : Perturbé. Chaque partenaire (DSDEN, rectorat…) verra, sur sa page des compléments, ceux de son périmètre.
+  Nom de la demande
+  Données de l'établissement à compléter
+   Internat
+   Référent sûreté
+  Colonnes du référentiel, renseignées par les partenaires de l'échelon départemental et académique (et nationaux), dans leur périmètre.
+   Éléments réservés du dernier signalement de chaque établissement
+  Partie réservée aux services du formulaire (Reponses), renseignée par l'échelon départemental et académique (et nationaux). Établissement sans signalement : rien à donner.
+  Consigne pour les partenaires
+  Échéance (facultative)
+  Créer la demande
+  Annuler
+MESSAGE : Demande « Internats et référents » créée : 3 établissements, échéance le <DATE>. Suivi : Administration › Établissements.
+DEMANDE : {"id":"dm…","nom":"Internats et référents","referentiel":"Etablissements","etabs":[1,3,4],"donnees":["Internat","Referent_surete"],"reserves":true,"consigne":"Merci de compléter avant la réunion de vendredi.","echeance":"2026-11-27","cree_le":"oui","source":"Extractions ; Qualification (au moins une fois) : Perturbé","close":false}
+FICHE : sélection 2 établissements | bouton visible
+FENÊTRE (fiche) : Demander des compléments aux partenaires / 2 établissements · Fiche établissement. Chaque partenaire (DSDEN, rectorat…) verra, sur sa page des compléments, ceux de son périmètre. / Nom de la demande / Données de l'établissement à compléter
+DEMANDE (fiche) : Compléments du <DATE> · 2 établissements · données Commune · réservés false · source « Fiche établissement » | Demande « Compléments du <DATE> » créée : 2 établissements. Suivi : Administration › Établissements.
+CARTE :
+  Demandes de compléments
+  Demandez aux partenaires (DSDEN, rectorats…, carte « Partenaires » de l'onglet Accès) de compléter les fiches d'une liste d'établissements : données de l'établissement (onglet Référentiel, « Données demandées aux services ») et éléments réservés de leur dernier signalement. La liste se choisit avec les filtres des widgets Extractions ou Fiche établissement, bouton « Demander des compléments… ». Chaque partenaire voit les établissements de son périmètre sur sa page des compléments.
+  Internats et référents
+  en cours échéance dépassée créée le <DATE> <HEURE> · échéance le <DATE>
+  Etablissements · données : Internat, Référent sûreté ; éléments réservés du dernier signalement
+  Sélection : Extractions ; Qualification (au moins une fois) : Perturbé
+  Consigne : Merci de compléter avant la réunion de vendredi.
+  0 établissement(s) complet(s) sur 3 — 0 %.
+  Académie par département Visés Complets À compléter Taux
+  Créteil 1 0 1
+   0 %
+  Versailles 2 0 2
+   0 %
+  À compléter (3)
+  Établissement UAI Commune Département Manque
+  Collège Albert Camus 0781111A Versailles Yvelines Internat, Référent sûreté, éléments réservés
+  Collège Paul Éluard 0913333C Évry Essonne Internat, Référent sûreté, éléments réservés
+  École Jules Ferry 0944444D Vitry Val-de-Marne Internat, Référent sûreté, éléments réservés
+  Fichier CSV des établissements à compléter (3)
+  Clore la demande
+  Supprimer
+PAR DÉPARTEMENT : Essonne 1 0 1  |  0 % | Val-de-Marne 1 0 1  |  0 % | Yvelines 1 0 1  |  0 %
+CSV : a-completer-internats_et_referents-AAAA-MM-JJ.csv | UAI;Nom;Commune;Département;Académie;Manque / 0781111A;Collège Albert Camus;Versailles;Yvelines;Versailles;Internat, Référent sûreté, éléments réservés / 0913333C;Collège Paul Éluard;Évry;Essonne;Versailles;Internat, Référent sûreté, éléments réservés / 0944444D;École Jules Ferry;Vitry;Val-de-Marne;Créteil;Internat, Référent sûreté, éléments réservés
+RÈGLE ÉTABLISSEMENT : (user.Etab and user.LinkKey.Etab) and rec.Cle == "demandes" | Établissement ouvert par son lien : lecture des réglages, sauf les demandes de compléments adressées aux partenaires (ligne « demandes »).
+ACCUEIL (partenaire) :
+  Demandes de compléments
+  Internats et référents
+  3 à compléter sur 3
+  échéance dépassée : <DATE>
+  Merci de compléter avant la réunion de vendredi.
+  Collège Albert Camus
+  Versailles · 0781111A
+  à compléter : Internat, Référent sûreté, éléments réservés
+  Collège Paul Éluard
+  Évry · 0913333C
+  à compléter : Internat, Référent sûreté, éléments réservés
+  École Jules Ferry
+  Vitry · 0944444D
+  à compléter : Internat, Référent sûreté, éléments réservés
+ÉDITION : Internat / — / Oui / Non / Référent sûreté / Éléments réservés du dernier signalement (n° 1) →
+APRÈS SAISIE : à compléter : éléments réservés | 3 à compléter sur 3 | Collège Albert Camus : Oui, Mme Durand
+ÉLÉMENTS RÉSERVÉS : onglet Compléments
+RETOUR : ✓ complet | 2 à compléter sur 3
+DEMANDE CLOSE : bloc caché

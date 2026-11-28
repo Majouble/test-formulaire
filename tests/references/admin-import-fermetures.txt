@@ -1,0 +1,88 @@
+CARTE (ouverture) :
+Import de la base des fermetures
+Chaque ligne du fichier (date de fermeture, UAI, état) devient le dossier du jour de l'établissement, avec l'état comme qualification : les fermetures comptent dans la frise des durées et les cartes du tableau de bord. Un dossier saisi par un agent le même jour prime ; un réimport ne crée pas de doublon ; un UAI absent du référentiel n'est pas importé.
+Ordre de gravité (choix de la colonne Qualification de Reponses, du plus grave au moins grave) : Fermé › Perturbé. « Fermé » : rang 1 sur 2. Le rang se règle dans Grist, en déplaçant les choix de la colonne.
+Absent des choix de qualification : « Partiellement ouvert ». L'import écarte les lignes qui portent cet état. Ajouter aux choix (placés avant les qualifications de retour à la normale ; déplacez-les ensuite à leur rang dans Grist)
+Fichier (.csv, .txt ou .xlsx)
+
+CHOIX DE QUALIFICATION : Fermé › Perturbé › Partiellement ouvert › RAS
+CARTE (après ajout) :
+Import de la base des fermetures
+Chaque ligne du fichier (date de fermeture, UAI, état) devient le dossier du jour de l'établissement, avec l'état comme qualification : les fermetures comptent dans la frise des durées et les cartes du tableau de bord. Un dossier saisi par un agent le même jour prime ; un réimport ne crée pas de doublon ; un UAI absent du référentiel n'est pas importé.
+Ordre de gravité (choix de la colonne Qualification de Reponses, du plus grave au moins grave) : Fermé › Perturbé › Partiellement ouvert. « Fermé » : rang 1 sur 3 ; « Partiellement ouvert » : rang 3 sur 3. Le rang se règle dans Grist, en déplaçant les choix de la colonne.
+La formule Etat_plus_grave (état le plus grave) garde l'ordre de gravité de l'installation : ["Fermé","Perturbé"]. Reprendre l'ordre actuel des choix
+Fichier (.csv, .txt ou .xlsx)
+Choix ajoutés à la colonne de qualification : placez-les à leur rang de gravité dans Grist.
+
+FORMULE ÉTAT LE PLUS GRAVE : ORDRE = ["Fermé","Partiellement ouvert","Perturbé"] | choix : Fermé, Partiellement ouvert, Perturbé
+MESSAGE : Formule de l'état le plus grave mise à jour d'après l'ordre actuel des choix.
+
+APERÇU (fichier 1) :
+Import de la base des fermetures
+Chaque ligne du fichier (date de fermeture, UAI, état) devient le dossier du jour de l'établissement, avec l'état comme qualification : les fermetures comptent dans la frise des durées et les cartes du tableau de bord. Un dossier saisi par un agent le même jour prime ; un réimport ne crée pas de doublon ; un UAI absent du référentiel n'est pas importé.
+Ordre de gravité (choix de la colonne Qualification de Reponses, du plus grave au moins grave) : Fermé › Partiellement ouvert › Perturbé. « Fermé » : rang 1 sur 3 ; « Partiellement ouvert » : rang 2 sur 3. Le rang se règle dans Grist, en déplaçant les choix de la colonne.
+Absent des choix de qualification : « Ouvert ». L'import écarte les lignes qui portent cet état. Ajouter aux choix (placés avant les qualifications de retour à la normale ; déplacez-les ensuite à leur rang dans Grist)
+Fichier (.csv, .txt ou .xlsx)
+Fichier « fermetures-20-21.csv » : 7 ligne(s). Colonnes reconnues : Date de fermeture = « date_fermeture » · UAI = « UAI » · État = « Etat » · Nom = « Nom » · Type = « Type » · Commune = « Commune ».
+4 établissement(s) × jour, du <DATE> au <DATE> (1 ligne(s) en double fusionnée(s), la qualification la plus grave est gardée).
+À écrire Dossiers à créer 2 Nouvelles versions 0
+Sans écriture Inchangés 0 Déjà saisis par un agent 0
+À examiner Écarts avec un agent 1 UAI inconnus 1
+ Importés absents du fichier 0 Lignes écartées 2
+1 — Écarts avec un dossier saisi par un agent (le dossier de l'agent prime, rien n'est écrit)
+Jour UAI Établissement Commune Base des fermetures Dossier de l'agent Dossier
+<DATE> 0781111A Collège Albert Camus Versailles Fermé Perturbé 1
+Télécharger la liste (.csv)
+1 — UAI absents du référentiel (non importés)
+Jour UAI Nom (fichier) Type (fichier) Commune (fichier) État
+<DATE> 9999999Z ECOLE INCONNUE École Sèvres Fermé
+Télécharger la liste (.csv)
+2 — Lignes du fichier écartées
+Ligne Motif UAI Nom (fichier) Commune (fichier)
+7 date illisible (« <DATE> ») 0781111A COLLEGE ALBERT CAMUS Versailles
+8 état non reconnu (« Ouvert ») 0944444D ECOLE JULES FERRY Vitry
+Télécharger la liste (.csv)
+2 — Dossiers à créer
+Chaque ligne créée est un signalement comme un autre : si un relais (n8n vers Tchap…) publie chaque nouvelle version, filtrez-y l'auteur « Import : base des fermetures » avant d'importer un gros fichier.
+Importer : 2 dossier(s), 0 version(s)
+
+APRÈS IMPORT 1 : Import terminé : 2 dossier(s) créé(s), 0 version(s) ajoutée(s).
+RÉPONSES :
+1 | dossier 1 | 0781111A | 2026-11-20 | Nouveau signalement | Perturbé | alice@ac-versailles.fr | Grilles bloquées
+2 | dossier 2 | 0782222B | 2026-11-20 | Nouveau signalement | Fermé | Import : base des fermetures | Fermé selon la base des fermetures du <DATE>.
+3 | dossier 3 | 0913333C | 2026-11-21 | Nouveau signalement | Fermé | Import : base des fermetures | Fermé selon la base des fermetures du <DATE>.
+
+APERÇU (fichier 2) :
+Import de la base des fermetures
+Chaque ligne du fichier (date de fermeture, UAI, état) devient le dossier du jour de l'établissement, avec l'état comme qualification : les fermetures comptent dans la frise des durées et les cartes du tableau de bord. Un dossier saisi par un agent le même jour prime ; un réimport ne crée pas de doublon ; un UAI absent du référentiel n'est pas importé.
+Ordre de gravité (choix de la colonne Qualification de Reponses, du plus grave au moins grave) : Fermé › Partiellement ouvert › Perturbé. « Fermé » : rang 1 sur 3 ; « Partiellement ouvert » : rang 2 sur 3. Le rang se règle dans Grist, en déplaçant les choix de la colonne.
+Fichier (.csv, .txt ou .xlsx)
+Fichier « fermetures-20-22.xlsx », feuille « Fermetures » : 4 ligne(s). Colonnes reconnues : Date de fermeture = « date_fermeture » · UAI = « UAI » · État = « Etat » · Nom = « Nom » · Type = « Type » · Commune = « Commune ».
+4 établissement(s) × jour, du <DATE> au <DATE>.
+À écrire Dossiers à créer 1 Nouvelles versions 1
+Sans écriture Inchangés 0 Déjà saisis par un agent 1
+À examiner Écarts avec un agent 1 UAI inconnus 0
+ Importés absents du fichier 0 Lignes écartées 0
+1 — Écarts avec un dossier saisi par un agent (le dossier de l'agent prime, rien n'est écrit)
+Jour UAI Établissement Commune Base des fermetures Dossier de l'agent Dossier
+<DATE> 0913333C Collège Paul Éluard Évry Partiellement ouvert Perturbé 3
+Télécharger la liste (.csv)
+1 — Dossiers à créer
+1 — Dossiers importés dont la qualification change (nouvelle version)
+1 — Déjà saisis par un agent, même qualification
+Chaque ligne créée est un signalement comme un autre : si un relais (n8n vers Tchap…) publie chaque nouvelle version, filtrez-y l'auteur « Import : base des fermetures » avant d'importer un gros fichier.
+Importer : 1 dossier(s), 1 version(s)
+Imports précédents (1)
+
+APRÈS IMPORT 2 : Import terminé : 1 dossier(s) créé(s), 1 version(s) ajoutée(s).
+RÉPONSES :
+1 | dossier 1 | 0781111A | 2026-11-20 | Nouveau signalement | Perturbé | alice@ac-versailles.fr | Grilles bloquées
+2 | dossier 2 | 0782222B | 2026-11-20 | Nouveau signalement | Fermé | Import : base des fermetures | Fermé selon la base des fermetures du <DATE>.
+3 | dossier 3 | 0913333C | 2026-11-21 | Nouveau signalement | Fermé | Import : base des fermetures | Fermé selon la base des fermetures du <DATE>.
+4 | dossier 3 | 0913333C | 2026-11-21 | Mise à jour | Perturbé | alice@ac-versailles.fr | Réouverture partielle
+5 | dossier 5 | 0782222B | 2026-11-22 | Nouveau signalement | Fermé | Import : base des fermetures | Fermé selon la base des fermetures du <DATE>.
+6 | dossier 2 | 0782222B | 2026-11-20 | Mise à jour | Partiellement ouvert | Import : base des fermetures | Partiellement ouvert selon la base des fermetures du <DATE>.
+
+RÉIMPORT : Rien à importer | bouton actif : false
+HISTORIQUE (Config) : fermetures-20-21.csv : 2 créé(s), 0 version(s), 1 écart(s), 1 inconnu(s), jours 2026-11-20 2026-11-21 || fermetures-20-22.xlsx : 1 créé(s), 1 version(s), 1 écart(s), 0 inconnu(s), jours 2026-11-20 2026-11-21 2026-11-22
+CSV DES ÉCARTS : "Jour;UAI;Établissement;Commune;Base des fermetures;Dossier de l'agent;Dossier\r\n21/11/2026;0913333C;Collège Paul Éluard;Évry;Partiellement ouvert;Perturbé;3"

@@ -1,0 +1,18 @@
+BADGES LILAS : ["Bâti dégradé","Label CVL : Niv 3"]
+BADGES COLLÈGE : ["Bâti dégradé : non [éteint]","Label CVL : — [éteint]"]
+PUCE LABEL CVL : ["(vide)2","Niv 11","Niv 31"]
+LABEL CVL RENSEIGNÉ : 2 / 4 établissements | Lycée des Lilas | — Modèles —
+ENREGISTRÉ : Modèle « Labellisés CVL » enregistré pour tout le document.
+ENREGISTRÉ : Modèle « Académie de Versailles » enregistré pour tout le document.
+CONFIG « fiche » : [["Académie de Versailles",["col:Academie"]],["Labellisés CVL",["badge:1"]]]
+LISTE : ["— Modèles —","Académie de Versailles · document","Labellisés CVL · document"]
+EFFACÉ : 4 établissements | Collège Jean Moulin | — Modèles —
+MODÈLE LABELLISÉS : 2 / 4 établissements | Lycée des Lilas | Labellisés CVL · document | puce : Label CVL : Niv 1 +1 ▾
+MODÈLE VERSAILLES : 3 / 4 établissements | Collège Jean Moulin | Académie de Versailles · document | supprimer actif : true
+FILTRE CHANGÉ : 1 / 4 établissements | Lycée des Lilas | — Modèles — | supprimer actif : false
+SUPPRIMÉ : Modèle « Labellisés CVL » supprimé. | liste : ["— Modèles —","Académie de Versailles · document"]
+RÉGLAGE BADGE 2 : valeur | Colonne affichée
+EN OUI / NON : [] | Colonne oui / non
+PAGE, ENREGISTRÉ : Modèle « Lycées » enregistré pour cette page (seuls les propriétaires partagent un modèle avec tout le document).
+OPTIONS : [["Lycées",{"col:Type":["Lycée"]}]]
+MODÈLE LYCÉES : 2 / 4 établissements | Lycée des Lilas | Lycées · cette page

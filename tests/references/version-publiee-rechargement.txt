@@ -1,0 +1,3 @@
+VÉRIFICATION : Pages et version.json à jour (<VERSION>).
+PUBLIÉE <VERSION> : navigations /v2/sites/?doc=essai | version affichée · socle <VERSION> (<DATE>) | socle chargé commun/socle.js?v=<VERSION>
+PUBLIÉE 9.9.9 : navigations /v2/sites/?doc=essai → /v2/sites/?doc=essai&v=9.9.9 | version affichée · socle <VERSION> (<DATE>) | socle chargé commun/socle.js?v=<VERSION>, commun/socle.js?v=<VERSION>

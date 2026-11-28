@@ -1,0 +1,18 @@
+PROPRIÉTAIRE : choix visible true | ["Fiche de la page (modèle de départ)","Préfecture des Yvelines","Rectorat de Versailles"]
+PAGE (modèle) : Mobilisation, Historique, Climat scolaire, Bâti scolaire | 2 établissements
+PRÉFECTURE (sans réglages : modèle de la page) : Mobilisation, Historique, Climat scolaire, Bâti scolaire | Fiche du partenaire « Préfecture des Yvelines » : vos changements sont enregistrés dans sa ligne de la table Partenaires.
+PRÉFECTURE ENREGISTRÉE : {"filtres":{"col:Type":["Collège"]},"tuiles":4} | options de la page écrites : false
+RECTORAT : Climat scolaire, Bâti scolaire | 1 / 2 établissements | puce : Type : Lycée ▾
+RETOUR À LA PAGE : Mobilisation, Historique, Climat scolaire, Bâti scolaire | puce : Type : Toutes ▾
+MODÈLE COMMUN : Modèle « Collèges » enregistré pour tous les partenaires de cette page. | options : ["Collèges"] | liste : ["— Modèles —","Collèges · commun aux partenaires"]
+RÉGLAGE « PAGE DES PARTENAIRES » : true
+PARTENAIRE : choix visible false | message : ""
+SA FICHE : Climat scolaire, Bâti scolaire | 1 / 2 établissements | Lycée des Lilas
+TUILE BÂTI (table refusée) : — [vide]
+MODÈLES DU PARTENAIRE : ["— Modèles —","Collèges · commun aux partenaires"]
+MODÈLE COMMUN APPLIQUÉ : 1 / 2 établissements | Collège Jean Moulin
+SUPPRESSION REFUSÉE : « Collèges » est un modèle commun aux partenaires : il se modifie sur la fiche de la page, par un propriétaire.
+PARCOURS LIBRE : 2 établissements | Collège Jean Moulin → Lycée des Lilas
+ALERTES : ["Badge « Site prioritaire » : colonne introuvable Prioritaire_absent.","Tuile « Bâti scolaire » : table introuvable Bati."] | case page des partenaires : false
+RÉGLAGES ENREGISTRÉS DANS SA LIGNE : Faits établissement, Bâti scolaire | options de la page : null | Réglages enregistrés.
+MODÈLE : Modèle « Lycées de Versailles » enregistré dans les réglages du partenaire. | ligne : ["Lycées de Versailles"] | liste : ["— Modèles —","Collèges · commun aux partenaires","Lycées de Versailles · partenaire"]

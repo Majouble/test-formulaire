@@ -1,0 +1,18 @@
+AVEC DATES — établissement 1
+  Description :
+    sans date : Tract signalé
+
+    <JJ/MM> : Blocage partiel
+    entrée nord fermée
+
+    <JJ/MM> : Blocage partiel, levée prévue
+    AG à 14 h
+  Motifs : sans date : Conflit ¶ <JJ/MM> : Réforme ¶ <JJ/MM> : Réforme, Budget
+SANS DATES — établissement 1
+  Description :
+    Tract signalé
+    Blocage partiel
+    entrée nord fermée
+    Blocage partiel, levée prévue
+    AG à 14 h
+  Motifs : Conflit, Réforme, Budget

@@ -1,0 +1,9 @@
+ROMAIN ROLLAND — sites proposés : Campus Ivry
+   lignes : [{"site":5,"repris":false}] | note : Seul site de cet établissement au référentiel : présélectionné (modifiable).
+   champ : Campus Ivry
+JULES FERRY — sites proposés : Campus Beaulieu
+   lignes : [{"site":2,"repris":false}] | note : Seul site de cet établissement au référentiel : présélectionné (modifiable).
+   champ : Campus Beaulieu
+JEAN MOULIN — sites proposés : Campus Beaulieu | Campus centre | Campus Ivry | Site Lorient | Site Villejean
+   lignes : [{"site":4,"repris":true}] | note : 1 site du dernier signalement de cet établissement, dans leur dernier état : confirmez ou modifiez ceux qui ne sont pas revenus à la normale, ajoutez les nouveaux.
+   champ : Site Lorient

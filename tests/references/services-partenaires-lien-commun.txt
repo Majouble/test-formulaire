@@ -1,0 +1,48 @@
+CARTE (ouverture) :
+Partenaires : DSDEN, rectorats…
+Un lien commun par organisme (DSDEN, rectorat…), sans compte Grist. Il ouvre la fiche établissement ; le partenaire y trouve aussi le tableau de bord et la page des compléments, où il complète les fiches des établissements de son périmètre : données demandées aux services et éléments réservés d'un dossier. Il ne crée ni ne met à jour de signalement, et ne vise pas. Il ne lit que son périmètre (département, académie, ou tout le document pour un partenaire national). Le lien vaut mot de passe : « Nouveau lien » le remplace aussitôt.
+Préparation du document : Partenaires.Echelon, Partenaires.Departements, Partenaires.Lien_expire_le, Partenaires.Lien_valide, échelon des 1 partenaire existant, Faits.Academie_nom, Faits.Departement.
+Préparer le document
+Durée de validité des liens
+À la création, au nouveau lien et à la prolongation.
+Pages des partenaires Fiche : « Fiche partenaires » · Compléments : aucune · Tableau de bord : aucune
+Créer les pages manquantes
+Partenaire Échelon Périmètre Lien
+Préfecture des Yvelines — échelon à choisir : aucun accès sans limite Nouveau lien
+Télécharger les liens (CSV)
+Après une création, un nouveau lien ou une préparation, appliquez les règles d'accès (carte suivante) si elles ne le sont pas d'elles-mêmes.
+PRÉPARATION : Document préparé.
+PARTENAIRE EXISTANT : Préfecture des Yvelines : Académique ["L","Versailles"]
+CRÉATION : 5 partenaires créés. Téléchargez les liens (CSV) pour les envoyer.
+PARTENAIRES :
+  Préfecture des Yvelines : Académique, ["L","Versailles"], clé oui, échéance —
+  DSDEN Essonne : Départemental, ["L","Essonne"], clé oui, échéance 30 j
+  DSDEN Val-de-Marne : Départemental, ["L","Val-de-Marne"], clé oui, échéance 30 j
+  DSDEN Yvelines : Départemental, ["L","Yvelines"], clé oui, échéance 30 j
+  Rectorat Versailles : Académique, ["L","Versailles"], clé oui, échéance 30 j
+  Rectorat Créteil : Académique, ["L","Créteil"], clé oui, échéance 30 j
+PAGES : Pages créées : Compléments (partenaires), Tableau de bord (partenaires) (liste des pages de Grist, hors de « Cellule »).
+OPTIONS DES PAGES : Fiche partenaires → https://exemple.fr/v2/fiche/ {"partenaires":true} | Compléments (partenaires) → https://exemple.fr/v2/saisie/ {"formulaire":"Signalements","libelle":"Partenaires","partenaires":true} | Tableau de bord (partenaires) → https://exemple.fr/v2/tableau-de-bord/ {"mode":"complet","partenaires":true}
+CSV : liens-partenaires.csv | "Partenaire";"Échelon";"Périmètre";"Lien";"Valable jusqu'au" / "DSDEN Essonne";"Départemental";"Essonne";"";"29 déc. 2026, <HEURE>"
+RÈGLES (partenaires) :
+  Partenaires : consultation des fiches établissement par lien
+  Partenaires : DSDEN, rectorats…
+  Partenaire Échelon Périmètre Lien
+  Partenaire ouvert par son lien : lecture seule des lignes de son périmètre (échelon : département, académie, ou national).
+  Partenaire : éléments réservés lisibles, modifiables sur les établissements de son périmètre (échelon départemental, échelon académique, national).
+  Partenaires de l'échelon (et nationaux), sur les établissements de leur périmètre : modification.
+  Partenaire : visas illisibles.
+  Partenaire : clés et liens d'accès des établissements illisibles (ils valent mot de passe).
+  Partenaire ouvert par son lien : lecture (réglages et formulaires, nécessaires aux widgets ; vigilances).
+  Partenaires — partenaires
+  Partenaire ouvert par son lien : sa seule ligne ; il n'y modifie que ses réglages de fiche (colonne Fiche), sauf si « Lecture_seule » est cochée (lien d'affichage seul).
+  Partenaires — nom, clé, lien, actif, lecture seule, périmètre
+  Partenaire : nom, clé, lien, état, mode (lecture seule) et périmètre non modifiables.
+  Partenaires (lien personnel) : le partage public du document doit être en Éditeur pour qu'ils enregistrent leurs réglages de fiche (les règles ne leur ouvrent que leur ligne de la table Partenaires) ; testez un lien dans une fenêtre de navigation privée.
+PÉRIMÈTRE (Faits, académie en référence) : (user.Partenaire.Echelon == "National" or (user.Partenaire.Echelon == "Départemental" and user.Partenaire.Departements and rec.Departement in user.Partenaire.Departements) or (user.Partenaire.Echelon == "Académique" and user.Partenaire.Academies and rec.Academie_nom in user.Partenaire.Academies))
+CONDITION DU LIEN : user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif and user.Partenaire.Lien_valide
+TABLE NON OUVERTE (Notes) : aucune règle propre : fermée par la règle par défaut (réservée aux agents)
+ACCUEIL : « Nouveau signalement » retiré | Consulter un signalement et compléter sa fiche (onglet Compléments).
+DOSSIER : onglet affiché Compléments | champs du signalement désactivés : <JJ/MM> | boutons du formulaire visibles : 0
+COMPLÉMENTS : Données de l'établissement 1 à compléter / Données du référentiel, valables pour toutes les situations ; chaque champ s'enregistre dès qu'il est modifié. / Internat / — / Oui / Non / Éléments réservés / Renseignés par les services, jamais visibles de l'établissement. Ils portent sur la version la plus récente du signalement (suivi du <DATE> <HEURE>) et sont repris dans les suivis suivants.
+ENREGISTREMENT : Éléments réservés enregistrés. | n° 1 null | n° 5 "Situation suivie par la DSDEN."

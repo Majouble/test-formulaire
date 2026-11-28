@@ -1,0 +1,22 @@
+MESSAGE : Fiche pas encore réglée : voici une configuration de départ, à compléter puis enregistrer.
+RÉGLAGES VISIBLES : true | alertes : []
+DÉPART, TITRE : Lycée des Lilas | Lycée · Versailles · Versailles · 0780001A
+DÉPART, TUILES : ["Situation | Blocage1 nouveau | 5 jour(s) signalé(s) | ","Historique | 3 épisode(s)1 nouveau | 5 jour(s) au total | Du <DATE> au <DATE>"]
+ENREGISTRÉ : [["Situation","Reponses","valeur"],["Historique","Reponses","episodes"]]
+RÉGLAGES MASQUÉS : true
+REPÈRE : Surligné = nouveau depuis le point du <DATE> à <HEURE>
+BADGES : ["Bâti dégradé · liste des 200","Site prioritaire : non [non]"]
+TUILES : ["Mobilisation | Blocage1 nouveau | 5 jours signalés | ","Historique | 3 épisodes1 nouveau |  | Du <DATE> au <DATE>","Climat scolaire | 5 faits |  | Depuis le <DATE>","Bâti scolaire | Faible | confort d'été · 2 travaux | "]
+PASTILLES : ["1 nouveau","1 nouveau"]
+BLOCS : ["Situation en cours","Contexte"]
+MOBILISATION OUVERTE : true | lignes : ["[N] Nouveau · <JJ/MM>/2026BlocageBlocage maintenu ; forces de l'ordre sur place.","<JJ/MM>/2026Blocage partielPoubelles devant le portail.","<JJ/MM>/2026RassemblementEnviron 150 élèves.","<JJ/MM>/2026BlocagePortail bloqué de 7 h à 10 h.","<JJ/MM>/2026RassemblementUne centaine d'élèves devant l'entrée."]
+SOURCE : Source : PRISME · SDS BV2A · mis à jour le <DATE> 14 h 20
+CLIMAT VENTILATION : ["2 Atteintes aux biens","2 Atteintes aux personnes","1 Atteintes à la sécurité"]
+RECHERCHE : Collège Jean Moulin | ["Mobilisation | RAS | 1 jours signalés | ","Historique | 0 épisodes |  | ","Climat scolaire | 1 faits |  | Depuis le <DATE>","Bâti scolaire | Moyen | confort d'été · 1 travaux | "]
+BADGES (2) : ["Bâti dégradé · liste des 200 : non","Site prioritaire : non"]
+IMPRESSION, DÉTAILS VISIBLES : 4 / 4 | bâti restreint : block none
+CARTES : 4 | alertes : 1
+APRÈS CHANGEMENT DE TABLE, alertes : ["Badge « Site prioritaire » : colonne introuvable Prioritaire_absent.","Tuile « Bâti scolaire » : colonne introuvable Etablissement.","Tuile « Bâti scolaire » : colonne introuvable Confort_ete.","Tuile « Bâti scolaire » : colonne introuvable Travaux.","Tuile « Bâti scolaire » : colonne introuvable Echeance."]
+CARTE ROUVERTE : true | options du lien : ,Etablissement,UAI,Date,Categorie
+APERÇU EN DIRECT : ["Mobilisation","Épisodes","Climat scolaire","Bâti scolaire"]
+ENREGISTRÉ : Mobilisation, Épisodes, Climat scolaire, Bâti scolaire | réglages fermés : true

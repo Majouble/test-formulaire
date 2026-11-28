@@ -1,0 +1,14 @@
+MISE EN PAGE PROPOSÉE : synthese | classe : mp-synthese
+ANNEXE À L'ÉCRAN : none
+IMPRESSION SYNTHÈSE : détails dans les tuiles 4 | renvois 0 | annexe none / auto
+ANNEXE : ["Mobilisation Blocage · 5 jours signalés","Historique 3 épisodes · Du <DATE> au <DATE>","Climat scolaire 5 faits · Depuis le <DATE>","Bâti scolaire Faible · confort d'été · 2 travaux"]
+ANNEXE, BÂTI RESTREINT : block none
+ANNEXE, LIGNE NOUVELLE : Nouveau · <JJ/MM>/2026BlocageBlocage maintenu ; forces de l'ordre sur place.
+PDF SYNTHÈSE : pages 2
+IMPRESSION DÉTAILLÉE : détails dans les tuiles 4 / 4 | annexe none
+PDF DÉTAILLÉ : pages 2
+LOT : fiches 2 | annexes 2
+LOT, LARGEUR DES SYNTHÈSES (px) : [703,703]
+PDF LOT : pages 4
+SYNTHÈSE SEULE : annexes 0 | renvoi none
+PDF SYNTHÈSES SEULES : pages 2

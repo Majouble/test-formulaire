@@ -1,0 +1,14 @@
+BARRES (Fermeture choisie) : Fermeture=rgb(18, 52, 86) ; Fonctionnement dégradé=var(--s2) ; Perturbation=var(--s3) ; RAS=var(--s4)
+GRIST + Perturbation choisie : Fermeture=rgb(226, 75, 74) ; Fonctionnement dégradé=rgb(239, 159, 39) ; Perturbation=rgb(0, 170, 0) ; RAS=rgb(151, 196, 89)
+ANNEAU (RAS choisi) : Fermeture=var(--s1) ; Fonctionnement dégradé=var(--s2) ; Perturbation=var(--s3) ; RAS=rgb(170, 170, 170)
+UNE SÉRIE : #ff00ff
+FRISE SANS GRIST : Fermeture=var(--s2) ; Fonctionnement dégradé=var(--s1) ; Perturbation=var(--s3) ; ▸ en cours (pas de RAS depuis)=var(--axis)
+CARTE, TEINTE : 0=var(--q0) ; 1 – 3=rgb(227, 143, 115) ; 4 – 15=rgb(92, 23, 0)
+WORD, GRAPHIQUE 1 : Fermeture=123456 ; Fonctionnement dégradé=EB6834 ; Perturbation=1BAF7A ; RAS=EDA100
+ATELIER, CASES : Fermeture=#123456 ; Fonctionnement dégradé=#eb6834 ; Perturbation=#1baf7a ; RAS=#eda100 | GRIST : décochée
+APRÈS RAS = bleu : Fermeture=rgb(18, 52, 86) ; Fonctionnement dégradé=var(--s2) ; Perturbation=var(--s3) ; RAS=rgb(0, 0, 255)
+FERMETURE AUTOMATIQUE : Fermeture=var(--s1) ; Fonctionnement dégradé=var(--s2) ; Perturbation=var(--s3) ; RAS=rgb(0, 0, 255)
+COULEURS DE GRIST COCHÉES : Fermeture=rgb(226, 75, 74) ; Fonctionnement dégradé=rgb(239, 159, 39) ; Perturbation=rgb(250, 199, 117) ; RAS=rgb(0, 0, 255)
+TOUT AUTOMATIQUE : Fermeture=var(--s1) ; Fonctionnement dégradé=var(--s2) ; Perturbation=var(--s3) ; RAS=var(--s4)
+CARTE, TEINTE DANS L'ATELIER : #cc3300
+BROUILLON ENREGISTRÉ : [null,{"teinte":"#cc3300"}]

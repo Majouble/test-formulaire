@@ -1,0 +1,8 @@
+CRÉATION, colonne Academies : RefList:Academies (affichée : Nom)
+RÈGLE Reponses — signalements ESR (Signalements) :: user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif and (not user.Partenaire.Academies or rec.Academie in user.Partenaire.Academies)+R-CUD
+RÈGLE Etablissements — référentiel :: user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif and (not user.Partenaire.Academies or rec.Academie in user.Partenaire.Academies)+R-CUD
+AVERTISSEMENT : La colonne « Academie » des tables ouvertes est une référence vers Academies : le périmètre doit en être une liste (références vers Academies), sinon le partenaire ne voit aucune ligne. | bouton : true
+CONVERSION, colonne Academies : RefList:Academies (affichée : Nom) | valeurs : [["L",3],["L",3]]
+STATUT : « Academies » est maintenant une liste de références vers Academies ; non retrouvées, à ressaisir : Lyon. Appliquez maintenant les règles.
+RÈGLE Reponses — signalements ESR (Signalements) :: user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif and (not user.Partenaire.Academies or rec.Academie in user.Partenaire.Academies)+R-CUD
+RÈGLE Etablissements — référentiel :: user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif and (not user.Partenaire.Academies or rec.Academie in user.Partenaire.Academies)+R-CUD

@@ -1,0 +1,72 @@
+CARTE (ouverture) :
+Données demandées aux services
+Données structurelles dont le national ne dispose pas : les départements et les académies les complètent depuis l'onglet « Compléments » du widget de saisie, pour les établissements qui ont un signalement. Elles restent dans le référentiel : elles valent pour toutes les situations et se retrouvent dans la fiche établissement. Chaque modification est datée et signée (colonnes Donnees_maj_le et Donnees_maj_par).
+Éducation nationale (table Etablissements)
+Aucune donnée demandée pour l'instant. « Établissement » : ce que fait l'établissement ouvert par son lien (masquée : il ne la voit pas ; lecture ; modification : il peut la corriger lui-même).
+Colonne du référentiel Demandée Établissement Renseignée
+Effectif Effectif
+Masquée
+Lecture
+Modification
+ 75 %
+Internat Internat
+Masquée
+Lecture
+Modification
+ 25 %
+Nom Nom annuaire 100 %
+UAI UAI annuaire 100 %
+Type Type annuaire 100 %
+Commune Commune annuaire 100 %
+Academie Academie annuaire 100 %
+Departement Departement annuaire 100 %
+Mail Mail annuaire 75 %
+AJOUT : Colonne « Référent sûreté » créée et cochée : enregistrez pour la demander aux services.
+COLONNE DE L'ANNUAIRE (UAI) désactivée : true
+ENREGISTREMENT : Enregistré : 3 données demandées.
+CONFIG structurel : {
+  "tables": {
+    "Etablissements": {
+      "colonnes": {
+        "Referent_surete": "masquee",
+        "Effectif": "lecture",
+        "Internat": "modification"
+      },
+      "echelons": [
+        "dep"
+      ]
+    }
+  }
+}
+COLONNES DE MISE À JOUR : Donnees_maj_le (DateTime:Europe/Paris) : formule « NOW() … », recalculée quand change : Referent_surete, Effectif, Internat | Donnees_maj_par (Text) : formule « # Auteur de la mise à jour (socle v2.62) … », recalculée quand change : Referent_surete, Effectif, Internat
+CARTE (après) :
+3 données demandées. « Établissement » : ce que fait l'établissement ouvert par son lien (masquée : il ne la voit pas ; lecture ; modification : il peut la corriger lui-même).
+Colonne du référentiel Demandée Établissement Renseignée
+Effectif Effectif
+Masquée
+Lecture
+Modification
+ 75 %
+Internat Internat
+Masquée
+Lecture
+Modification
+ACCÈS : Etablissements — données demandées aux services, établissement : ni lecture ni modification (Referent_surete) / Propriétaires et agents mobilisés au planning : modification. / Viseurs départementaux (onglet Validation), sur les établissements de leur périmètre : modification. / Autres agents de l'équipe : lecture seule. / Établissement ouvert par son lien : ni lecture ni modification.
+ACCÈS : Etablissements — données demandées aux services, établissement : lecture de sa ligne (Effectif) / Propriétaires et agents mobilisés au planning : modification. / Viseurs départementaux (onglet Validation), sur les établissements de leur périmètre : modification. / Autres agents de l'équipe : lecture seule. / Établissement ouvert par son lien : lecture de sa ligne.
+ACCÈS : Etablissements — données demandées aux services, établissement : lecture et modification de sa ligne (Internat) / Propriétaires et agents mobilisés au planning : modification. / Viseurs départementaux (onglet Validation), sur les établissements de leur périmètre : modification. / Autres agents de l'équipe : lecture seule. / Établissement ouvert par son lien : lecture et modification de sa ligne.
+ACCÈS : Etablissements — date et auteur des données demandées (Donnees_maj_le, Donnees_maj_par) / Propriétaires et agents mobilisés au planning : modification. / Viseurs départementaux (onglet Validation), sur les établissements de leur périmètre : modification. / Autres agents de l'équipe : lecture seule. / Établissement ouvert par son lien : date et auteur des mises à jour illisibles.
+DÉPARTEMENT, onglet Compléments : true | éléments réservés : false
+DÉPARTEMENT, BLOC : Données de l'établissement 2 à compléter
+Données du référentiel, valables pour toutes les situations ; chaque champ s'enregistre dès qu'il est modifié.
+Effectif
+▲
+▼
+Internat
+—
+Oui
+Non
+Referent_surete
+DÉPARTEMENT, champs à compléter : Internat, Referent_surete
+DÉPARTEMENT, ENREGISTREMENT : Internat enregistré. | 0 à compléter | pastille masquée : true
+DÉPARTEMENT, RÉFÉRENTIEL : Référent : M. Dupont, 01 23 45 67 89 | Internat : Non | Effectif : 512
+ACADÉMIE (département seul coché), onglet Compléments : false

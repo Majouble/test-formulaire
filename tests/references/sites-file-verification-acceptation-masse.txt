@@ -1,0 +1,6 @@
+AFFICHÉS : 40 | bouton : Accepter les 321 applicables du filtre
+CONFIRMATION : Accepter et appliquer 321 point(s), toutes pages confondues (filtres : type = Valider un site proposé) : | - 321 champ mis à jour | Les modifications sont écrites dans le référentiel, par lots de 150 ; les références vers les lignes retirées sont reportées sur la ligne qui les remplace.
+AVANCEMENT :
+FIN : 321 point(s) accepté(s) et appliqué(s).
+ÉTAT : {"Valider un site proposé:Accepter/Traité":320,"Vérifier l'existence du site:-/À traiter":20} | écritures : 4
+BOUTON APRÈS : (aucun) | compteur 29

@@ -1,0 +1,14 @@
+Text 1 badge c-rouge | Enquête : "Non, mais une situation  disciplinaire
+en lien avec le mouvement"
+Text 2 badge c-bleu | Enquête : Non
+DATALIST : "Non, mais une situation  disciplinaire
+en lien avec le mouvement"  || Non || vide
+ALERTES : "Non, mais u ok | Peut-être ⚠ | Non ok | vide ok
+CHAMP : "Non, mais une situation disciplinaireen lien avec le mouvement"
+Choice 1 badge c-rouge | Enquête : "Non, mais une situation  disciplinaire
+en lien avec le mouvement"
+Choice 2 badge c-bleu | Enquête : Non
+DATALIST : "Non, mais une situation  disciplinaire
+en lien avec le mouvement"  || Non || vide
+ALERTES : "Non, mais u ok | Peut-être ⚠ | Non ok | vide ok
+CHAMP : "Non, mais une situation disciplinaireen lien avec le mouvement"

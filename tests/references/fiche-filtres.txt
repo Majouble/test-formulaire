@@ -1,0 +1,23 @@
+SANS FILTRE : 4 établissements | 1 / 4 | Collège Jean Moulin
+PUCES : ["Académie : Toutes ▾","Type : Toutes ▾","Bâti dégradé : Toutes ▾","+ Filtre"]
+SUIVANT : 4 établissements | 2 / 4 | École des Tilleuls | curseur Grist : [4]
+PRÉCÉDENT ×2 (boucle) : 4 établissements | 4 / 4 | Lycée Victor Hugo
+LISTE ACADÉMIE : ["Versailles3","Paris1"]
+ACADÉMIE = VERSAILLES : 3 / 4 établissements | 1 / 3 | Collège Jean Moulin | puce : Académie : Versailles ▾
+LISTE BADGE (décomptes sous le filtre académie) : ["Non2","Oui1"]
++ BADGE = NON : 2 / 4 établissements | 1 / 2 | Collège Jean Moulin
+EFFACÉ : 4 établissements | 1 / 4 | Collège Jean Moulin | bouton effacer masqué : true
+SOURCES : ["Établissement (référentiel)","Reponses (Mobilisation)","Faits_etablissement (Climat scolaire)","Liste_200","Bati"]
+VALEURS PROPOSÉES : Blocage, Rassemblement, Blocage partiel, RAS
+F1 BLOCAGE : 2 / 4 établissements | 1 / 2 | Lycée des Lilas | « Qualification » est égal à « Blocage », au moins une fois (dernière version de chaque dossier) | Sélection (1 filtre)
+F1 ET F2 (≥ 3 faits) : 1 / 4 établissements | 1 / 1 | Lycée des Lilas | toutes les lignes, nombre de lignes ≥ 3
+F1 OU F2 : 3 / 4 établissements | 2 / 3 | Lycée des Lilas
+FORMULE 2 ET NON 1 : 1 / 4 établissements | 1 / 1 | École des Tilleuls
+GRIST, LIGNE 4 : 3 / 4 établissements | 1 / 3 | École des Tilleuls | curseur renvoyé : 0
+OPTIONS : {"combinaison":"autonome","avances":[["Reponses","Qualification","eq","Blocage","une","jours",""],["Faits_etablissement","","contains","","compter","lignes","3"]],"fiche":true}
+LOT : ["École des Tilleuls","Lycée des Lilas","Lycée Victor Hugo"]
+LOT IMPRIMÉ : fiche écran masquée true | saut de page page | barre masquée true
+APRÈS IMPRESSION : lot vidé true
+F1 PAR DÉFAUT : Reponses | derniere
+BLOQUÉS ≥ 2 JOURS : 1 / 4 établissements | 1 / 1 | Lycée des Lilas | « Qualification » est égal à « Blocage », nombre de jours ≥ 2 (dernière version de chaque dossier)
+PUCES APRÈS RÉGLAGE : ["col:Academie","badge:0",null]

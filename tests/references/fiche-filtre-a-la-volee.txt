@@ -1,0 +1,8 @@
+PUCES : Type : Toutes ▾ | + Filtre | 2 établissements
+TABLES PROPOSÉES : Etablissements,Reponses,Faits_etablissement,Bati,Liste_200
+VALEURS : Blocage1 | Blocage partiel1 | RAS1 | Rassemblement1
+SEULEMENT « Blocage » : 1 / 2 établissements | puce : Qualification (Reponses) : Blocage ▾
+ENREGISTRÉ : {"colonnes":["Reponses.Qualification"],"rapides":{"tab:Reponses.Qualification":["Blocage"]}}
+PÉRIODE DU <JJ/MM>, VALEURS : RAS1 | 1 / 2 établissements
+APRÈS « EFFACER » : 2 établissements | puce gardée : true
+APRÈS « RETIRER » : Type : Toutes ▾ | + Filtre

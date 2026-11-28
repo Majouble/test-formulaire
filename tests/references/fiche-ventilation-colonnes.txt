@@ -1,0 +1,11 @@
+SYNTHÈSE : 40 réponses | Thème principal : Parcoursup (50 %)
+BARRES COMPACTES : ["Parcoursup | 20 (50 %) | 100%","Moyens | 12 (30 %) | 60%","Climat scolaire | 8 (20 %) | 40%"]
+BARRES DU DÉTAIL : ["Parcoursup | 20 (50 %) | 100%","Moyens | 12 (30 %) | 60%","Climat scolaire | 8 (20 %) | 40%","Autres | 0 (0 %) | 0%"]
+SOURCE : Source : DNE (AGORA)
+CLIMAT EN BARRES (parts du nombre de lignes) : ["Atteintes aux biens | 2 (40 %) | 100%","Atteintes aux personnes | 2 (40 %) | 100%","Atteintes à la sécurité | 1 (20 %) | 50%"]
+SANS CONSULTATION : — | légende : 0 | vide : true
+COLONNES PROPOSÉES : ["Moyens ✓","Climat_scolaire ✓","Parcoursup ✓","Autres ✓"]
+SANS AUTRES : ["Parcoursup | 20 (50 %) | 100%","Moyens | 12 (30 %) | 60%","Climat scolaire | 8 (20 %) | 40%"] | alertes : 1
+EN LISTE : barres compactes 0
+ENREGISTRÉ : [["Moyens","Climat_scolaire","Parcoursup"],"barres","total"]
+IMPRESSION : barres en page 1 2 | barres en annexe 2

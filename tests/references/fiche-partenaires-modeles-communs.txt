@@ -1,0 +1,5 @@
+PROPRIÉTAIRE, CONFIG « fiche » : ["Collèges","Lycées"] | défaut partenaires : Collèges
+PROPRIÉTAIRE, MODÈLES : ["— Modèles —","★ Collèges · document","Lycées · document"]
+PROPRIÉTAIRE CHANGE LE DÉFAUT : Lycées | La fiche s'ouvrira désormais sur le modèle « Lycées » (pour les partenaires qui n'en ont pas choisi d'autre).
+PARTENAIRE, MODÈLES : ["— Modèles —","Collèges · document","★ Lycées · document"]
+PARTENAIRE À L'OUVERTURE : ★ Lycées · document | 1 / 2 établissements

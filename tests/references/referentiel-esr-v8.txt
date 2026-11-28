@@ -1,0 +1,64 @@
+V7 : Import terminé : 1 établissement(s) ajouté(s), 10 mis à jour, 4 siège(s), 2 site(s) ajouté(s), 8 mis à jour. Copie des colonnes pour les liens et les invités mise à jour.
+BILAN v8 : Occupants1 site(s) avec d'autres établissements ou composantes occupants
+BILAN v8 : Sites fusionnés ou fermés1 site(s) déjà dans Grist, remplacé
+BILAN v8 : reporter les 1 référence(s) (signalements, sièges
+BILAN v8 : Tables annexes (unités de l'Atlas, effectifs, liaisons) Liaisons site – composante → Liaisons_sites table créée3 ligne(s) dans le classeurUnités de l'Atlas → Unites_Atlas table créée2 ligne(s) dans le classeurConfirmations de site → Confirmations_sites table créée1 ligne(s) dans le classeurEffectifs → Effectifs table créée3 ligne(s) dans le classeur Colonnes formules
+STATUT v8 : Import terminé : 1 établissement(s) ajouté(s), 11 mis à jour, 1 siège(s), 1 site(s) ajouté(s), 3 mis à jour, 1 référence(s) de site reportée(s). Tables annexes : Liaisons_sites : 3 ajoutée(s), 0 mise(s) à jour ; Unites_Atlas : 2 ajoutée(s), 0 mise(s) à jour ; Confirmations_sites : 1 ajoutée(s), 0 mise(s) à jour ; Effectifs : 3 ajoutée(s), 0 mise(s) à jour. Formules créées : Unites_Atlas.Effectif, Etablissements.Effectif_Atlas, Referentiel_sites.Etudiants_Atlas, Referentiel_sites.Nom_calcule, Referentiel_sites.Libelle. Copie des colonnes pour les liens et les invités mise à jour.
+APRÈS v8 :
+   ETAB-0011 : Nom_court=EPT Ministere_contrat=Enseignement supérieur et recherche Perimetre=Privé reconnu par l'État Statut_juridique=Association Domaine=Commerce
+   ETAB-0001 statut juridique : EPSCP
+   SITE-0004 occupants : ["ETAB-0001","ETAB-0004"] ; nom d'usage=Villejean
+   SITE-0008 : statut=Fusionné actif=false remplacé par=SITE-0001
+   SITE-0001 : voie=avenue du Général Leclerc numéro=263 ; SITE-0010 actif=true
+   Liaisons_sites (3) : Site=SITE-0001,Composante=ETAB-0006,Origine=Unité Atlas | Site=SITE-0003,Composante=ETAB-0004,Origine=Composante concernée | Site=SITE-0009,Composante=ETAB-0008,Origine=Composante concernée
+   Unites_Atlas (2) : UAI=0352480F,Libelle_Atlas=ESIR,Categorie_Atlas=Écoles d'ingénieurs,Secteur=Public,Commune=Rennes,UAI_etablissement_Atlas=0350936C,Etablissement=ETAB-0001,Composante=ETAB-0006,Site=SITE-0001,Methode_site=Confirmé en revue,Decision=Composante,Motif=UAI de la composante,Site_a_confirmer=false,Annee_debut=2025,Source=Atlas des effectifs 2025 | UAI=0350936C,Libelle_Atlas=Université de Rennes,Categorie_Atlas=Universités,Secteur=Public,Commune=Rennes,UAI_etablissement_Atlas=0350936C,Etablissement=ETAB-0001,Composante=?,Site=SITE-0001,Methode_site=Site lié à la composante,Decision=Établissement,Motif=UAI porté par l’établissement,Site_a_confirmer=false,Annee_debut=2025,Source=Atlas des effectifs 2025
+   Confirmations_sites (1) : UAI=0352480F,Site=SITE-0001,Motif=Adresse officielle : 263 avenue du Général Leclerc – HFDS <JJ/MM>,Date=<EPOCH>
+   Effectifs (3) : UAI=0352480F,Annee=2025,Effectif=450 | UAI=0352480F,Annee=2024,Effectif=420 | UAI=0350936C,Annee=2025,Effectif=12000
+   FORMULES : Etablissements → Effectif_Atlas(f):Int ; Referentiel_sites → Etudiants_Atlas(f):Int Nom_calcule(f):Text Libelle(f):Text ; Unites_Atlas → Effectif(f):Int
+   NOM CALCULÉ :
+import re
+c = ($Commune or "").strip()
+if not c:
+  base = "Site"
+elif c.startswith("Le "):
+  base = "Site du " + c[3:]
+elif c.startswith("Les "):
+  base = "Site des " + c[4:]
+elif c[:2] in ("L'", u"L’"):
+  base = "Site de l'" + c[2:]
+elif re.match(u"[AEIOUYÀÂÄÉÈÊËÎÏÔÖÙÛÜ]", c[0].upper()):
+  base = "Site d'" + c
+else:
+  base = "Site de " + c
+u = ($Nom_usage or "").strip()
+if not u and $Etablissement and not $Composante and not $Occupants:
+  if len([s for s in Referentiel_sites.lookupRecords(Etablissement=$Etablissement.id) if s.Actif]) == 1:
+    u = ($Etablissement.Nom_court or "").strip()
+if not u:
+  u = ($Voie or "").strip()
+return base + (u" – " + u if u else "")
+   LIBELLÉ :
+n = $Nom_calcule or ""
+vus = set()
+parts = []
+for l in Liaisons_sites.lookupRecords(Site=$id):
+  c = l.Composante
+  if not c or c.id in vus:
+    continue
+  vus.add(c.id)
+  eff = sum(u.Effectif or 0 for u in Unites_Atlas.lookupRecords(Site=$id, Composante=c.id))
+  parts.append((eff, c))
+ec = ($Etablissement.Nom_court or "").strip() if $Etablissement else ""
+noms = []
+for eff, c in sorted(parts, key=lambda x: -x[0])[:4]:
+  x = (c.Nom_court or c.Sigle or c.Nom or "").strip()
+  if x and x != ec and x not in noms:
+    noms.append(x)
+return n + (" (" + " - ".join(noms) + ")" if noms else "")
+   EFFECTIF ÉTAB :
+if $Niveau == "Composante interne":
+  return sum(u.Effectif or 0 for u in Unites_Atlas.lookupRecords(Composante=$id))
+return sum(u.Effectif or 0 for u in Unites_Atlas.lookupRecords(Etablissement=$id))
+   COLONNES SITES : Site_id:Text Nom:Text Etablissement:Ref:Etablissements Composante:Ref:Etablissements Autres_noms:Text Statut:Choice Source:Choice Commune:Text Code_postal:Text Academie:Text Adresse:Text Latitude:Numeric Longitude:Numeric Precision_coordonnees:Text Multi_occupants:Text Autres_occupants:Text Actif:Bool Nom_usage:Text Voie:Text Numero:Text Occupants:RefList:Etablissements Remplace_par:Ref:Referentiel_sites Etudiants_Atlas(f):Int Nom_calcule(f):Text Libelle(f):Text
+CORRESPONDANCE : SITE-0001
+RÉIMPORT : Import terminé : 0 établissement(s) ajouté(s), 2 mis à jour, 0 site(s) ajouté(s), 0 mis à jour. Tables annexes : Liaisons_sites : 0 ajoutée(s), 0 mise(s) à jour ; Unites_Atlas : 0 ajoutée(s), 0 mise(s) à jour ; Confirmations_sites : 0 ajoutée(s), 0 mise(s) à jour ; Effectifs : 0 ajoutée(s), 0 mise(s) à jour.

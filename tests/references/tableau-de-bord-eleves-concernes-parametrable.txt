@@ -1,0 +1,15 @@
+SITES : 2 dates | mar. <DATE> | 3 sites touchés ce jour, soit 44 500 étudiants · France
+   tableau : Blocage 1 / 12 000 ; Perturbation 2 / 32 500 | en-têtes : Sites, Étudiants
+   zones : Académie de Lyon → 1 site ; Académie de Grenoble → 2 sites
+   histogrammes : Sites concernés à chaque date + Étudiants concernés à chaque date
+   2 date(s), du <DATE> au <DATE>. Chaque site compte une fois par date, avec sa catégorie la plus grave du jour (« Etat_site ») ; catégories comptées : Blocage, Perturbation. Étudiants : « Etudiants_Atlas » (table Referentiel_sites), valeur de chaque site. Zone : « Academie » (table Referentiel_sites). / Table historisée : les lignes « Retrait » ne comptent pas.
+SITES, <JJ/MM> : 2 sites touchés ce jour, soit 20 000 étudiants · France | attendu : 2 sites, 20 000 étudiants | Blocage 2 / 20 000 ; Perturbation 0 / 0 | en-têtes : Sites, Étudiants | Académie de Lyon → 2 sites
+SITES, <JJ/MM> : 3 sites touchés ce jour, soit 44 500 étudiants · France | attendu : 3 sites (Berges retiré), 44 500 étudiants | Blocage 1 / 12 000 ; Perturbation 2 / 32 500 | en-têtes : Sites, Étudiants | Académie de Lyon → 1 site ; Académie de Grenoble → 2 sites
+BLESSÉS (somme), DÉPART : ven. <DATE> | 0 blesses concernés ce jour · France
+BLESSÉS (somme), <JJ/MM> : 5 blesses concernés ce jour · France | attendu 5 | Ensemble 5 | Académie d'Orléans-Tours → 5 blesses | Blesses concernés à chaque date
+BLESSÉS (plus grande valeur), <JJ/MM> : 3 | attendu 3
+ATELIER, SITES : entite=automatique (Site) ; mesure=afficher : les deux (tableau de barres) ; motEntite=sites ; motValeur=étudiants ; valeur=automatique (Etudiants_Atlas) ; agg=versions du jour : la plus grande valeur (effectif…) ; categorie=automatique (Etat_site) ; zone=automatique (Academie) ; rayon=cercles : normaux
+ATELIER, CHOIX DE LA VALEUR : automatique (Etudiants_Atlas) | aucune | Site (Referentiel_sites) › Etudiants_Atlas
+ATELIER, MOT CHANGÉ : sites touchés ce jour, soit 44 500 étudiants touchés · France
+ATELIER, SANS CATÉGORIE : 3 sites touchés ce jour, soit 44 500 étudiants touchés · France | Ensemble 3 / 44 500 | en-têtes : Sites, Étudiants touchés
+BROUILLON ENREGISTRÉ : {"mesure":"fusion","motValeur":"étudiants touchés","categorie":"-"}

@@ -1,0 +1,38 @@
+COMPTEUR : 10
+LISTE : Passer en composante interne [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable] | Valider un campus [Ouvrir/Accepter et appliquer/Refuser/Reporter] | Désigner le siège [Ouvrir/Ouvrir pour appliquer/Refuser/Reporter] | Créer une composante [Ouvrir/Fait à la main/Refuser/Reporter] | Placer le site [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable] | Vérifier l'existence du site [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable] | Retirer la ligne (devient un site) [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable] | Retirer la ligne (fusionné) [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable] | Confirmer le périmètre [Ouvrir/Accepter et appliquer/Refuser/Reporter] | Valider un site proposé [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable]
+GROUPES : Collège Jean Moulin (ETAB-0001) 6 point(s) · 3 applicable(s) d'un clic Ouvrir l'établissement et ses points Accepter les 3 applicables → VERIF-1,VERIF-10,VERIF-3,VERIF-6,VERIF-4,VERIF-7 | Lycée Romain Rolland (ETAB-0002) 4 point(s) · 3 applicable(s) d'un clic Ouvrir l'établissement et ses points Accepter les 3 applicables → VERIF-11,VERIF-2,VERIF-5,VERIF-8
+ACADÉMIES : Toutes, Créteil (4), Rennes (1), Versailles (5)
+FILTRE « applicable » : 6 point(s)
+CONFIRMATION : Accepter et appliquer 4 point(s) : 1 composante interne, 2 ligne retirée, 1 position ? | Les modifications sont écrites dans le référentiel ; les références vers les lignes retirées sont reportées sur la ligne qui les remplace.
+APRÈS LOT : 4 point(s) accepté(s) et appliqué(s), 3 référence(s) reportée(s) (dont 1 ligne(s) à retirer absente(s) du référentiel : rien à écrire).
+ÉTAT : {
+ "etab": "1:Établissement/r0/-/rp0/s0/- 2:Établissement/r0/-/rp0/s0/Privé – reconnaissance à vérifier 3:Composante interne/r1/-/rp0/s0/- 4:Établissement/r0/Retiré : fusionné, remplacé par ETAB-0002 (Lycée Romain Rolland)/rp2/s0/-",
+ "sites": "1:e1c0@48.1,-1.6 2:e1c0@48.1,-1.6 3:e1c0@48.12345,-1.70123 4:e1c0@48.1,-1.6 5:e2c0(Proposé)@48.8,2.4 6:e2c0@48.8,2.4 7:e2c0@48.1,-1.6",
+ "signalement": 2,
+ "verif": "VERIF-1:Accepter/Traité VERIF-2:Accepter/Traité VERIF-3:-/À traiter VERIF-4:Accepter/Traité VERIF-5:-/À traiter VERIF-6:-/À traiter VERIF-7:-/À traiter VERIF-8:-/À traiter VERIF-10:-/À traiter VERIF-11:Accepter/Traité VERIF-9:Accepter/Traité"
+}
+PÉRIMÈTRE : 1 point(s) accepté(s) et appliqué(s).
+CAMPUS, BOUTONS : Ouvrir/Accepter et appliquer/Refuser/Reporter
+CAMPUS SANS NOM : Non appliqué : VERIF-10 – Valider un campus (saisissez le nom du campus (valeur retenue)).
+CAMPUS : 1 point(s) accepté(s) et appliqué(s). | table Campus : 1:CAMP-0001/Campus Beaulieu/Grand campus/12.5 ; sites.Campus (Ref:Campus) : 1→1 2→1 3→0 4→0 5→0 6→0 7→0
+VUE OUVERTE : etab | Collège Jean Moulin (ETAB-0001) — 3 point(s) à traiter ◀ Précédentpoint 1 / 3 Suivant ▶Recentrer la carte Sur la carte, entouré en orange : 2 objet(s). Clavier
+CARTE (siège) : Sur la carte, entouré en orange : 2 objet(s). | étiquettes : SITE-0002 – Campus Beaulieu ; Collège Jean Moulin (position de l'établissement) | nav : point 1 / 3
+SUIVANT : 4Créer une composante VERIF-6 · 0312837R · Versailles à la main | Sur la carte, entouré en orange : 1 objet(s). | étiquettes : SITE-0001 – Campus centre | nav : point 2 / 3
+SOMMAIRE : 3 · Désigner le siège – ETAB-0001 Collège Jean Moulin | >4 · Créer une composante – 0312837R | 4 · Vérifier l'existence du site – SITE-0004 Site Lorient
+RETOUR AU SIÈGE : Sur la carte, entouré en orange : 2 objet(s). | étiquettes : SITE-0002 – Campus Beaulieu ; Collège Jean Moulin (position de l'établissement) | nav : point 1 / 3
+CLAVIER → : point 2 / 3
+CLAVIER ← : point 1 / 3 | légende : Clavier : A accepter · R refuser · P reporter · ← → point précédent / suivant · C recentrer la carte
+SITES PROPOSÉS : *SITE-0002 – Campus Beaulieu | SITE-0001 – Campus centre | SITE-0004 – Site Lorient | SITE-0003 – Site Villejean
+APRÈS SIÈGE : vue etab | 1 point(s) accepté(s) et appliqué(s). | bandeau : Collège Jean Moulin (ETAB-0001) — 2 point(s) à traiter ◀ Précédentpoint 1 / 2 Suivant ▶Rec | VERIF-6 [Fait à la main/Refuser/Reporter]
+APRÈS « FAIT » : vue etab | bandeau : VERIF-7 [Accepter et appliquer/Refuser/Reporter]
+APRÈS REFUS : vue fv | bandeau 0 point(s)
+RESTE À TRAITER :  | compteur
+REPORTÉS : Valider un site proposé [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable]
+REFUS DE GRIST : Non appliqué : VERIF-8 – Valider un site proposé ([Sandbox] AssertionError  — action refusée : UpdateRecord Referentiel_sites ligne 5 (Statut)).
+ÉTAT FINAL : {
+ "etab": "1:Établissement/r0/-/rp0/s3/- 2:Établissement/r0/-/rp0/s0/Privé reconnu par l'État 3:Composante interne/r1/-/rp0/s0/- 4:Établissement/r0/Retiré : fusionné, remplacé par ETAB-0002 (Lycée Romain Rolland)/rp2/s0/-",
+ "sites": "1:e1c0@48.1,-1.6 2:e1c0@48.1,-1.6 3:e1c0@48.12345,-1.70123 4:e1c0@48.1,-1.6 5:e2c0(Proposé)@48.8,2.4 6:e2c0@48.8,2.4 7:e2c0@48.1,-1.6",
+ "signalement": 2,
+ "verif": "VERIF-1:Accepter/Traité VERIF-2:Accepter/Traité VERIF-3:Accepter/Traité/SITE-0003 VERIF-4:Accepter/Traité VERIF-5:Modifier/Traité/Privé reconnu par l'État VERIF-6:Accepter/Traité VERIF-7:Refuser/Traité VERIF-8:Reporter/À traiter VERIF-10:Modifier/Traité/Campus Beaulieu VERIF-11:Accepter/Traité VERIF-9:Accepter/Traité"
+}
+COLONNES : Decision=- | Commentaire=- | Verifie_par=user.Name deps ["L",1083] | Date=TODAY() deps ["L",1083] | commentaire VERIF-6 : Composante créée : ETAB-0005

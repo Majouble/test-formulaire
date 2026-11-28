@@ -1,0 +1,20 @@
+CARTE (avant) : Partenaires : consultation des fiches établissement par lien Un partenaire (préfecture, rectorat…) ouvre la page des partenaires par son lien personnel. Il lit les seules tables cochées ci-dessous et règle sa propre fiche (réglages, filtres, modèles), enregistrée dans sa ligne de la table Partenaires. Il ne voit ni les autres pages, ni l'équipe, ni les réglages du document. Page des partenaires : Fiches partenaires.
+TABLES PROPOSÉES : Etablissements, Referentiel_sites, Reponses, Sites_correspondances, Sites_signales, Table1
+TABLE PARTENAIRES : ["Nom [Text] ","Cle [Text] UUID()","Actif [Bool] True","Lien [Text, formule] (SELF_HYPERLINK(page=3, LinkKey_Partenaire=$Cle) + \"&style=singlePage\") if $Cle else \"\"","Fiche [Text] ","Lecture_seule [Bool] ","Academies [ChoiceList] "]
+STATUT : Table Partenaires créée : ajoutez-y les partenaires (données brutes de Grist), puis appliquez les règles.
+CONFIG « partenaires » : {
+  "tables": [
+    "Etablissements",
+    "Reponses"
+  ]
+} | 2 table(s) ouverte(s) aux partenaires. Appliquez maintenant les règles.
+RÈGLE Reponses — signalements ESR (Signalements) :: user.Access == OWNER+CRUD ; user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif and not user.Partenaire.Academies+R-CUD ; user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif-CRUD
+RÈGLE Etablissements — référentiel :: user.Access == OWNER+CRUD ; user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif and (not user.Partenaire.Academies or rec.Academie in user.Partenaire.Academies)+R-CUD ; user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif-CRUD
+RÈGLE Reponses — auteur (Auteur) :: user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif-RU
+RÈGLE Etablissements — clé d'accès :: user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif-RU
+RÈGLE Etablissements — lien d'accès :: user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif-RU
+RÈGLE Config — lecture pour les établissements :: user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif and rec.Cle in ["schema_partenaires", "fiche"]+R-CUD
+RÈGLE Partenaires — partenaires :: user.Access == OWNER+CRUD ; user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif and rec.id == user.Partenaire.id and not rec.Lecture_seule+RU-CD ; user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif and rec.id == user.Partenaire.id+R-CUD ; user.Access != OWNER-CRUD
+RÈGLE Partenaires — nom, clé, lien, actif, lecture seule, périmètre :: user.Partenaire and user.LinkKey.Partenaire and user.Partenaire.Actif-U
+ATTRIBUT : Attribut « Partenaire » : la ligne de la table Partenaires dont la clé (colonne Cle) est celle du lien du partenaire.
+PAGE : Page des partenaires : Fiches partenaires.
