@@ -1,4 +1,4 @@
-GET /v2/cartographie/atlas.js
+GET /v2/cartographie/atlas.js?v=<VERSION>
 ATLAS options :  | nov. 2026
 défauts : 22 true
 download désactivé ? false | entités 16
