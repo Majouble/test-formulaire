@@ -6,7 +6,7 @@
 /* Définit, Utilise : calculés d'après le code (outils de relecture), à refaire après une modification.
    Définit : commentaireActive, FICHE_DEFAUT, PRESETS, confSaisie, versionSaisie, varianteSaisie, appliquerModele,
      champWidget, avecRegles, defsDe, retenirFormulairePublie, calculerFormulaireActif, signatureDuFormulaire,
-     reperesDepuisReglages, defDepuisBloc, PARTIES_DEFAUT, partiesDe, defsDepuisFormulaire, ROLES_SIGNALEMENT,
+     reperesDepuisReglages, defDepuisBloc, PARTIES_DEFAUT, partiesDe, partieReservee, defsDepuisFormulaire, ROLES_SIGNALEMENT,
      reconnaitreColonnesSignalement, calculerAlerteStructureIllisible, calculerAlerteAutresFormulaires,
      calculerRolesColonnes, calculerAlerteFormulaireNonPublie, calculerAlertesColonnesEssentielles,
      calculerAlerteHorloge, calculerChoixQualification, calculerChampsVersion,
@@ -279,7 +279,8 @@ function defDepuisBloc(bloc) {
   question.depuisFormulaire = true;
   return question;
 }
-// Parties du formulaire : { id, nom, role: q | vd | va, titre (affiché en tête de partie) }
+// Parties du formulaire : { id, nom, role: q | vd | va | r, titre (affiché en tête de partie) } ; r : éléments réservés
+// aux services (onglet Compléments), avec echelons: ["dep", "aca"] (viseurs qui les renseignent)
 const PARTIES_DEFAUT = [
   { id: "q", nom: "Signalement", role: "q" },
   { id: "vd", nom: "Visa départemental", role: "vd" },
@@ -289,6 +290,10 @@ const partiesDe = (configurationFormulaire) =>
   configurationFormulaire && Array.isArray(configurationFormulaire.parties) && configurationFormulaire.parties.length
     ? configurationFormulaire.parties
     : PARTIES_DEFAUT;
+const partieReservee = () =>
+  etatSaisie.formulaireActif
+    ? partiesDe(etatSaisie.formulaireActif.conf).find((partie) => partie.role === "r") || null
+    : null;
 // Questions d'une section (q, vd, va) selon le formulaire publié ; null = pas de formulaire
 function defsDepuisFormulaire(section, cleMapping, alertes) {
   if (!etatSaisie.formulaireActif) return null;
@@ -597,15 +602,9 @@ function calculerChampsVersion(metaQualification) {
 // Calcule les alertes des conditions qui désignent une colonne introuvable (la question ne s'afficherait jamais)
 function calculerAlertesConditionsIntrouvables() {
   const alertes = [];
-  for (const question of [...etatSaisie.defsQuestions, ...etatSaisie.defsDep, ...etatSaisie.defsAca]) {
-    if (
-      question.condition &&
-      !resoudreColonne(question.condition.ref, [
-        ...etatSaisie.defsQuestions,
-        ...etatSaisie.defsDep,
-        ...etatSaisie.defsAca,
-      ])
-    )
+  const toutes = [...etatSaisie.defsQuestions, ...etatSaisie.defsDep, ...etatSaisie.defsAca, ...etatSaisie.defsRes];
+  for (const question of toutes) {
+    if (question.condition && !resoudreColonne(question.condition.ref, toutes))
       alertes.push(
         `La question « ${question.libelle} » dépend de « ${question.condition.ref} », qui ne correspond à aucune colonne (identifiant ou libellé) : elle ne s'affichera jamais.`,
       );

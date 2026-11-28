@@ -11,6 +11,7 @@
      fondations/grist : enFile.
      composants/champs : lireChamps, remplirChamps, valeurOuNull.
      composants/onglets : afficherOnglet.
+     domaines/complements/affichage : remplirComplements.
      domaines/formulaire/affichage : lireChoix.
      domaines/dossier/affichage : afficherCartes.
      domaines/enregistrement/regles : seulementModifies.
@@ -83,6 +84,7 @@ async function remplirVisas() {
         : "") +
       `. Tout nouveau suivi devra être visé à nouveau.`;
   }
+  await remplirComplements();
   etatSaisie.modifieVisa = false;
 }
 function activerVerdictRapide(prefix, questions, statutId) {
