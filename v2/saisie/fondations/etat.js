@@ -40,6 +40,7 @@ const etatSaisie = {
   defsQuestions: [],
   defsDep: [],
   defsAca: [],
+  ficheStructurel: null, // { table, fe } : lecture du référentiel par FicheEtab, réutilisée d'un dossier à l'autre (onglet Compléments)
   defsRes: [], // éléments réservés aux services (partie de rôle « r » du formulaire, onglet Compléments)
   champsVersion: [],
   colsParDefaut: {}, // colonne de même nom, pour un formulaire de l'administration (voir col())
