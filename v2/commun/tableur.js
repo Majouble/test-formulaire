@@ -152,7 +152,7 @@
     return lignes.map((x) => x.map((v) => v.trim()));
   }
   function lireDelimite(texte) {
-    texte = String(texte || "").replace(/^﻿/, "");
+    texte = String(texte || "").replace(/^\uFEFF/, "");
     const entete = texte.split(/\r?\n/, 1)[0] || "";
     const sep = ["\t", ";", ","].map((s) => [s, entete.split(s).length]).sort((a, b) => b[1] - a[1])[0][0];
     return { ...enObjets(decouper(texte, sep)), separateur: sep };
