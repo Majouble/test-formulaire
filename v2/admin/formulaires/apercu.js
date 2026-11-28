@@ -21,7 +21,7 @@
      mode-test : appliquerTest, chercherEtablissementTest, clicTableauTest, ficheTestHtml, libelleEtablissementTest,
        nomEtablissement, resumeEtablissementTestHtml, saisieTableauTest, sousColonnes, tableauTestHtml,
        valeurFormuleTest.
-     panneau-question : ajouterPartie, dessinerPanneau, formulePiecesJointes.
+     panneau-question : ajouterPartie, ajouterPartieReservee, dessinerPanneau, formulePiecesJointes.
      sites-esr : reglesApresTableau.
      tableaux : analyserTableLignes, reprendreLignesExistantes, tablesPourTableau.
      gestion : ouvrirNouveau.
@@ -268,7 +268,7 @@ function dessinerApercu() {
         .filter((entree) => (entree.b.section || "q") === idPartie);
     if (partie.role !== "q" && !liste.length && etatFormulaires.modeTest) return;
     const choisiP = etatFormulaires.choisi === `partie:${idPartie}` && !etatFormulaires.modeTest;
-    let htmlFeuille = `<div class="feuille${partie.role !== "q" ? " visa" : ""}${etapes && partie.role === "q" ? " cadre" : ""}${etapes && partie === partiesQuestions[0] ? " premiere" : ""}${choisiP ? " partie-choisie" : ""}" data-section-feuille="${idPartie}">
+    let htmlFeuille = `<div class="feuille${partie.role !== "q" ? " visa" : ""}${partie.role === "r" ? " reserve" : ""}${etapes && partie.role === "q" ? " cadre" : ""}${etapes && partie === partiesQuestions[0] ? " premiere" : ""}${choisiP ? " partie-choisie" : ""}" data-section-feuille="${idPartie}">
     <h2 class="titre-partie"${etatFormulaires.modeTest ? "" : ` data-partie="${idPartie}" tabindex="0" title="Régler la partie"`}>${esc(partie.nom)} <small>${esc(ROLES[partie.role])}${partie.role === "q" && partie.titre ? " · titre affiché" : ""}</small>${etatFormulaires.modeTest ? "" : ' <span class="crayon" aria-hidden="true">✎</span>'}</h2>`;
     if (etapes && partie === partiesQuestions[0])
       htmlFeuille +=
@@ -282,7 +282,7 @@ function dessinerApercu() {
     if (!liste.length)
       htmlFeuille += etatFormulaires.modeTest
         ? ""
-        : `<div class="vide-section">${partie.role === "q" ? "Aucune question dans cette partie." : "Aucune question de visa."}<br><button type="button" class="secondaire petit" data-ajout data-section="${idPartie}" data-index="${blocs().length}">+ Ajouter une question</button></div>`;
+        : `<div class="vide-section">${partie.role === "q" ? "Aucune question dans cette partie." : partie.role === "r" ? "Aucune question réservée." : "Aucune question de visa."}<br><button type="button" class="secondaire petit" data-ajout data-section="${idPartie}" data-index="${blocs().length}">+ Ajouter une question</button></div>`;
     else
       liste.forEach(({ b: bloc, i }, k) => {
         htmlFeuille += insertion(idPartie, i) + blocHtml(bloc);
@@ -299,7 +299,7 @@ function dessinerApercu() {
     html.push(htmlFeuille + "</div>");
     if (partie === partiesQuestions[partiesQuestions.length - 1] && !etatFormulaires.modeTest)
       html.push(
-        `<div class="ajout-partie"><button type="button" class="ajout-lien" id="btn-ajout-partie">+ Ajouter une partie au formulaire</button></div>`,
+        `<div class="ajout-partie"><button type="button" class="ajout-lien" id="btn-ajout-partie">+ Ajouter une partie au formulaire</button>${listeParties.some((x) => x.role === "r") ? "" : ` <button type="button" class="ajout-lien" id="btn-ajout-reserve" title="Questions que seuls les services (département, académie, cellule) renseignent ; l'établissement ne les voit jamais">+ Partie réservée aux services</button>`}</div>`,
       );
   });
   const bandeau = $("msg-global");
@@ -365,6 +365,10 @@ function brancherEvenementsApercu() {
     }
     if (evenement.target.closest("#btn-ajout-partie")) {
       ajouterPartie();
+      return;
+    }
+    if (evenement.target.closest("#btn-ajout-reserve")) {
+      ajouterPartieReservee();
       return;
     }
     const titrePartie = evenement.target.closest("[data-partie]");
