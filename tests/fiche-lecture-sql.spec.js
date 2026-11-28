@@ -36,6 +36,6 @@ async function ouvrir(b, mode) {
   console.log('SQL, POINTS DE SITUATION :', sql.requetes.filter(q => q.includes('Points_situation')).join(' ; ') || '(table non demandée)');
   console.log('MÊMES TUILES (SQL / fetchTable) :', JSON.stringify(sql.tuiles) === JSON.stringify(ref.tuiles), '|', sql.tuiles.length, 'tuiles');
   console.log('REFUS SQL → fetchTable :', refus.ft.join(','), '| mêmes tuiles :', JSON.stringify(refus.tuiles) === JSON.stringify(ref.tuiles));
-  console.log('DURÉES AU SURVOL :', (sql.titre || '').split('\n').slice(0, 3).join(' / '));
+  { const l = (sql.titre || '').split('\n'); console.log('DURÉES AU SURVOL :', [l[0], ...l.slice(1).sort()].join(' / ')); }   // tables triées : leur ordre dépend de la fin des lectures en parallèle
   await b.close();
 })();
