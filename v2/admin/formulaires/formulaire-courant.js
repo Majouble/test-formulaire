@@ -167,6 +167,7 @@ function parties() {
     ...listeParties.filter((partie) => partie.role === "q"),
     ...listeParties.filter((partie) => partie.role === "vd"),
     ...listeParties.filter((partie) => partie.role === "va"),
+    ...listeParties.filter((partie) => partie.role === "r"),
   ];
 }
 const partieDe = (id) => parties().find((partie) => partie.id === id) || parties()[0];
