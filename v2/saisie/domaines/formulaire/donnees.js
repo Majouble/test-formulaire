@@ -15,6 +15,7 @@
      composants/champs : optionsReference.
      composants/pieces-jointes : completerPjCopie.
      domaines/agent/donnees : chargerProfil, chargerProfilViseur, majCreneau.
+     domaines/complements/affichage : appliquerModePartenaire.
      domaines/formulaire/regles : calculerAlerteAutresFormulaires, calculerAlerteFormulaireNonPublie,
        calculerAlerteStructureIllisible, calculerAlertesColonnesEssentielles, calculerAlertesConditionsIntrouvables,
        calculerFormulaireActif, calculerRolesColonnes, libelleDepuisCache, retenirFormulairePublie,
@@ -28,7 +29,7 @@
      domaines/dossier/affichage : preparerNouveauSignalement.
      demarrage : signalerErreurChargement.
    Modifie etatSaisie : agentPage, colsParDefaut, dernierControleFormulaire, formulaireActif, formulairesDispo,
-     libellePage, metaSig, pageEtab, perimetreBrut, perimetreFiche, promesseMeta, rolesAdmin, signatureFormulaire,
+     libellePage, metaSig, modePartenaire, pageEtab, perimetreBrut, perimetreFiche, promesseMeta, rolesAdmin, signatureFormulaire,
      tableId, versionPage. */
 async function lireFormulaires() {
   try {
@@ -84,11 +85,17 @@ async function lireOptionsPageGrist() {
   } catch (_) {
     etatSaisie.pageEtab = null;
   }
+  try {
+    etatSaisie.modePartenaire = grist.getOption ? (await grist.getOption("partenaires")) === true : false;
+  } catch (_) {
+    etatSaisie.modePartenaire = false;
+  }
 }
 async function choisirFormulaire() {
   etatSaisie.formulairesDispo = await listerFormulairesDeLaTable();
   const voulu = await lireOptionFormulaireVoulu();
   await lireOptionsPageGrist();
+  appliquerModePartenaire();
   majAlertePageEtab();
   if (etatSaisie.agentPage != null && typeof etatSaisie.agentPage !== "number")
     etatSaisie.agentPage = Number(etatSaisie.agentPage) || null;

@@ -744,6 +744,7 @@ function abandonAccepte() {
   return true;
 }
 function allerNouveau() {
+  if (etatSaisie.modePartenaire) return; // page des partenaires : pas de nouveau signalement
   if (!abandonAccepte()) return;
   enFile(async () => {
     cacherConfirmation();
@@ -783,9 +784,11 @@ function afficherCartes() {
   $("porte-nouveau-texte").textContent = etatSaisie.modeEtab
     ? "Un événement à signaler dans votre établissement."
     : "Un événement à signaler dans un établissement.";
-  $("porte-retrouver-texte").textContent = etatSaisie.modeEtab
-    ? "Consulter ou actualiser vos signalements."
-    : "Consulter ou actualiser un signalement existant.";
+  $("porte-retrouver-texte").textContent = etatSaisie.modePartenaire
+    ? "Consulter un signalement et compléter sa fiche (onglet Compléments)."
+    : etatSaisie.modeEtab
+      ? "Consulter ou actualiser vos signalements."
+      : "Consulter ou actualiser un signalement existant.";
   majBandeauVisa();
   majBandeauCampagne();
   majBandeauVeille();

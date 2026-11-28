@@ -4,7 +4,7 @@
    Chargé par saisie/index.html dans l'ordre : fondations, composants, domaines, demarrage.js. Les fichiers partagent
    leurs noms (scripts classiques, sans import) : au chargement, un fichier ne fait que définir. */
 /* Définit, Utilise : calculés d'après le code (outils de relecture), à refaire après une modification.
-   Définit : remplirComplements, remplirReserves, remplirStructurel, majCompteStructurel, enregistrerReserve, brancherEvenementsComplements.
+   Définit : appliquerModePartenaire, signalementEnLecture, remplirComplements, remplirReserves, remplirStructurel, majCompteStructurel, enregistrerReserve, brancherEvenementsComplements.
    Utilise :
      fondations/configuration : ETAB.
      fondations/outils : dateFr, lisible, refId, secondes, statut, valeurLigne.
@@ -16,7 +16,25 @@
      domaines/enregistrement/regles : seulementModifies.
      domaines/complements/regles : peutCompleter.
      domaines/complements/donnees : ecrireReserve.
-   Modifie etatSaisie : ficheStructurel, modifieVisa. */
+   Modifie etatSaisie : dossierComplete, ficheStructurel, modifieVisa. */
+/* Page des partenaires (2.62.0-alpha.37, option « partenaires » posée par l'administration › Accès) : un partenaire
+   (DSDEN, rectorat… ouvert par son lien) consulte les signalements de son périmètre et complète les fiches (onglet
+   Compléments) ; il ne crée ni ne met à jour de signalement : entrée « Nouveau signalement » et boutons du formulaire
+   retirés, champs du signalement en lecture seule (les règles d'accès le lui interdisent de toute façon). */
+function appliquerModePartenaire() {
+  document.body.classList.toggle("mode-partenaire", etatSaisie.modePartenaire);
+  if (!etatSaisie.modePartenaire) return;
+  $("porte-nouveau").hidden = true;
+  $("porte-retrouver-texte").textContent = "Consulter un signalement et compléter sa fiche (onglet Compléments).";
+}
+function signalementEnLecture() {
+  if (!etatSaisie.modePartenaire) return;
+  $("form-signalement")
+    .querySelectorAll("input, select, textarea, button")
+    .forEach((element) => {
+      if (!element.closest("details > summary")) element.disabled = true;
+    });
+}
 // Onglet « Compléments » : éléments réservés (dossier) et, s'il y a lieu, données de l'établissement (référentiel)
 async function remplirComplements() {
   const [reserves, structurel] =
@@ -27,6 +45,16 @@ async function remplirComplements() {
   $("bloc-structurel").hidden = !structurel;
   $("onglet-complements").hidden = !(reserves || structurel);
   if ($("onglet-complements").hidden && !$("panneau-complements").hidden) afficherOnglet("signalement");
+  signalementEnLecture();
+  // page des partenaires : un dossier s'ouvre sur ses compléments
+  if (
+    etatSaisie.modePartenaire &&
+    !$("onglet-complements").hidden &&
+    etatSaisie.dossierComplete !== etatSaisie.dossierId
+  ) {
+    etatSaisie.dossierComplete = etatSaisie.dossierId;
+    afficherOnglet("complements");
+  }
 }
 async function remplirReserves() {
   const visibles = etatSaisie.defsRes.filter((question) => {
