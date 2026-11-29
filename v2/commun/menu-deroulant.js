@@ -22,8 +22,8 @@
   "use strict";
   const MAX = 300; // valeurs affichées au plus (la frappe affine)
   const LARGEUR_FLECHE = 24; // zone cliquable de la flèche, à droite du champ (px)
-  const normaliser = (s) =>
-    String(s || "")
+  const normaliser = (texte) =>
+    String(texte || "")
       .normalize("NFD")
       .replace(/[̀-ͯ]/g, "")
       .toLowerCase()
@@ -45,35 +45,43 @@ html[data-theme=dark] .md-liste { --md-fond: #1e1e1e; --md-texte: #e6e6e6; --md-
     champ = null; // menu flottant (unique) et champ auquel il est attaché
 
   // ---------- valeurs ----------
-  function valeursDuChamp(c) {
-    const dl = c.dataset.menuListe && document.getElementById(c.dataset.menuListe);
-    if (!dl) return [];
-    return [...dl.querySelectorAll("option")]
-      .map((o) => ({
-        valeur: o.value,
-        detail: o.label && o.label !== o.value ? o.label : o.textContent.trim() !== o.value ? o.textContent.trim() : "",
+  function valeursDuChamp(saisie) {
+    const datalist = saisie.dataset.menuListe && document.getElementById(saisie.dataset.menuListe);
+    if (!datalist) return [];
+    return [...datalist.querySelectorAll("option")]
+      .map((option) => ({
+        valeur: option.value,
+        detail:
+          option.label && option.label !== option.value
+            ? option.label
+            : option.textContent.trim() !== option.value
+              ? option.textContent.trim()
+              : "",
       }))
-      .filter((v) => v.valeur !== "");
+      .filter((proposition) => proposition.valeur !== "");
   }
   // valeur multiple « a ; b ; c » : morceaux déjà pris et morceau en cours de frappe ; un dernier morceau qui est déjà
   // une valeur proposée compte comme pris (le choix suivant s'ajoute à la suite au lieu de le remplacer)
-  function decouper(c) {
-    const sep = c.dataset.separateur;
-    if (!sep) return { pris: [], enCours: c.value };
-    const morceaux = c.value.split(sep),
+  function decouper(saisie) {
+    const sep = saisie.dataset.separateur;
+    if (!sep) return { pris: [], enCours: saisie.value };
+    const morceaux = saisie.value.split(sep),
       pris = morceaux
         .slice(0, -1)
-        .map((x) => x.trim())
+        .map((morceau) => morceau.trim())
         .filter(Boolean);
     const dernier = morceaux[morceaux.length - 1],
-      n = normaliser(dernier);
-    if (n && valeursDuChamp(c).some((v) => normaliser(v.valeur) === n))
+      dernierNormalise = normaliser(dernier);
+    if (
+      dernierNormalise &&
+      valeursDuChamp(saisie).some((proposition) => normaliser(proposition.valeur) === dernierNormalise)
+    )
       return { pris: [...pris, dernier.trim()], enCours: "" };
     return { pris, enCours: dernier };
   }
 
   // ---------- ouverture, fermeture ----------
-  function ouvrir(c, tout) {
+  function ouvrir(saisie, tout) {
     if (!liste) {
       liste = document.createElement("ul");
       liste.className = "md-liste";
@@ -81,22 +89,28 @@ html[data-theme=dark] .md-liste { --md-fond: #1e1e1e; --md-texte: #e6e6e6; --md-
       liste.setAttribute("role", "listbox");
       document.body.append(liste);
     }
-    champ = c;
-    const { pris, enCours } = decouper(c),
-      q = tout ? "" : normaliser(enCours);
+    champ = saisie;
+    const { pris, enCours } = decouper(saisie),
+      recherche = tout ? "" : normaliser(enCours);
     const dejaPris = new Set(pris.map(normaliser));
-    const toutes = valeursDuChamp(c).filter((v) => !dejaPris.has(normaliser(v.valeur)));
-    const retenues = q
-      ? toutes.filter((v) => normaliser(v.valeur).includes(q) || normaliser(v.detail).includes(q))
+    const toutes = valeursDuChamp(saisie).filter((proposition) => !dejaPris.has(normaliser(proposition.valeur)));
+    const retenues = recherche
+      ? toutes.filter(
+          (proposition) =>
+            normaliser(proposition.valeur).includes(recherche) || normaliser(proposition.detail).includes(recherche),
+        )
       : toutes;
-    const echapper = (s) =>
-      String(s).replace(/[&<>"]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[x]);
+    const echapper = (texte) =>
+      String(texte).replace(
+        /[&<>"]/g,
+        (caractere) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[caractere],
+      );
     liste.innerHTML =
       retenues
         .slice(0, MAX)
         .map(
-          (v, i) =>
-            `<li role="option" id="md-o${i}" data-valeur="${echapper(v.valeur)}" aria-selected="false"><span>${echapper(v.valeur)}</span>${v.detail ? `<span class="md-detail">${echapper(v.detail)}</span>` : ""}</li>`,
+          (proposition, i) =>
+            `<li role="option" id="md-o${i}" data-valeur="${echapper(proposition.valeur)}" aria-selected="false"><span>${echapper(proposition.valeur)}</span>${proposition.detail ? `<span class="md-detail">${echapper(proposition.detail)}</span>` : ""}</li>`,
         )
         .join("") +
       (retenues.length > MAX
@@ -107,20 +121,20 @@ html[data-theme=dark] .md-liste { --md-fond: #1e1e1e; --md-texte: #e6e6e6; --md-
         : "");
     placer();
     liste.hidden = false;
-    c.setAttribute("aria-expanded", "true");
-    c.setAttribute("aria-controls", "md-liste");
+    saisie.setAttribute("aria-expanded", "true");
+    saisie.setAttribute("aria-controls", "md-liste");
   }
   function placer() {
-    const r = champ.getBoundingClientRect(),
-      bas = window.innerHeight - r.bottom,
-      haut = r.top;
-    liste.style.left = Math.max(4, Math.min(r.left, window.innerWidth - Math.max(r.width, 180) - 4)) + "px";
-    liste.style.minWidth = Math.max(r.width, 180) + "px";
-    liste.style.maxWidth = Math.max(r.width, Math.min(480, window.innerWidth - 8)) + "px";
+    const cadre = champ.getBoundingClientRect(),
+      bas = window.innerHeight - cadre.bottom,
+      haut = cadre.top;
+    liste.style.left = Math.max(4, Math.min(cadre.left, window.innerWidth - Math.max(cadre.width, 180) - 4)) + "px";
+    liste.style.minWidth = Math.max(cadre.width, 180) + "px";
+    liste.style.maxWidth = Math.max(cadre.width, Math.min(480, window.innerWidth - 8)) + "px";
     const enHaut = bas < 160 && haut > bas; // pas la place en dessous : au-dessus du champ
     liste.style.maxHeight = Math.min(260, (enHaut ? haut : bas) - 8) + "px";
-    liste.style.top = enHaut ? "" : r.bottom + 2 + "px";
-    liste.style.bottom = enHaut ? window.innerHeight - r.top + 2 + "px" : "";
+    liste.style.top = enHaut ? "" : cadre.bottom + 2 + "px";
+    liste.style.bottom = enHaut ? window.innerHeight - cadre.top + 2 + "px" : "";
   }
   function fermer() {
     if (liste) liste.hidden = true;
@@ -130,123 +144,123 @@ html[data-theme=dark] .md-liste { --md-fond: #1e1e1e; --md-texte: #e6e6e6; --md-
     }
     champ = null;
   }
-  const ouvert = (c) => liste && !liste.hidden && champ === c;
+  const ouvert = (saisie) => liste && !liste.hidden && champ === saisie;
 
   // ---------- choix ----------
-  function choisir(c, valeur) {
-    const sep = c.dataset.separateur;
+  function choisir(saisie, valeur) {
+    const sep = saisie.dataset.separateur;
     if (sep) {
-      const { pris } = decouper(c);
-      c.value = [...pris, valeur].join(` ${sep} `);
-    } else c.value = valeur;
+      const { pris } = decouper(saisie);
+      saisie.value = [...pris, valeur].join(` ${sep} `);
+    } else saisie.value = valeur;
     fermer();
-    c.dispatchEvent(new Event("input", { bubbles: true }));
-    c.dispatchEvent(new Event("change", { bubbles: true }));
-    c.focus();
+    saisie.dispatchEvent(new Event("input", { bubbles: true }));
+    saisie.dispatchEvent(new Event("change", { bubbles: true }));
+    saisie.focus();
   }
   function deplacer(pas) {
     const lis = [...liste.querySelectorAll("li[role=option]")];
     if (!lis.length) return;
-    const i = lis.findIndex((x) => x.getAttribute("aria-selected") === "true");
+    const i = lis.findIndex((entree) => entree.getAttribute("aria-selected") === "true");
     const j = Math.max(0, Math.min(lis.length - 1, i < 0 ? (pas > 0 ? 0 : lis.length - 1) : i + pas));
-    lis.forEach((x, k) => x.setAttribute("aria-selected", String(k === j)));
+    lis.forEach((entree, k) => entree.setAttribute("aria-selected", String(k === j)));
     lis[j].scrollIntoView({ block: "nearest" });
     champ.setAttribute("aria-activedescendant", lis[j].id);
   }
 
   // ---------- champs ----------
-  function ameliorer(c) {
-    if (!c || c.dataset.menuListe || !c.getAttribute("list")) return;
-    c.dataset.menuListe = c.getAttribute("list");
-    c.removeAttribute("list"); // plus de menu natif
-    c.classList.add("md-champ");
-    c.setAttribute("role", "combobox");
-    c.setAttribute("aria-autocomplete", "list");
-    c.setAttribute("aria-expanded", "false");
-    c.setAttribute("autocomplete", "off");
-    if (!c.title) c.title = "Choisir dans la liste ou saisir une valeur";
+  function ameliorer(saisie) {
+    if (!saisie || saisie.dataset.menuListe || !saisie.getAttribute("list")) return;
+    saisie.dataset.menuListe = saisie.getAttribute("list");
+    saisie.removeAttribute("list"); // plus de menu natif
+    saisie.classList.add("md-champ");
+    saisie.setAttribute("role", "combobox");
+    saisie.setAttribute("aria-autocomplete", "list");
+    saisie.setAttribute("aria-expanded", "false");
+    saisie.setAttribute("autocomplete", "off");
+    if (!saisie.title) saisie.title = "Choisir dans la liste ou saisir une valeur";
   }
   function activer(racine) {
     (racine || document).querySelectorAll("input[list]").forEach(ameliorer);
   }
-  const dansFleche = (c, ev) => ev.clientX >= c.getBoundingClientRect().right - LARGEUR_FLECHE;
+  const dansFleche = (saisie, evenement) => evenement.clientX >= saisie.getBoundingClientRect().right - LARGEUR_FLECHE;
 
   // ---------- événements (délégués : valent pour les champs ajoutés plus tard) ----------
   function brancher() {
-    const st = document.createElement("style");
-    st.id = "menu-deroulant-style";
-    st.textContent = STYLE;
-    document.head.append(st);
+    const feuilleStyle = document.createElement("style");
+    feuilleStyle.id = "menu-deroulant-style";
+    feuilleStyle.textContent = STYLE;
+    document.head.append(feuilleStyle);
     activer(document);
-    new MutationObserver((ms) =>
-      ms.forEach((m) =>
-        m.addedNodes.forEach((n) => {
-          if (n.nodeType !== 1) return;
-          if (n.matches("input[list]")) ameliorer(n);
-          else if (n.querySelector("input[list]")) activer(n);
+    new MutationObserver((mutations) =>
+      mutations.forEach((mutation) =>
+        mutation.addedNodes.forEach((noeud) => {
+          if (noeud.nodeType !== 1) return;
+          if (noeud.matches("input[list]")) ameliorer(noeud);
+          else if (noeud.querySelector("input[list]")) activer(noeud);
         }),
       ),
     ).observe(document.body, { childList: true, subtree: true });
     document.addEventListener(
       "mousedown",
-      (ev) => {
-        const li = ev.target.closest && ev.target.closest(".md-liste li[role=option]");
-        if (li) {
-          ev.preventDefault();
-          choisir(champ, li.dataset.valeur);
+      (evenement) => {
+        const entree = evenement.target.closest && evenement.target.closest(".md-liste li[role=option]");
+        if (entree) {
+          evenement.preventDefault();
+          choisir(champ, entree.dataset.valeur);
           return;
         }
-        const c = ev.target.closest && ev.target.closest("input.md-champ");
-        if (!c || c.disabled || c.readOnly) return;
-        if (ouvert(c) && dansFleche(c, ev)) {
-          ev.preventDefault();
+        const saisie = evenement.target.closest && evenement.target.closest("input.md-champ");
+        if (!saisie || saisie.disabled || saisie.readOnly) return;
+        if (ouvert(saisie) && dansFleche(saisie, evenement)) {
+          evenement.preventDefault();
           fermer();
           return;
         } // la flèche referme
-        if (!ouvert(c)) setTimeout(() => ouvrir(c, true), 0);
+        if (!ouvert(saisie)) setTimeout(() => ouvrir(saisie, true), 0);
       },
       true,
     );
-    document.addEventListener("input", (ev) => {
-      const c = ev.target;
-      if (!c.classList || !c.classList.contains("md-champ") || ev.isTrusted === false) return;
+    document.addEventListener("input", (evenement) => {
+      const saisie = evenement.target;
+      if (!saisie.classList || !saisie.classList.contains("md-champ") || evenement.isTrusted === false) return;
       setTimeout(() => {
-        if (document.activeElement === c) ouvrir(c, false);
+        if (document.activeElement === saisie) ouvrir(saisie, false);
       }, 0); // après le code du widget (liste remplie à la frappe)
     });
     document.addEventListener(
       "keydown",
-      (ev) => {
-        const c = ev.target;
-        if (!c.classList || !c.classList.contains("md-champ")) return;
-        if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
-          ev.preventDefault();
-          if (!ouvert(c)) ouvrir(c, ev.altKey || !decouper(c).enCours.trim());
-          deplacer(ev.key === "ArrowDown" ? 1 : -1);
-        } else if (ev.key === "Enter" && ouvert(c)) {
-          const li = liste.querySelector("li[aria-selected=true]");
-          if (li) {
-            ev.preventDefault();
-            choisir(c, li.dataset.valeur);
+      (evenement) => {
+        const saisie = evenement.target;
+        if (!saisie.classList || !saisie.classList.contains("md-champ")) return;
+        if (evenement.key === "ArrowDown" || evenement.key === "ArrowUp") {
+          evenement.preventDefault();
+          if (!ouvert(saisie)) ouvrir(saisie, evenement.altKey || !decouper(saisie).enCours.trim());
+          deplacer(evenement.key === "ArrowDown" ? 1 : -1);
+        } else if (evenement.key === "Enter" && ouvert(saisie)) {
+          const entree = liste.querySelector("li[aria-selected=true]");
+          if (entree) {
+            evenement.preventDefault();
+            choisir(saisie, entree.dataset.valeur);
           } else fermer();
-        } else if (ev.key === "Escape" && ouvert(c)) {
-          ev.preventDefault();
-          ev.stopPropagation();
+        } else if (evenement.key === "Escape" && ouvert(saisie)) {
+          evenement.preventDefault();
+          evenement.stopPropagation();
           fermer();
-        } else if (ev.key === "Tab") fermer();
+        } else if (evenement.key === "Tab") fermer();
       },
       true,
     );
-    document.addEventListener("focusout", (ev) => {
-      if (ev.target === champ)
+    document.addEventListener("focusout", (evenement) => {
+      if (evenement.target === champ)
         setTimeout(() => {
           if (champ && document.activeElement !== champ) fermer();
         }, 150);
     });
     window.addEventListener(
       "scroll",
-      (ev) => {
-        if (champ && !(liste && liste.contains(ev.target))) fermer();
+      (evenement) => {
+        if (champ && !(liste && liste.contains(evenement.target))) fermer();
       },
       true,
     );
