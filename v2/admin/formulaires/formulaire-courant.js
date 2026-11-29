@@ -90,7 +90,9 @@ function texteCondition(condition) {
   const colonneCondition = colonneDeRef(condition.ref),
     nom = colonneCondition ? libelleQuestion(colonneCondition.colId) || colonneCondition.libelle : condition.ref;
   if (condition.op === "rempli" || condition.op === "vide") return `${nom} ${LIBELLES_OPERATEURS[condition.op]}`;
-  return `${nom} ${LIBELLES_OPERATEURS[condition.op] || condition.op} ${(condition.valeurs || []).join(" ou ")}`;
+  // une valeur qui contient une virgule ou « ou » est mise entre guillemets : « Intrusion, effraction » ou Violence
+  const valeurs = (condition.valeurs || []).map((valeur) => (/,|\sou\s/.test(valeur) ? `« ${valeur} »` : valeur));
+  return `${nom} ${LIBELLES_OPERATEURS[condition.op] || condition.op} ${valeurs.join(" ou ")}`;
 }
 
 /* ---------- formulaire courant ---------- */
@@ -199,10 +201,16 @@ function differences() {
       : 0);
   const publiesParId = new Map(blocsPublies.map((bloc) => [bloc.id, JSON.stringify(bloc)])),
     blocsCourants = blocs();
-  let ecartsBlocs = Math.abs(blocsPublies.length - blocsCourants.length);
-  blocsCourants.forEach((bloc, i) => {
-    if (publiesParId.get(bloc.id) !== JSON.stringify(bloc) || (blocsPublies[i] && blocsPublies[i].id !== bloc.id))
-      ecartsBlocs++;
+  // une modification par bloc : ajouté, retiré, modifié ou déplacé (déplacé : son rang parmi les blocs communs aux deux
+  // versions a changé ; un ajout ou un retrait ne déplace donc pas les blocs voisins)
+  const idsCourants = new Set(blocsCourants.map((bloc) => bloc.id)),
+    communsPublies = blocsPublies.filter((bloc) => idsCourants.has(bloc.id)).map((bloc) => bloc.id),
+    communsCourants = blocsCourants.filter((bloc) => publiesParId.has(bloc.id)).map((bloc) => bloc.id);
+  let ecartsBlocs = blocsPublies.length - communsPublies.length;
+  blocsCourants.forEach((bloc) => {
+    const publie = publiesParId.get(bloc.id);
+    if (publie === undefined || publie !== JSON.stringify(bloc)) ecartsBlocs++;
+    else if (communsPublies.indexOf(bloc.id) !== communsCourants.indexOf(bloc.id)) ecartsBlocs++;
   });
   return ecartsBlocs + ecartParties;
 }

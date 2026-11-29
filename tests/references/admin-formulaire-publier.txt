@@ -10,9 +10,9 @@ PUBLIE : blocs = [{"genre":"question","colonne":"Observations","section":"q","re
 PUBLIE = BROUILLON : true | Publie_le renseigné : true
 EN-TÊTE DE COLONNE (libellé publié) : Observations@46 Remarques_du_directeur@-1 label=Remarques du directeur
 PANNEAU APRÈS (pages de saisie) : 0 page à jour. Une page par agent ; elle applique le périmètre de son créneau en cours. | Gérer les pages des agents →
-APRÈS AJOUT D'UNE QUESTION | ÉTAT : Brouillon · 2 modifications non publiées | classe : etat-publi brouillon | Publier désactivé : false
+APRÈS AJOUT D'UNE QUESTION | ÉTAT : Brouillon · 1 modification non publiée | classe : etat-publi brouillon | Publier désactivé : false
 BROUILLON blocs = 2 | PUBLIE blocs = 1
-APRÈS CHANGEMENT DE LIBELLÉ | ÉTAT : Brouillon · 2 modifications non publiées | classe : etat-publi brouillon | Publier désactivé : false
+APRÈS CHANGEMENT DE LIBELLÉ | ÉTAT : Brouillon · 1 modification non publiée | classe : etat-publi brouillon | Publier désactivé : false
 REPUBLIÉ | ÉTAT : Publié, à jour | classe : etat-publi a-jour | Publier désactivé : true
 PUBLIE blocs = Remarques du directeur / Police alertée
 RETOUR SUR Signalements | ÉTAT : Publié, à jour | classe : etat-publi a-jour | Publier désactivé : true
