@@ -12,108 +12,114 @@
 (function () {
   "use strict";
   const { esc } = Outils;
-  const dateHeure = (s) =>
-    typeof s === "number" ? Outils.dates.dateHeure(s, { dateStyle: "short", timeStyle: "short" }) : "date inconnue";
-  const tri = (f) => f.lignes.slice().sort((a, b) => (a.cree || 0) - (b.cree || 0) || a.id - b.id);
+  const dateHeure = (horodatage) =>
+    typeof horodatage === "number"
+      ? Outils.dates.dateHeure(horodatage, { dateStyle: "short", timeStyle: "short" })
+      : "date inconnue";
+  const tri = (fiche) =>
+    fiche.lignes
+      .slice()
+      .sort((saisieA, saisieB) => (saisieA.cree || 0) - (saisieB.cree || 0) || saisieA.id - saisieB.id);
 
-  function html(esp, f) {
-    const seulePremiere = (l) => l.id === f.id && f.lignes.length > 1;
-    return `<div class="qe" data-dossier="${f.id}">
+  function html(esp, fiche) {
+    const seulePremiere = (saisie) => saisie.id === fiche.id && fiche.lignes.length > 1;
+    return `<div class="qe" data-dossier="${fiche.id}">
       <table class="qe-table"><thead><tr><th>Saisie</th><th>Qualification</th><th>Description</th><th></th></tr></thead><tbody>
-      ${tri(f)
+      ${tri(fiche)
         .map(
           (
-            l,
-          ) => `<tr data-v="${l.id}"><td>${l.id === f.id ? "Première saisie" : "Mise à jour"} <span class="aide">n° ${l.id}</span><br><span class="aide">${esc(dateHeure(l.cree))}${l.auteur ? ` · ${esc(l.auteur)}` : ""}${l === f.derniere ? " · dernière version" : ""}</span></td>
-        <td>${esc(l.qualif || "—")}</td><td>${esc((l.desc || "").slice(0, 120))}${(l.desc || "").length > 120 ? "…" : ""}</td>
+            saisie,
+          ) => `<tr data-v="${saisie.id}"><td>${saisie.id === fiche.id ? "Première saisie" : "Mise à jour"} <span class="aide">n° ${saisie.id}</span><br><span class="aide">${esc(dateHeure(saisie.cree))}${saisie.auteur ? ` · ${esc(saisie.auteur)}` : ""}${saisie === fiche.derniere ? " · dernière version" : ""}</span></td>
+        <td>${esc(saisie.qualif || "—")}</td><td>${esc((saisie.desc || "").slice(0, 120))}${(saisie.desc || "").length > 120 ? "…" : ""}</td>
         <td class="qe-actions"><button type="button" class="secondaire petit" data-qe="modifier" aria-expanded="false">Modifier</button>
-          <button type="button" class="secondaire petit qe-danger" data-qe="supprimer"${seulePremiere(l) ? ` disabled title="La première saisie porte le numéro du dossier : supprimez une mise à jour, ou le dossier entier"` : ""}>Supprimer</button></td></tr>
-        <tr class="qe-editeur" data-pour="${l.id}" hidden><td colspan="4"></td></tr>`,
+          <button type="button" class="secondaire petit qe-danger" data-qe="supprimer"${seulePremiere(saisie) ? ` disabled title="La première saisie porte le numéro du dossier : supprimez une mise à jour, ou le dossier entier"` : ""}>Supprimer</button></td></tr>
+        <tr class="qe-editeur" data-pour="${saisie.id}" hidden><td colspan="4"></td></tr>`,
         )
         .join("")}
       </tbody></table>
-      <div class="qe-pied"><button type="button" class="secondaire petit qe-danger" data-qe="supprimer-dossier">Supprimer le dossier n° ${f.id}${f.lignes.length > 1 ? ` (${f.lignes.length} saisies)` : ""}</button>
+      <div class="qe-pied"><button type="button" class="secondaire petit qe-danger" data-qe="supprimer-dossier">Supprimer le dossier n° ${fiche.id}${fiche.lignes.length > 1 ? ` (${fiche.lignes.length} saisies)` : ""}</button>
         <span class="aide">Suppression définitive (récupérable seulement par l'historique du document Grist).</span></div></div>`;
   }
 
-  function lier(racine, esp, f, opts = {}) {
+  function lier(racine, esp, fiche, opts = {}) {
     const dire = opts.dire || (() => {}),
       apres = opts.apres || (() => {});
-    const C = esp.colonnes,
-      rr = C.rr || {},
-      col = (r) => rr[r] && rr[r].col,
+    const colonnes = esp.colonnes,
+      colonnesReponses = colonnes.rr || {},
+      col = (identifiant) => colonnesReponses[identifiant] && colonnesReponses[identifiant].col,
       rep = esp.espace.reponses;
-    const exclure = [col("Dossier"), col("Derniere_version"), C.etab].filter(Boolean),
+    const exclure = [col("Dossier"), col("Derniere_version"), colonnes.etab].filter(Boolean),
       cree = col("Cree_le");
     // date de saisie ; réponses aux questions tableau (JSON dans une ligne au moins de la colonne) : à corriger dans le formulaire
-    const json = (x) => typeof x === "string" && /^\s*\[\s*\{/.test(x);
-    const lectureSeule = (c, v, fe) => c === cree || json(v) || !!(fe && (fe.t[c] || []).some(json));
+    const json = (valeur) => typeof valeur === "string" && /^\s*\[\s*\{/.test(valeur);
+    const lectureSeule = (identifiantColonne, valeur, editeur) =>
+      identifiantColonne === cree || json(valeur) || !!(editeur && (editeur.t[identifiantColonne] || []).some(json));
     const modifiees = new Set();
-    const libelle = (l) =>
-      `${l.id === f.id ? "la première saisie" : "la mise à jour"} n° ${l.id} du ${dateHeure(l.cree)}`;
-    racine.querySelectorAll('[data-qe="modifier"]').forEach((b) =>
-      b.addEventListener("click", async () => {
-        const id = +b.closest("tr").dataset.v,
-          tr = racine.querySelector(`.qe-editeur[data-pour="${id}"]`),
-          cell = tr.firstElementChild;
-        if (!tr.hidden) {
-          tr.hidden = true;
-          b.setAttribute("aria-expanded", "false");
+    const libelle = (saisie) =>
+      `${saisie.id === fiche.id ? "la première saisie" : "la mise à jour"} n° ${saisie.id} du ${dateHeure(saisie.cree)}`;
+    racine.querySelectorAll('[data-qe="modifier"]').forEach((bouton) =>
+      bouton.addEventListener("click", async () => {
+        const id = +bouton.closest("tr").dataset.v,
+          ligneEditeur = racine.querySelector(`.qe-editeur[data-pour="${id}"]`),
+          cell = ligneEditeur.firstElementChild;
+        if (!ligneEditeur.hidden) {
+          ligneEditeur.hidden = true;
+          bouton.setAttribute("aria-expanded", "false");
           if (modifiees.has(id)) {
             modifiees.delete(id);
             apres(`Saisie n° ${id} modifiée.`);
           }
           return;
         }
-        tr.hidden = false;
-        b.setAttribute("aria-expanded", "true");
+        ligneEditeur.hidden = false;
+        bouton.setAttribute("aria-expanded", "true");
         cell.innerHTML = `<p class="aide">Lecture de la saisie…</p>`;
         try {
-          const fe = await window.FicheEtab.charger(await Socle.lireMeta(), rep, {
+          const editeur = await window.FicheEtab.charger(await Socle.lireMeta(), rep, {
             exclure,
             lectureSeule,
             ordre: "table",
             sansAjout: true,
           });
-          const px = `qe${id}-`;
+          const prefixe = `qe${id}-`;
           cell.innerHTML = `<p class="aide">Chaque champ est enregistré dès qu'il change. L'établissement se change par le rattachement du dossier (widget « Référentiel des sites », vue « À vérifier ») ; les tableaux (sites…), dans le formulaire.</p>
-          ${window.FicheEtab.html(fe, id, px)}<div class="outils"><button type="button" class="primaire petit" data-qe="terminer">Terminer</button></div>`;
-          window.FicheEtab.lier(cell, fe, id, { prefixe: px, dire, apresModif: () => modifiees.add(id) });
-          cell.querySelector('[data-qe="terminer"]').addEventListener("click", () => b.click());
-        } catch (e) {
-          cell.innerHTML = `<p class="statut err">Saisie illisible : ${esc(e.message || e)}</p>`;
+          ${window.FicheEtab.html(editeur, id, prefixe)}<div class="outils"><button type="button" class="primaire petit" data-qe="terminer">Terminer</button></div>`;
+          window.FicheEtab.lier(cell, editeur, id, { prefixe: prefixe, dire, apresModif: () => modifiees.add(id) });
+          cell.querySelector('[data-qe="terminer"]').addEventListener("click", () => bouton.click());
+        } catch (erreur) {
+          cell.innerHTML = `<p class="statut err">Saisie illisible : ${esc(erreur.message || erreur)}</p>`;
         }
       }),
     );
     const supprimer = async (versionId, question) => {
       if (!confirm(question)) return;
       try {
-        const r = await window.QualiteMoteur.supprimer(esp, f, versionId);
+        const resultat = await window.QualiteMoteur.supprimer(esp, fiche, versionId);
         apres(
-          `${r.entier ? `Dossier n° ${f.id} supprimé (${r.versions} saisie(s))` : `Saisie n° ${versionId} supprimée`}${r.liees.length ? `, avec ${r.liees.join(", ")}` : ""}.`,
+          `${resultat.entier ? `Dossier n° ${fiche.id} supprimé (${resultat.versions} saisie(s))` : `Saisie n° ${versionId} supprimée`}${resultat.liees.length ? `, avec ${resultat.liees.join(", ")}` : ""}.`,
         );
-      } catch (e) {
-        dire(`Suppression impossible : ${e.message || e}.`, true);
+      } catch (erreur) {
+        dire(`Suppression impossible : ${erreur.message || erreur}.`, true);
       }
     };
-    racine.querySelectorAll('[data-qe="supprimer"]').forEach((b) =>
-      b.addEventListener("click", () => {
-        const l = f.lignes.find((x) => x.id === +b.closest("tr").dataset.v);
-        if (!l) return;
+    racine.querySelectorAll('[data-qe="supprimer"]').forEach((bouton) =>
+      bouton.addEventListener("click", () => {
+        const saisie = fiche.lignes.find((candidate) => candidate.id === +bouton.closest("tr").dataset.v);
+        if (!saisie) return;
         supprimer(
-          l.id,
-          f.lignes.length === 1
-            ? `Supprimer le dossier n° ${f.id} (sa seule saisie, ${dateHeure(l.cree)}) ?\n\nLes lignes liées (sites, tableaux…) sont supprimées avec lui.`
-            : `Supprimer ${libelle(l)} ?\n\nLe dossier garde ses autres saisies${l === f.derniere ? " ; la saisie précédente redevient la dernière version" : ""}. Les lignes liées à cette saisie (sites, tableaux…) sont supprimées avec elle.`,
+          saisie.id,
+          fiche.lignes.length === 1
+            ? `Supprimer le dossier n° ${fiche.id} (sa seule saisie, ${dateHeure(saisie.cree)}) ?\n\nLes lignes liées (sites, tableaux…) sont supprimées avec lui.`
+            : `Supprimer ${libelle(saisie)} ?\n\nLe dossier garde ses autres saisies${saisie === fiche.derniere ? " ; la saisie précédente redevient la dernière version" : ""}. Les lignes liées à cette saisie (sites, tableaux…) sont supprimées avec elle.`,
         );
       }),
     );
-    const bd = racine.querySelector('[data-qe="supprimer-dossier"]');
-    if (bd)
-      bd.addEventListener("click", () =>
+    const boutonDossier = racine.querySelector('[data-qe="supprimer-dossier"]');
+    if (boutonDossier)
+      boutonDossier.addEventListener("click", () =>
         supprimer(
           null,
-          `Supprimer tout le dossier n° ${f.id} (${f.lignes.length} saisie(s)) ?\n\nToutes ses saisies et les lignes liées (sites, tableaux…) sont supprimées. À réserver à une saisie erronée ou en double.`,
+          `Supprimer tout le dossier n° ${fiche.id} (${fiche.lignes.length} saisie(s)) ?\n\nToutes ses saisies et les lignes liées (sites, tableaux…) sont supprimées. À réserver à une saisie erronée ou en double.`,
         ),
       );
   }

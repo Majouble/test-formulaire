@@ -11,17 +11,22 @@
    ===================================================================== */
 (function () {
   "use strict";
-  const refId = (v) =>
-    typeof v === "number"
-      ? v
-      : v && typeof v === "object" && "rowId" in v
-        ? v.rowId
-        : Array.isArray(v) && v[0] === "R"
-          ? v[2]
+  const refId = (valeur) =>
+    typeof valeur === "number"
+      ? valeur
+      : valeur && typeof valeur === "object" && "rowId" in valeur
+        ? valeur.rowId
+        : Array.isArray(valeur) && valeur[0] === "R"
+          ? valeur[2]
           : null;
-  const texte = (v) => (v == null ? "" : Array.isArray(v) ? (v[0] === "L" ? v.slice(1) : v).join(", ") : String(v));
-  const MAJ = (s) =>
-    String(s || "")
+  const texte = (valeur) =>
+    valeur == null
+      ? ""
+      : Array.isArray(valeur)
+        ? (valeur[0] === "L" ? valeur.slice(1) : valeur).join(", ")
+        : String(valeur);
+  const MAJ = (chaine) =>
+    String(chaine || "")
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .toUpperCase()
@@ -80,64 +85,64 @@
   const GRAVITES = { 3: ["haute", "Haute"], 2: ["moyenne", "Moyenne"], 1: ["basse", "Basse"] };
 
   /* ---------- sections d'établissement : règles communes au widget de saisie (socle) ---------- */
-  const genreSection = (...a) => Socle.genreSection(...a);
+  const genreSection = (...parametres) => Socle.genreSection(...parametres);
 
   /* ---------- lecture et analyse d'un champ (table des réponses + référentiel) ---------- */
   async function texteRef(type, ids) {
     const cible = Socle.cibleRef(type);
     if (!cible) return null;
     try {
-      const t = await Donnees.lire(cible),
-        c = Object.keys(t).find(
-          (k) => k !== "id" && k !== "manualSort" && (t[k] || []).some((x) => typeof x === "string"),
+      const contenu = await Donnees.lire(cible),
+        colonneTexte = Object.keys(contenu).find(
+          (k) => k !== "id" && k !== "manualSort" && (contenu[k] || []).some((valeur) => typeof valeur === "string"),
         );
-      const lib = new Map(t.id.map((id, i) => [id, c ? t[c][i] : String(id)]));
-      return (v) => lib.get(refId(v)) || "";
+      const lib = new Map(contenu.id.map((id, i) => [id, colonneTexte ? contenu[colonneTexte][i] : String(id)]));
+      return (valeur) => lib.get(refId(valeur)) || "";
     } catch (_) {
       return null;
     }
   }
-  async function analyserEspace(e, meta, g) {
-    const tMeta = meta[e.reponses];
+  async function analyserEspace(espace, meta, general) {
+    const tMeta = meta[espace.reponses];
     if (!tMeta) return null;
-    const assoc = e.reponses === g.reponses ? (config.valeurs.roles || {}).reponses || {} : {};
-    const rr = Socle.associerColonnes(
+    const assoc = espace.reponses === general.reponses ? (config.valeurs.roles || {}).reponses || {} : {};
+    const colonnesReponses = Socle.associerColonnes(
       "reponses",
       tMeta,
-      { reponses: e.reponses, referentiel: e.referentiel },
+      { reponses: espace.reponses, referentiel: espace.referentiel },
       assoc,
       {},
     );
-    const c = (r) => rr[r] && rr[r].col;
-    const colEtab = c("Etablissement"),
+    const colonneDe = (role) => colonnesReponses[role] && colonnesReponses[role].col;
+    const colEtab = colonneDe("Etablissement"),
       refTable = colEtab ? Socle.cibleRef(tMeta.colonnes[colEtab].type) : null;
-    const t = await Donnees.lire(e.reponses);
-    const v = (col, i) => (col ? (t[col] || [])[i] : null);
+    const contenu = await Donnees.lire(espace.reponses);
+    const valeurDe = (col, i) => (col ? (contenu[col] || [])[i] : null);
     // référentiel : établissements cités, leurs sections et voisins
     let ref = null,
-      rc = {};
+      colonnesRef = {};
     if (refTable && meta[refTable]) {
-      const assocRef = e.referentiel === g.referentiel ? (config.valeurs.roles || {}).referentiel || {} : {};
-      const rf = Socle.associerColonnes(
+      const assocRef = espace.referentiel === general.referentiel ? (config.valeurs.roles || {}).referentiel || {} : {};
+      const rolesRef = Socle.associerColonnes(
         "referentiel",
         meta[refTable],
-        { reponses: e.reponses, referentiel: refTable },
+        { reponses: espace.reponses, referentiel: refTable },
         assocRef,
         {},
       );
       ["Nom", "UAI", "Type", "Libelle_nature", "Commune", "Academie", "Latitude", "Longitude"].forEach((k) => {
-        if (rf[k] && rf[k].col) rc[k] = rf[k].col;
+        if (rolesRef[k] && rolesRef[k].col) colonnesRef[k] = rolesRef[k].col;
       });
       ref = await Donnees.lire(refTable);
       // référentiel ESR : composantes et sites rattachés à leur établissement (colonne Rattachement), niveau
-      const cR = Object.values(meta[refTable].colonnes).find(
-        (x) => x.type === `Ref:${refTable}` && /rattach|parent/i.test(x.colId),
+      const colonneRattachement = Object.values(meta[refTable].colonnes).find(
+        (colonne) => colonne.type === `Ref:${refTable}` && /rattach|parent/i.test(colonne.colId),
       );
-      if (cR) rc.Rattachement = cR.colId;
-      if (meta[refTable].colonnes.Niveau) rc.Niveau = "Niveau";
+      if (colonneRattachement) colonnesRef.Rattachement = colonneRattachement.colId;
+      if (meta[refTable].colonnes.Niveau) colonnesRef.Niveau = "Niveau";
       const lireAca =
-        rc.Academie && /^Ref:/.test(meta[refTable].colonnes[rc.Academie].type)
-          ? await texteRef(meta[refTable].colonnes[rc.Academie].type)
+        colonnesRef.Academie && /^Ref:/.test(meta[refTable].colonnes[colonnesRef.Academie].type)
+          ? await texteRef(meta[refTable].colonnes[colonnesRef.Academie].type)
           : null;
       ref.__aca = lireAca;
     }
@@ -147,12 +152,12 @@
       if (id == null) return null;
       if (etabInfo.has(id)) return etabInfo.get(id);
       const i = idxRef.get(id);
-      let x = null;
+      let etablissement = null;
       if (i !== undefined) {
-        const val = (k) => (rc[k] ? ref[rc[k]][i] : null);
+        const val = (k) => (colonnesRef[k] ? ref[colonnesRef[k]][i] : null);
         const lat = +val("Latitude"),
           lon = +val("Longitude");
-        x = {
+        etablissement = {
           id,
           nom: texte(val("Nom")),
           uai: texte(val("UAI")).trim(),
@@ -163,35 +168,36 @@
           lat: isFinite(lat) && lat ? lat : null,
           lon: isFinite(lon) && lon ? lon : null,
         };
-        x.section = genreSection(x.nature, x.type, x.nom);
-        x.rattId = rc.Rattachement ? refId(ref[rc.Rattachement][i]) : null;
-        if (x.rattId && x.rattId !== id && !x.section) x.section = texte(val("Niveau")) || "Composante";
+        etablissement.section = genreSection(etablissement.nature, etablissement.type, etablissement.nom);
+        etablissement.rattId = colonnesRef.Rattachement ? refId(ref[colonnesRef.Rattachement][i]) : null;
+        if (etablissement.rattId && etablissement.rattId !== id && !etablissement.section)
+          etablissement.section = texte(val("Niveau")) || "Composante";
       }
-      etabInfo.set(id, x);
-      return x;
+      etabInfo.set(id, etablissement);
+      return etablissement;
     };
     // établissement de rattachement d'une section : candidats voisins (grille de 0,01°) ou de la même commune
     let grille = null;
-    const parent = (x) => {
-      if (!x || !x.section || !ref) return null;
-      if (x.parent !== undefined) return x.parent;
-      if (x.rattId) {
+    const parent = (etablissement) => {
+      if (!etablissement || !etablissement.section || !ref) return null;
+      if (etablissement.parent !== undefined) return etablissement.parent;
+      if (etablissement.rattId) {
         // composante : établissement de rattachement (en remontant les composantes de composantes)
-        const vus = new Set([x.id]);
-        let p = info(x.rattId);
-        while (p && p.rattId && !vus.has(p.rattId) && info(p.rattId)) {
-          vus.add(p.id);
-          p = info(p.rattId);
+        const vus = new Set([etablissement.id]);
+        let etabParent = info(etablissement.rattId);
+        while (etabParent && etabParent.rattId && !vus.has(etabParent.rattId) && info(etabParent.rattId)) {
+          vus.add(etabParent.id);
+          etabParent = info(etabParent.rattId);
         }
-        x.parent = p && p.id !== x.id ? p : null;
-        x.parentDistance = null;
-        return x.parent;
+        etablissement.parent = etabParent && etabParent.id !== etablissement.id ? etabParent : null;
+        etablissement.parentDistance = null;
+        return etablissement.parent;
       }
-      if (!grille && rc.Latitude && rc.Longitude) {
+      if (!grille && colonnesRef.Latitude && colonnesRef.Longitude) {
         grille = new Map();
         ref.id.forEach((id, i) => {
-          const lat = +ref[rc.Latitude][i],
-            lon = +ref[rc.Longitude][i];
+          const lat = +ref[colonnesRef.Latitude][i],
+            lon = +ref[colonnesRef.Longitude][i];
           if (!lat || !lon) return;
           const k = `${Math.floor(lat * 100)}|${Math.floor(lon * 100)}`;
           if (!grille.has(k)) grille.set(k, []);
@@ -199,55 +205,56 @@
         });
       }
       const ids = [];
-      if (x.lat != null && grille) {
-        const la = Math.floor(x.lat * 100),
-          lo = Math.floor(x.lon * 100);
-        for (let a = -1; a <= 1; a++)
-          for (let b = -1; b <= 1; b++) (grille.get(`${la + a}|${lo + b}`) || []).forEach((id) => ids.push(id));
-      } else if (rc.Commune)
+      if (etablissement.lat != null && grille) {
+        const caseLat = Math.floor(etablissement.lat * 100),
+          caseLon = Math.floor(etablissement.lon * 100);
+        for (let decalageLat = -1; decalageLat <= 1; decalageLat++)
+          for (let decalageLon = -1; decalageLon <= 1; decalageLon++)
+            (grille.get(`${caseLat + decalageLat}|${caseLon + decalageLon}`) || []).forEach((id) => ids.push(id));
+      } else if (colonnesRef.Commune)
         ref.id.forEach((id, i) => {
-          if (MAJ(ref[rc.Commune][i]) === MAJ(x.commune)) ids.push(id);
+          if (MAJ(ref[colonnesRef.Commune][i]) === MAJ(etablissement.commune)) ids.push(id);
         });
-      const r = Socle.rattachementSection(x, ids.map(info));
-      x.parent = r ? r.etab : null;
-      x.parentDistance = r ? r.distance : null;
-      return x.parent;
+      const rattachement = Socle.rattachementSection(etablissement, ids.map(info));
+      etablissement.parent = rattachement ? rattachement.etab : null;
+      etablissement.parentDistance = rattachement ? rattachement.distance : null;
+      return etablissement.parent;
     };
 
     // dossiers : versions regroupées par dossier (Dossier, sinon la ligne elle-même)
-    const typeFaits = c("Date_faits") ? tMeta.colonnes[c("Date_faits")].type : "";
-    const jourDe = (s) => {
-      if (typeof s !== "number") return "";
+    const typeFaits = colonneDe("Date_faits") ? tMeta.colonnes[colonneDe("Date_faits")].type : "";
+    const jourDe = (secondes) => {
+      if (typeof secondes !== "number") return "";
       return /^DateTime/.test(typeFaits) || !typeFaits
-        ? Outils.dates.jour(s) // date-heure : jour à Paris
-        : new Date(s * 1000).toISOString().slice(0, 10); // colonne Date : minuit UTC
+        ? Outils.dates.jour(secondes) // date-heure : jour à Paris
+        : new Date(secondes * 1000).toISOString().slice(0, 10); // colonne Date : minuit UTC
     };
-    const lignes = t.id.map((id, i) => ({
+    const lignes = contenu.id.map((id, i) => ({
       id,
       i,
-      etab: refId(v(colEtab, i)),
-      dossier: refId(v(c("Dossier"), i)) || id,
-      dv: v(c("Derniere_version"), i),
-      qualif: texte(v(c("Qualification"), i)).trim(),
-      desc: texte(v(c("Description"), i)).trim(),
-      faits: v(c("Date_faits"), i),
-      cree: v(c("Cree_le"), i),
-      site: c("Site") ? MAJ(v(c("Site"), i)) : "",
-      auteur: texte(v(c("Auteur"), i)),
+      etab: refId(valeurDe(colEtab, i)),
+      dossier: refId(valeurDe(colonneDe("Dossier"), i)) || id,
+      dv: valeurDe(colonneDe("Derniere_version"), i),
+      qualif: texte(valeurDe(colonneDe("Qualification"), i)).trim(),
+      desc: texte(valeurDe(colonneDe("Description"), i)).trim(),
+      faits: valeurDe(colonneDe("Date_faits"), i),
+      cree: valeurDe(colonneDe("Cree_le"), i),
+      site: colonneDe("Site") ? MAJ(valeurDe(colonneDe("Site"), i)) : "",
+      auteur: texte(valeurDe(colonneDe("Auteur"), i)),
     }));
     const dossiers = new Map();
-    lignes.forEach((l) => {
-      if (!dossiers.has(l.dossier)) dossiers.set(l.dossier, []);
-      dossiers.get(l.dossier).push(l);
+    lignes.forEach((ligne) => {
+      if (!dossiers.has(ligne.dossier)) dossiers.set(ligne.dossier, []);
+      dossiers.get(ligne.dossier).push(ligne);
     });
     const fiches = [];
-    for (const [id, ls] of dossiers) {
-      ls.sort((a, b) => (a.cree || 0) - (b.cree || 0) || a.id - b.id);
-      const initiale = ls.find((l) => l.id === id) || ls[0],
-        derniere = ls.find((l) => l.dv === true) || ls[ls.length - 1];
+    for (const [id, lignesDossier] of dossiers) {
+      lignesDossier.sort((ligneA, ligneB) => (ligneA.cree || 0) - (ligneB.cree || 0) || ligneA.id - ligneB.id);
+      const initiale = lignesDossier.find((ligne) => ligne.id === id) || lignesDossier[0],
+        derniere = lignesDossier.find((ligne) => ligne.dv === true) || lignesDossier[lignesDossier.length - 1];
       fiches.push({
         id,
-        lignes: ls,
+        lignes: lignesDossier,
         initiale,
         derniere,
         etab: initiale.etab,
@@ -257,92 +264,103 @@
     }
     const anomalies = [],
       ajouter = (type, dossiersEnCause, titre, detail, extra = {}) => {
-        const ids = [...new Set(dossiersEnCause.map((f) => f.id))].sort((a, b) => a - b);
+        const ids = [...new Set(dossiersEnCause.map((fiche) => fiche.id))].sort((idA, idB) => idA - idB);
         anomalies.push({
           type,
           gravite: extra.gravite || TYPES[type].gravite,
-          espace: e,
-          cle: `${type}|${e.reponses}|${ids.join(",")}`,
+          espace: espace,
+          cle: `${type}|${espace.reponses}|${ids.join(",")}`,
           fiches: dossiersEnCause,
           titre,
           detail,
           ...extra,
         });
       };
-    const libEtab = (x) =>
-      x ? `${x.nom || "?"}${x.uai ? ` (${x.uai})` : ""}${x.commune ? ` — ${x.commune}` : ""}` : "établissement inconnu";
-    const academies = new Set((g.academies || []).map((a) => MAJ(a)));
-    for (const f of fiches) {
-      const x = info(f.etab);
+    const libEtab = (etablissement) =>
+      etablissement
+        ? `${etablissement.nom || "?"}${etablissement.uai ? ` (${etablissement.uai})` : ""}${etablissement.commune ? ` — ${etablissement.commune}` : ""}`
+        : "établissement inconnu";
+    const academies = new Set((general.academies || []).map((nomAcademie) => MAJ(nomAcademie)));
+    for (const fiche of fiches) {
+      const etablissement = info(fiche.etab);
       if (!colEtab) break;
-      if (f.etab == null) {
-        ajouter("sans_etab", [f], "Signalement sans établissement", "");
+      if (fiche.etab == null) {
+        ajouter("sans_etab", [fiche], "Signalement sans établissement", "");
         continue;
       }
       // versions sur un autre établissement que le dossier
-      const autres = f.lignes.filter((l) => l.etab != null && l.etab !== f.etab);
+      const autres = fiche.lignes.filter((ligne) => ligne.etab != null && ligne.etab !== fiche.etab);
       if (autres.length)
         ajouter(
           "dossier",
-          [f],
-          `Dossier sur ${libEtab(x)}`,
-          `${autres.length} version(s) sur ${[...new Set(autres.map((l) => libEtab(info(l.etab))))].join(", ")}.`,
+          [fiche],
+          `Dossier sur ${libEtab(etablissement)}`,
+          `${autres.length} version(s) sur ${[...new Set(autres.map((ligne) => libEtab(info(ligne.etab))))].join(", ")}.`,
           {
-            action: c("Dossier")
+            action: colonneDe("Dossier")
               ? {
                   genre: "separer",
-                  lignes: autres.map((l) => l.id),
+                  lignes: autres.map((ligne) => ligne.id),
                   libelle:
                     autres.length > 1 ? `En faire ${autres.length} dossiers à part` : "En faire un dossier à part",
                 }
               : null,
           },
         );
-      if (x && x.section) {
-        const p = parent(x);
+      if (etablissement && etablissement.section) {
+        const etabParent = parent(etablissement);
         ajouter(
           "section",
-          [f],
-          `${x.section} : ${libEtab(x)}`,
-          p
-            ? `Établissement de rattachement${x.rattId ? "" : " probable"} : ${libEtab(p)}${x.parentDistance != null ? ` (à ${Math.round(x.parentDistance)} m)` : ""}.`
+          [fiche],
+          `${etablissement.section} : ${libEtab(etablissement)}`,
+          etabParent
+            ? `Établissement de rattachement${etablissement.rattId ? "" : " probable"} : ${libEtab(etabParent)}${etablissement.parentDistance != null ? ` (à ${Math.round(etablissement.parentDistance)} m)` : ""}.`
             : "Aucun établissement de rattachement trouvé à proximité : à corriger à la main.",
-          { action: p ? { genre: "rattacher", vers: p.id, libelle: `Rattacher à ${p.nom || p.uai}` } : null },
+          {
+            action: etabParent
+              ? { genre: "rattacher", vers: etabParent.id, libelle: `Rattacher à ${etabParent.nom || etabParent.uai}` }
+              : null,
+          },
         );
       }
-      if (x && (x.lat == null || x.lon == null))
-        ajouter("sans_coord", [f], libEtab(x), "Latitude ou longitude manquante dans le référentiel.");
-      if (x && academies.size && x.aca && !academies.has(MAJ(x.aca)))
-        ajouter("hors_perimetre", [f], libEtab(x), `Académie : ${x.aca}.`);
-      if (c("Qualification") && !f.derniere.qualif)
-        ajouter("sans_qualif", [f], libEtab(x), "Dernière version sans qualification.");
-      if (c("Description")) {
-        const d = f.derniere.desc;
-        if (!d || d.length < 8 || /^(test|essai|xx+|aa+|azert|qsd|bla|toto)\b/i.test(d))
-          ajouter("essai", [f], libEtab(x), d ? `Description : « ${d.slice(0, 60)} »` : "Description vide.");
+      if (etablissement && (etablissement.lat == null || etablissement.lon == null))
+        ajouter("sans_coord", [fiche], libEtab(etablissement), "Latitude ou longitude manquante dans le référentiel.");
+      if (etablissement && academies.size && etablissement.aca && !academies.has(MAJ(etablissement.aca)))
+        ajouter("hors_perimetre", [fiche], libEtab(etablissement), `Académie : ${etablissement.aca}.`);
+      if (colonneDe("Qualification") && !fiche.derniere.qualif)
+        ajouter("sans_qualif", [fiche], libEtab(etablissement), "Dernière version sans qualification.");
+      if (colonneDe("Description")) {
+        const description = fiche.derniere.desc;
+        if (!description || description.length < 8 || /^(test|essai|xx+|aa+|azert|qsd|bla|toto)\b/i.test(description))
+          ajouter(
+            "essai",
+            [fiche],
+            libEtab(etablissement),
+            description ? `Description : « ${description.slice(0, 60)} »` : "Description vide.",
+          );
       }
     }
     // doublons : même établissement effectif (section → établissement), même jour, même site
-    const effectif = (f) => {
-      const x = info(f.etab);
-      const p = x && x.section ? parent(x) : null;
-      return p ? p.id : f.etab;
+    const effectif = (fiche) => {
+      const etablissement = info(fiche.etab);
+      const etabParent = etablissement && etablissement.section ? parent(etablissement) : null;
+      return etabParent ? etabParent.id : fiche.etab;
     };
     const groupes = new Map();
     fiches
-      .filter((f) => f.etab != null && f.jour)
-      .forEach((f) => {
-        const k = `${effectif(f)}|${f.jour}|${f.site}`;
+      .filter((fiche) => fiche.etab != null && fiche.jour)
+      .forEach((fiche) => {
+        const k = `${effectif(fiche)}|${fiche.jour}|${fiche.site}`;
         if (!groupes.has(k)) groupes.set(k, []);
-        groupes.get(k).push(f);
+        groupes.get(k).push(fiche);
       });
-    for (const gr of groupes.values()) {
-      if (gr.length < 2) continue;
-      const avecSection = gr.some((f) => (info(f.etab) || {}).section);
+    for (const groupe of groupes.values()) {
+      if (groupe.length < 2) continue;
+      const avecSection = groupe.some((fiche) => (info(fiche.etab) || {}).section);
       ajouter(
         "doublon",
-        gr,
-        `${gr.length} dossiers pour ${libEtab(info(effectif(gr[0])))} le ${dateFr(gr[0].jour)}`,
+        groupe,
+        `${groupe.length} dossiers pour ${libEtab(info(effectif(groupe[0])))} le ${dateFr(groupe[0].jour)}`,
         avecSection
           ? "Dont une section de l'établissement : l'établissement est compté deux fois."
           : "Même établissement, même jour.",
@@ -352,51 +370,51 @@
     // jours voisins : même établissement effectif, un jour d'écart, descriptions proches
     const parEtab = new Map();
     fiches
-      .filter((f) => f.etab != null && f.jour)
-      .forEach((f) => {
-        const k = effectif(f);
+      .filter((fiche) => fiche.etab != null && fiche.jour)
+      .forEach((fiche) => {
+        const k = effectif(fiche);
         if (!parEtab.has(k)) parEtab.set(k, []);
-        parEtab.get(k).push(f);
+        parEtab.get(k).push(fiche);
       });
-    for (const l of parEtab.values()) {
-      if (l.length < 2) continue;
-      l.sort((a, b) => a.jour.localeCompare(b.jour));
-      for (let a = 0; a < l.length; a++)
-        for (let b = a + 1; b < l.length; b++) {
-          const ecart = (Date.parse(l[b].jour) - Date.parse(l[a].jour)) / 86400000;
+    for (const fichesEtab of parEtab.values()) {
+      if (fichesEtab.length < 2) continue;
+      fichesEtab.sort((ficheA, ficheB) => ficheA.jour.localeCompare(ficheB.jour));
+      for (let indexA = 0; indexA < fichesEtab.length; indexA++)
+        for (let indexB = indexA + 1; indexB < fichesEtab.length; indexB++) {
+          const ecart = (Date.parse(fichesEtab[indexB].jour) - Date.parse(fichesEtab[indexA].jour)) / 86400000;
           if (ecart > 1) break;
           if (ecart !== 1) continue;
-          const sim = similarite(l[a].derniere.desc, l[b].derniere.desc);
+          const sim = similarite(fichesEtab[indexA].derniere.desc, fichesEtab[indexB].derniere.desc);
           if (sim >= 0.6)
             ajouter(
               "voisin",
-              [l[a], l[b]],
-              `${libEtab(info(effectif(l[a])))} : ${dateFr(l[a].jour)} et ${dateFr(l[b].jour)}`,
+              [fichesEtab[indexA], fichesEtab[indexB]],
+              `${libEtab(info(effectif(fichesEtab[indexA])))} : ${dateFr(fichesEtab[indexA].jour)} et ${dateFr(fichesEtab[indexB].jour)}`,
               `Descriptions semblables à ${Math.round(sim * 100)} %.`,
             );
         }
     }
     return {
-      espace: e,
+      espace: espace,
       anomalies,
       nbDossiers: fiches.length,
-      colonnes: { etab: colEtab, rr, tMeta, rc, refTable },
+      colonnes: { etab: colEtab, rr: colonnesReponses, tMeta, rc: colonnesRef, refTable },
       info,
       libEtab,
     };
   }
-  function similarite(a, b) {
-    const m = (s) =>
+  function similarite(descriptionA, descriptionB) {
+    const motsDe = (chaine) =>
       new Set(
-        MAJ(s)
+        MAJ(chaine)
           .split(" ")
-          .filter((w) => w.length > 2),
+          .filter((mot) => mot.length > 2),
       );
-    const x = m(a),
-      y = m(b);
-    if (!x.size || !y.size) return 0;
-    const communs = [...x].filter((w) => y.has(w)).length;
-    return communs / (x.size + y.size - communs);
+    const motsA = motsDe(descriptionA),
+      motsB = motsDe(descriptionB);
+    if (!motsA.size || !motsB.size) return 0;
+    const communs = [...motsA].filter((mot) => motsB.has(mot)).length;
+    return communs / (motsA.size + motsB.size - communs);
   }
   const dateFr = (iso) =>
     iso ? Outils.dates.date(iso + "T12:00:00", { weekday: "short", day: "numeric", month: "short" }) : "date inconnue";
@@ -404,12 +422,12 @@
   async function analyser() {
     config = await Socle.lireConfig();
     if (!config) return { erreur: "La table Config est absente : lancez d'abord l'installation." };
-    const g = Socle.general(config),
+    const general = Socle.general(config),
       meta = await Socle.lireMeta(),
       res = [];
-    for (const e of Socle.espaces(g)) {
-      const r = await analyserEspace(e, meta, g);
-      if (r) res.push(r);
+    for (const espace of Socle.espaces(general)) {
+      const resultat = await analyserEspace(espace, meta, general);
+      if (resultat) res.push(resultat);
     }
     return { espaces: res, le: Date.now(), config };
   }
@@ -417,15 +435,16 @@
   /* ---------- statuts et corrections ---------- */
   const statuts = (cfg) => (((cfg || config) && (cfg || config).valeurs.qualite) || {}).statuts || {};
   // marque des anomalies vérifiées (s = "ok"), corrigées (s = "corrige") ou les rouvre (s = null) ; renvoie la Config relue
-  async function marquer(liste, s, note) {
+  async function marquer(liste, statut, note) {
     config = await Socle.lireConfig();
-    const q = { ...(config.valeurs.qualite || {}) },
-      st = { ...(q.statuts || {}) };
-    liste.forEach((a) => {
-      if (s) st[a.cle] = { s, le: Math.round(Date.now() / 1000), ...(note ? { note } : {}) };
-      else delete st[a.cle];
+    const qualite = { ...(config.valeurs.qualite || {}) },
+      tousStatuts = { ...(qualite.statuts || {}) };
+    liste.forEach((anomalie) => {
+      if (statut)
+        tousStatuts[anomalie.cle] = { s: statut, le: Math.round(Date.now() / 1000), ...(note ? { note } : {}) };
+      else delete tousStatuts[anomalie.cle];
     });
-    await Socle.ecrireConfig("qualite", { ...q, statuts: st });
+    await Socle.ecrireConfig("qualite", { ...qualite, statuts: tousStatuts });
     config = await Socle.lireConfig();
     return config;
   }
@@ -433,12 +452,14 @@
      ou versId) ; les colonnes recopiées du référentiel (non formules) suivent. Renvoie le nombre de lignes modifiées. */
   async function rattacher(etat, liste, versId) {
     const acts = [];
-    for (const a of liste) {
-      const vers = versId || (a.action && a.action.genre === "rattacher" ? a.action.vers : null);
+    for (const anomalie of liste) {
+      const vers = versId || (anomalie.action && anomalie.action.genre === "rattacher" ? anomalie.action.vers : null);
       if (!vers) continue;
-      const esp = etat.espaces.find((x) => x.espace === a.espace || x.espace.reponses === a.espace.reponses),
-        C = esp.colonnes,
-        y = esp.info(vers) || {};
+      const esp = etat.espaces.find(
+          (candidat) => candidat.espace === anomalie.espace || candidat.espace.reponses === anomalie.espace.reponses,
+        ),
+        colonnes = esp.colonnes,
+        etablissementCible = esp.info(vers) || {};
       const copies = {};
       for (const [role, cleRef] of [
         ["Nom", "nom"],
@@ -446,14 +467,17 @@
         ["Type", "type"],
         ["Commune", "commune"],
       ]) {
-        const col = C.rr[role] && C.rr[role].col,
-          m = col && C.tMeta.colonnes[col];
-        if (m && !m.isFormula && /^(Text|Choice)$/.test(m.type) && col !== C.etab) copies[col] = y[cleRef];
+        const col = colonnes.rr[role] && colonnes.rr[role].col,
+          colonneMeta = col && colonnes.tMeta.colonnes[col];
+        if (colonneMeta && !colonneMeta.isFormula && /^(Text|Choice)$/.test(colonneMeta.type) && col !== colonnes.etab)
+          copies[col] = etablissementCible[cleRef];
       }
-      a.fiches.forEach((f) =>
-        f.lignes
-          .filter((l) => l.etab === f.etab || l.etab == null)
-          .forEach((l) => acts.push(["UpdateRecord", esp.espace.reponses, l.id, { [C.etab]: vers, ...copies }])),
+      anomalie.fiches.forEach((fiche) =>
+        fiche.lignes
+          .filter((ligne) => ligne.etab === fiche.etab || ligne.etab == null)
+          .forEach((ligne) =>
+            acts.push(["UpdateRecord", esp.espace.reponses, ligne.id, { [colonnes.etab]: vers, ...copies }]),
+          ),
       );
     }
     if (acts.length) await Donnees.ecrire(acts);
@@ -464,15 +488,17 @@
      « Nouveau signalement »). Renvoie le nombre de lignes modifiées. */
   async function separer(etat, liste) {
     const acts = [];
-    for (const a of liste) {
-      if (!a.action || a.action.genre !== "separer") continue;
-      const esp = etat.espaces.find((x) => x.espace === a.espace || x.espace.reponses === a.espace.reponses),
-        rr = esp.colonnes.rr || {},
-        colDossier = rr.Dossier && rr.Dossier.col,
-        colNature = rr.Nature && rr.Nature.col,
+    for (const anomalie of liste) {
+      if (!anomalie.action || anomalie.action.genre !== "separer") continue;
+      const esp = etat.espaces.find(
+          (candidat) => candidat.espace === anomalie.espace || candidat.espace.reponses === anomalie.espace.reponses,
+        ),
+        colonnesReponses = esp.colonnes.rr || {},
+        colDossier = colonnesReponses.Dossier && colonnesReponses.Dossier.col,
+        colNature = colonnesReponses.Nature && colonnesReponses.Nature.col,
         mNature = colNature && esp.colonnes.tMeta.colonnes[colNature];
       if (!colDossier) continue;
-      for (const id of a.action.lignes)
+      for (const id of anomalie.action.lignes)
         acts.push([
           "UpdateRecord",
           esp.espace.reponses,
@@ -496,27 +522,31 @@
       throw new Error(
         "la première saisie porte le numéro du dossier : supprimez une mise à jour, ou le dossier entier",
       );
-    const ids = new Set(entier ? fiche.lignes.map((l) => l.id) : [versionId]),
+    const ids = new Set(entier ? fiche.lignes.map((ligne) => ligne.id) : [versionId]),
       acts = [],
       liees = [];
-    for (const [t, tm] of Object.entries(meta)) {
-      if (t === rep || t.startsWith("_grist")) continue;
-      const refs = Object.values(tm.colonnes).filter((c) => c.type === `Ref:${rep}` && !c.isFormula);
+    for (const [nomTable, metaTable] of Object.entries(meta)) {
+      if (nomTable === rep || nomTable.startsWith("_grist")) continue;
+      const refs = Object.values(metaTable.colonnes).filter(
+        (colonne) => colonne.type === `Ref:${rep}` && !colonne.isFormula,
+      );
       if (!refs.length) continue;
-      const hist = refs.some((c) => c.colId === "Version");
+      const hist = refs.some((colonne) => colonne.colId === "Version");
       let data;
       try {
-        data = await Donnees.lire(t);
+        data = await Donnees.lire(nomTable);
       } catch (_) {
         continue;
       }
       // une version seule : dans une sous-table historisée, ses lignes (Version) ; la colonne Dossier y désigne le dossier entier
       const del = data.id.filter((id, i) =>
-        refs.some((c) => ids.has(refId(data[c.colId][i])) && (entier || !hist || c.colId === "Version")),
+        refs.some(
+          (colonne) => ids.has(refId(data[colonne.colId][i])) && (entier || !hist || colonne.colId === "Version"),
+        ),
       );
       if (del.length) {
-        acts.push(["BulkRemoveRecord", t, del]);
-        liees.push(`${del.length} ligne(s) de « ${t} »`);
+        acts.push(["BulkRemoveRecord", nomTable, del]);
+        liees.push(`${del.length} ligne(s) de « ${nomTable} »`);
       }
     }
     acts.push(["BulkRemoveRecord", rep, [...ids]]);
@@ -533,19 +563,19 @@
   async function fusionner(esp, src, cib) {
     if (!src || !cib || src.id === cib.id) throw new Error("choisissez deux dossiers différents");
     const rep = esp.espace.reponses,
-      C = esp.colonnes,
-      rr = C.rr || {},
-      col = (r) => rr[r] && rr[r].col,
+      colonnes = esp.colonnes,
+      colonnesReponses = colonnes.rr || {},
+      col = (role) => colonnesReponses[role] && colonnesReponses[role].col,
       meta = await Socle.lireMeta(),
-      tm = meta[rep];
+      metaReponses = meta[rep];
     const colDos = col("Dossier");
     if (!colDos) throw new Error("colonne Dossier introuvable dans la table des réponses");
     const champs = new Map(),
-      poser = (id, f) => champs.set(id, { ...(champs.get(id) || {}), ...f });
-    src.lignes.forEach((l) => poser(l.id, { [colDos]: cib.id }));
+      poser = (id, modifications) => champs.set(id, { ...(champs.get(id) || {}), ...modifications });
+    src.lignes.forEach((ligne) => poser(ligne.id, { [colDos]: cib.id }));
     // établissement de la cible (et colonnes recopiées du référentiel), si la source porte sur un autre
-    if (C.etab && cib.etab != null && src.lignes.some((l) => l.etab !== cib.etab)) {
-      const y = esp.info(cib.etab) || {},
+    if (colonnes.etab && cib.etab != null && src.lignes.some((ligne) => ligne.etab !== cib.etab)) {
+      const etablissementCible = esp.info(cib.etab) || {},
         copies = {};
       for (const [role, cle] of [
         ["Nom", "nom"],
@@ -553,55 +583,67 @@
         ["Type", "type"],
         ["Commune", "commune"],
       ]) {
-        const c = col(role),
-          m = c && tm.colonnes[c];
-        if (m && !m.isFormula && /^(Text|Choice)$/.test(m.type) && c !== C.etab) copies[c] = y[cle];
+        const colonne = col(role),
+          colonneMeta = colonne && metaReponses.colonnes[colonne];
+        if (
+          colonneMeta &&
+          !colonneMeta.isFormula &&
+          /^(Text|Choice)$/.test(colonneMeta.type) &&
+          colonne !== colonnes.etab
+        )
+          copies[colonne] = etablissementCible[cle];
       }
-      src.lignes.forEach((l) => poser(l.id, { [C.etab]: cib.etab, ...copies }));
+      src.lignes.forEach((ligne) => poser(ligne.id, { [colonnes.etab]: cib.etab, ...copies }));
     }
     // nature : une seule saisie « Nouveau signalement » (la plus ancienne) ; valeurs hors de la liste du socle laissées telles quelles
     let natures = 0;
     const colNat = col("Nature");
-    if (colNat && tm.colonnes[colNat] && !tm.colonnes[colNat].isFormula) {
-      const t = await Donnees.lire(rep),
-        idx = Donnees.positions(t);
-      const toutes = [...src.lignes, ...cib.lignes].sort((a, b) => (a.cree || 0) - (b.cree || 0) || a.id - b.id);
-      toutes.forEach((l, k) => {
-        const v = texte((t[colNat] || [])[idx.get(l.id)]),
+    if (colNat && metaReponses.colonnes[colNat] && !metaReponses.colonnes[colNat].isFormula) {
+      const contenu = await Donnees.lire(rep),
+        idx = Donnees.positions(contenu);
+      const toutes = [...src.lignes, ...cib.lignes].sort(
+        (ligneA, ligneB) => (ligneA.cree || 0) - (ligneB.cree || 0) || ligneA.id - ligneB.id,
+      );
+      toutes.forEach((ligne, k) => {
+        const valeur = texte((contenu[colNat] || [])[idx.get(ligne.id)]),
           voulu = Socle.NATURES[k ? 1 : 0];
-        if (Socle.NATURES.includes(v) && v !== voulu) {
-          poser(l.id, { [colNat]: voulu });
+        if (Socle.NATURES.includes(valeur) && valeur !== voulu) {
+          poser(ligne.id, { [colNat]: voulu });
           natures++;
         }
       });
     }
-    const acts = [...champs].map(([id, f]) => ["UpdateRecord", rep, id, f]),
+    const acts = [...champs].map(([id, modifications]) => ["UpdateRecord", rep, id, modifications]),
       liees = [];
     // lignes liées qui désignent le dossier : colonne « Dossier » (ou équivalente) des autres tables
-    for (const [t, m] of Object.entries(meta)) {
-      if (t === rep || t.startsWith("_grist")) continue;
-      const refs = Object.values(m.colonnes).filter(
-        (c) => c.type === `Ref:${rep}` && !c.isFormula && c.colId !== "Version" && /dossier/i.test(c.colId),
+    for (const [nomTable, metaTable] of Object.entries(meta)) {
+      if (nomTable === rep || nomTable.startsWith("_grist")) continue;
+      const refs = Object.values(metaTable.colonnes).filter(
+        (colonne) =>
+          colonne.type === `Ref:${rep}` &&
+          !colonne.isFormula &&
+          colonne.colId !== "Version" &&
+          /dossier/i.test(colonne.colId),
       );
       if (!refs.length) continue;
       let data;
       try {
-        data = await Donnees.lire(t);
+        data = await Donnees.lire(nomTable);
       } catch (_) {
         continue;
       }
-      let n = 0;
+      let nombre = 0;
       data.id.forEach((id, i) => {
-        const f = {};
-        refs.forEach((c) => {
-          if (refId(data[c.colId][i]) === src.id) f[c.colId] = cib.id;
+        const modifications = {};
+        refs.forEach((colonne) => {
+          if (refId(data[colonne.colId][i]) === src.id) modifications[colonne.colId] = cib.id;
         });
-        if (Object.keys(f).length) {
-          acts.push(["UpdateRecord", t, id, f]);
-          n++;
+        if (Object.keys(modifications).length) {
+          acts.push(["UpdateRecord", nomTable, id, modifications]);
+          nombre++;
         }
       });
-      if (n) liees.push(`${n} ligne(s) de « ${t} »`);
+      if (nombre) liees.push(`${nombre} ligne(s) de « ${nomTable} »`);
     }
     await Donnees.ecrire(acts);
     return { versions: src.lignes.length, liees, natures };
