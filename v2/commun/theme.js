@@ -16,48 +16,49 @@
   const media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
   const lireChoix = () => {
     try {
-      const v = localStorage.getItem(CLE);
-      return v === "light" || v === "dark" ? v : "auto";
+      const valeur = localStorage.getItem(CLE);
+      return valeur === "light" || valeur === "dark" ? valeur : "auto";
     } catch (_) {
       return "auto";
     }
   };
   // luminance relative d'une couleur CSS (rgb(), #hex) ; null si illisible
-  function luminance(c) {
-    c = String(c || "").trim();
-    if (!c) return null;
-    let r, g, b, m;
-    if ((m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c))) {
-      const h =
-        m[1].length === 3
-          ? m[1]
+  function luminance(couleur) {
+    couleur = String(couleur || "").trim();
+    if (!couleur) return null;
+    let rouge, vert, bleu, correspondance;
+    if ((correspondance = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(couleur))) {
+      const hexadecimal =
+        correspondance[1].length === 3
+          ? correspondance[1]
               .split("")
-              .map((x) => x + x)
+              .map((caractere) => caractere + caractere)
               .join("")
-          : m[1];
-      [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
-    } else if ((m = /rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/i.exec(c))) [r, g, b] = [m[1], m[2], m[3]].map(Number);
+          : correspondance[1];
+      [rouge, vert, bleu] = [0, 2, 4].map((i) => parseInt(hexadecimal.slice(i, i + 2), 16));
+    } else if ((correspondance = /rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/i.exec(couleur)))
+      [rouge, vert, bleu] = [correspondance[1], correspondance[2], correspondance[3]].map(Number);
     else return null;
-    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    return (0.2126 * rouge + 0.7152 * vert + 0.0722 * bleu) / 255;
   }
   // thème transmis par Grist : color-scheme en style en ligne, sinon couleur de texte ou de fond du thème Grist
   function themeGrist() {
-    const cs = (html.style.colorScheme || html.style.getPropertyValue("color-scheme") || "").toLowerCase();
-    if (/dark/.test(cs)) return "dark";
-    if (/light/.test(cs)) return "light";
-    const st = getComputedStyle(html);
-    for (const v of [
+    const schemaCouleur = (html.style.colorScheme || html.style.getPropertyValue("color-scheme") || "").toLowerCase();
+    if (/dark/.test(schemaCouleur)) return "dark";
+    if (/light/.test(schemaCouleur)) return "light";
+    const styleCalcule = getComputedStyle(html);
+    for (const variable of [
       "--grist-theme-page-bg",
       "--grist-theme-bg",
       "--grist-theme-page-panels-main-panel-bg",
       "--grist-theme-widget-bg",
     ]) {
-      const l = luminance(st.getPropertyValue(v));
-      if (l !== null) return l < 0.45 ? "dark" : "light";
+      const clarte = luminance(styleCalcule.getPropertyValue(variable));
+      if (clarte !== null) return clarte < 0.45 ? "dark" : "light";
     }
-    for (const v of ["--grist-theme-text", "--grist-theme-text-light"]) {
-      const l = luminance(st.getPropertyValue(v));
-      if (l !== null) return l > 0.55 ? "dark" : "light";
+    for (const variable of ["--grist-theme-text", "--grist-theme-text-light"]) {
+      const clarte = luminance(styleCalcule.getPropertyValue(variable));
+      if (clarte !== null) return clarte > 0.55 ? "dark" : "light";
     }
     return null;
   }
@@ -67,16 +68,16 @@
     return themeGrist() || (media && media.matches ? "dark" : "light");
   }
   function appliquer() {
-    const t = calculer();
-    if (html.getAttribute("data-theme") !== t) html.setAttribute("data-theme", t);
-    document.dispatchEvent(new CustomEvent("socle-theme", { detail: t }));
+    const theme = calculer();
+    if (html.getAttribute("data-theme") !== theme) html.setAttribute("data-theme", theme);
+    document.dispatchEvent(new CustomEvent("socle-theme", { detail: theme }));
   }
   // menus déroulants, cases et barres de défilement du navigateur assortis au thème (prime sur un style en ligne de Grist)
-  const st = document.createElement("style");
-  st.id = "socle-theme";
-  st.textContent =
+  const feuilleStyle = document.createElement("style");
+  feuilleStyle.id = "socle-theme";
+  feuilleStyle.textContent =
     ':root[data-theme="light"] { color-scheme: light !important; } :root[data-theme="dark"] { color-scheme: dark !important; }';
-  (document.head || html).appendChild(st);
+  (document.head || html).appendChild(feuilleStyle);
   appliquer();
   if (media) media.addEventListener ? media.addEventListener("change", appliquer) : media.addListener(appliquer);
   // Grist peut transmettre son thème après le chargement (style en ligne sur <html>, feuille de variables dans <head>)
@@ -94,15 +95,15 @@
     if (document.head) observer.observe(document.head, { childList: true, subtree: true, characterData: true });
   };
   surveiller();
-  window.addEventListener("storage", (e) => {
-    if (e.key === CLE) appliquer();
+  window.addEventListener("storage", (evenement) => {
+    if (evenement.key === CLE) appliquer();
   });
   window.SocleTheme = {
     choix: lireChoix,
     actuel: () => html.getAttribute("data-theme"),
-    choisir(v) {
+    choisir(valeur) {
       try {
-        if (v === "light" || v === "dark") localStorage.setItem(CLE, v);
+        if (valeur === "light" || valeur === "dark") localStorage.setItem(CLE, valeur);
         else localStorage.removeItem(CLE);
       } catch (_) {
         /* stockage indisponible */
@@ -110,21 +111,21 @@
       appliquer();
     },
     // bouton ◐ : automatique → clair → sombre → automatique
-    bouton(el) {
+    bouton(bouton) {
       const libelles = {
         auto: "Thème : automatique (Grist, navigateur)",
         light: "Thème : clair",
         dark: "Thème : sombre",
       };
       const maj = () => {
-        const c = lireChoix();
-        el.textContent = c === "auto" ? "◐" : c === "dark" ? "☾" : "☀";
-        el.title = `${libelles[c]} — cliquer pour changer`;
-        el.setAttribute("aria-label", el.title);
+        const choix = lireChoix();
+        bouton.textContent = choix === "auto" ? "◐" : choix === "dark" ? "☾" : "☀";
+        bouton.title = `${libelles[choix]} — cliquer pour changer`;
+        bouton.setAttribute("aria-label", bouton.title);
       };
-      el.addEventListener("click", () => {
-        const c = lireChoix();
-        this.choisir(c === "auto" ? "light" : c === "light" ? "dark" : "auto");
+      bouton.addEventListener("click", () => {
+        const choix = lireChoix();
+        this.choisir(choix === "auto" ? "light" : choix === "light" ? "dark" : "auto");
         maj();
       });
       maj();
