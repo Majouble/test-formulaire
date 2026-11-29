@@ -19,7 +19,13 @@
                                                ligne absente du référentiel (jamais importée) : rien à écrire
        siege         { id, site?, suggestion } Siège (site choisi dans le bandeau si l'action n'en désigne pas)
        position      { objet, id, lat?, lon? } Latitude / Longitude (clic sur la carte si l'action n'en donne pas)
-       maj           { objet, id, champ, valeur } un champ ; la valeur retenue, si elle est saisie, l'emporte
+       maj           { objet, id, champ, valeur, avant? } un champ ; la valeur retenue, si elle est saisie, l'emporte ;
+                                               avec « avant » (valeur de la cellule quand la proposition a été faite) : si la
+                                               cellule a changé depuis, rien n'est écrit et le point demande une valeur retenue
+       fusion        { objet: "site", garde, autres } sites en double : les autres désactivés (statut Fusionné, Remplacé
+                                               par le site gardé), leurs noms ajoutés aux Autres noms du site gardé, ses
+                                               coordonnées reprises s'il n'en a pas, références (signalements, liaisons,
+                                               unités Atlas, sièges…) reportées sur le site gardé
        uai           { id, uai }               UAI ajouté à la liste de l'établissement
        confirmer     { id }                    rien à écrire (le référentiel porte déjà la proposition)
        campus        { id, nom, nomAPreciser, type, commune, lat, lon, surface, sites }
@@ -99,6 +105,7 @@
     uai: "UAI ajouté",
     confirmer: "confirmation",
     campus: "campus",
+    fusion: "sites fusionnés",
   };
   const PAGE = 40,
     PAGE_G = 15,
@@ -179,6 +186,7 @@
         acadE: new Map(),
         site: new Map(),
         codeSite: new Map(),
+        sitesDoubles: new Set(),
       };
     const colonneCodeEtab = colCode(donneesEtab, /^ETAB-[A-Z]{0,2}\d+$/);
     if (colonneCodeEtab)
@@ -222,6 +230,7 @@
         const k = String((donneesSites[ctx.cols.id] || [])[i] ?? "").trim();
         if (k) {
           if (!indexCodes.site.has(k)) indexCodes.site.set(k, rid);
+          else indexCodes.sitesDoubles.add(k); // identifiant porté par plusieurs lignes : la file ne peut pas choisir
           indexCodes.codeSite.set(rid, k);
         }
       });
@@ -1113,17 +1122,30 @@
     const resoudreSite = (code) => {
       const identifiant = indexCodes.site.get(code);
       if (identifiant == null) throw new Error(`${code} absent du référentiel des sites`);
+      if (indexCodes.sitesDoubles && indexCodes.sitesDoubles.has(code))
+        throw new Error(
+          `${code} est porté par plusieurs lignes du référentiel des sites : corrigez d'abord l'identifiant`,
+        );
       return identifiant;
     };
+    // tables lues une fois par préparation (valeur actuelle d'une cellule, sites à fusionner)
+    const tablesLues = new Map();
+    const lireTable = async (table) => {
+      if (!tablesLues.has(table)) tablesLues.set(table, await grist.docApi.fetchTable(table));
+      return tablesLues.get(table);
+    };
+    const texteCellule = (valeur) => (valeur == null ? "" : String(valeur).trim());
     const champsE = new Map(),
       champsS = new Map(),
       vers = new Map(),
+      versSites = new Map(),
       choix = [],
       acceptees = [],
       erreurs = [];
     let absents = 0;
     const maj = (modifs, rid, champs) => modifs.set(rid, Object.assign(modifs.get(rid) || {}, champs));
     const cRemp = colRe(tableEtab, /^remplace_?par$/i, `Ref:${tableEtab}`),
+      cRempSite = tableSites ? colRe(tableSites, /^remplace_?par$/i, `Ref:${tableSites}`) : null,
       cSiege = tableSites ? colRe(tableEtab, /^siege$/i, `Ref:${tableSites}`) : null;
     const campus = await preparerCampus(lignes, resoudreSite, erreurs),
       cCampus = tableSites
@@ -1209,13 +1231,19 @@
           if (!colonne) throw new Error(`colonne « ${action.champ} » absente`);
           const valeur = ligne.valeur !== "" && ligne.valeur != null ? ligne.valeur : action.valeur;
           if (valeur == null || valeur === "") throw new Error(`choisissez la valeur de « ${action.champ} »`);
-          const val = convertir(colonne, valeur);
+          const val = convertir(colonne, valeur),
+            ligneCible = action.objet === "site" ? resoudreSite(action.id) : resoudreEtab(action.id);
+          // proposition faite sur une valeur qui a changé depuis : on n'écrase pas, sauf valeur retenue saisie
+          if ("avant" in action && !(ligne.valeur !== "" && ligne.valeur != null)) {
+            const donnees = await lireTable(table),
+              actuelle = texteCellule((donnees[colonne.colId] || [])[donnees.id.indexOf(ligneCible)]);
+            if (actuelle !== texteCellule(action.avant) && actuelle !== texteCellule(val))
+              throw new Error(
+                `« ${action.champ} » a changé depuis la proposition (${actuelle ? `« ${actuelle} »` : "vide"} dans le référentiel, ${texteCellule(action.avant) ? `« ${texteCellule(action.avant)} »` : "vide"} alors) : saisissez la valeur retenue pour confirmer`,
+              );
+          }
           if (/^Choice/.test(colonne.type)) choix.push([table, colonne.colId, val]);
-          maj(
-            action.objet === "site" ? champsS : champsE,
-            action.objet === "site" ? resoudreSite(action.id) : resoudreEtab(action.id),
-            { [colonne.colId]: val },
-          );
+          maj(action.objet === "site" ? champsS : champsE, ligneCible, { [colonne.colId]: val });
         } else if (action.op === "uai") {
           const colonne = colChamp(tableEtab, "UAI") || colChamp(tableEtab, "Identifiant(s) UAI");
           if (!colonne) throw new Error("colonne UAI absente");
@@ -1227,6 +1255,68 @@
             maj(champsE, etablissement, {
               [colonne.colId]: [...uaiActuels, action.uai].join(act.includes(";") ? "; " : ", "),
             });
+        } else if (action.op === "fusion") {
+          if (action.objet !== "site" || !tableSites) throw new Error("fusion : seuls les sites se fusionnent ici");
+          const garde = resoudreSite(action.garde),
+            autres = [...new Set((action.autres || []).map(resoudreSite))].filter(
+              (identifiant) => identifiant !== garde,
+            );
+          if (!autres.length) throw new Error("fusion : aucun autre site à fusionner");
+          const donnees = await lireTable(tableSites),
+            valeurDe = (colonne, identifiant) =>
+              colonne && donnees[colonne] ? donnees[colonne][donnees.id.indexOf(identifiant)] : null,
+            enAttente = (identifiant, colonne) => (champsS.get(identifiant) || {})[colonne];
+          if (
+            colonnesSites.actif &&
+            valeurDe(colonnesSites.actif, garde) === false &&
+            enAttente(garde, colonnesSites.actif) !== true
+          )
+            throw new Error(`${action.garde} est désactivé : réactivez-le ou gardez un autre site`);
+          // noms des sites fusionnés : nom d'usage, autres noms, nom (s'il n'est pas un simple « Site de … »)
+          const colNoms = colonnesSites.autres || colonnesSites.mots;
+          if (colNoms) {
+            const separateur = colonnesSites.autres ? " | " : ", ",
+              decouper = (texte) =>
+                texteCellule(texte)
+                  .split(colonnesSites.autres ? /\s*\|\s*/ : /\s*,\s*/)
+                  .filter(Boolean),
+              colUsage = colChamp(tableSites, "Nom d'usage"),
+              noms = decouper(enAttente(garde, colNoms) ?? valeurDe(colNoms, garde));
+            const vus = new Set(noms.map(norm));
+            for (const autre of autres)
+              [
+                colUsage ? valeurDe(colUsage.colId, autre) : null,
+                ...decouper(valeurDe(colNoms, autre)),
+                valeurDe(colonnesSites.nom, autre),
+              ]
+                .map(texteCellule)
+                .filter((nom) => nom && !/^site\b/i.test(nom))
+                .forEach((nom) => {
+                  if (!vus.has(norm(nom))) {
+                    vus.add(norm(nom));
+                    noms.push(nom);
+                  }
+                });
+            maj(champsS, garde, { [colNoms]: noms.join(separateur) });
+          }
+          // coordonnées reprises d'un site fusionné si le site gardé n'en a pas
+          if (colonnesSites.lat && colonnesSites.lon && valeurDe(colonnesSites.lat, garde) == null) {
+            const avecCoord = autres.find((autre) => valeurDe(colonnesSites.lat, autre) != null);
+            if (avecCoord != null)
+              maj(champsS, garde, {
+                [colonnesSites.lat]: valeurDe(colonnesSites.lat, avecCoord),
+                [colonnesSites.lon]: valeurDe(colonnesSites.lon, avecCoord),
+              });
+          }
+          if (colonnesSites.statut) choix.push([tableSites, colonnesSites.statut, "Fusionné"]);
+          for (const autre of autres) {
+            maj(champsS, autre, {
+              ...(colonnesSites.actif ? { [colonnesSites.actif]: false } : {}),
+              ...(colonnesSites.statut ? { [colonnesSites.statut]: "Fusionné" } : {}),
+              ...(cRempSite ? { [cRempSite]: garde } : {}),
+            });
+            versSites.set(autre, garde);
+          }
         } else if (action.op === "confirmer") {
           resoudreEtab(action.id);
         } else if (action.op === "campus") {
@@ -1268,6 +1358,23 @@
             action[3][colonnesSites.comp] = 0;
         });
       }
+      acts.push(...actionsReport);
+    }
+    // références vers les sites fusionnés : signalements, liaisons, unités Atlas, sièges, sites déjà fusionnés en eux…
+    if (versSites.size) {
+      // fusions en chaîne dans le même lot (A dans B, B dans C) : chacun vers le dernier site gardé
+      const finale = (identifiant) => {
+        const vus = new Set();
+        while (versSites.has(identifiant) && !vus.has(identifiant)) {
+          vus.add(identifiant);
+          identifiant = versSites.get(identifiant);
+        }
+        return identifiant;
+      };
+      for (const cle of versSites.keys()) versSites.set(cle, finale(cle));
+      const refs = await window.References.chercher(file.meta, tableSites, new Set(versSites.keys()));
+      const actionsReport = window.References.actions(refs, versSites);
+      nRefs += actionsReport.length;
       acts.push(...actionsReport);
     }
     return { acts, ok: acceptees, erreurs, nRefs, absents };
