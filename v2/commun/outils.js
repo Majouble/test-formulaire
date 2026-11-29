@@ -33,15 +33,15 @@
   "use strict";
 
   const ENTITES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITES[c]);
+  const esc = (chaine) => String(chaine ?? "").replace(/[&<>"']/g, (caractere) => ENTITES[caractere]);
 
   const $ = (id) => document.getElementById(id);
 
   const stockage = {
     lire(cle, defaut = null) {
       try {
-        const v = localStorage.getItem(cle);
-        return v === null ? defaut : v;
+        const valeur = localStorage.getItem(cle);
+        return valeur === null ? defaut : valeur;
       } catch (_) {
         return defaut; // stockage indisponible
       }
@@ -55,8 +55,8 @@
     },
     lireJSON(cle, defaut = null) {
       try {
-        const v = JSON.parse(localStorage.getItem(cle));
-        return v ?? defaut;
+        const valeur = JSON.parse(localStorage.getItem(cle));
+        return valeur ?? defaut;
       } catch (_) {
         return defaut; // stockage indisponible ou contenu illisible
       }
@@ -68,16 +68,21 @@
 
   /* ---------- Dates à l'heure de Paris ---------- */
   const FUSEAU = "Europe/Paris";
-  function enDate(v) {
-    if (v == null || v === "") return null;
-    const d = v instanceof Date ? v : typeof v === "number" ? new Date(Math.abs(v) < 1e11 ? v * 1000 : v) : new Date(v);
-    return isNaN(d) ? null : d;
+  function enDate(valeur) {
+    if (valeur == null || valeur === "") return null;
+    const date =
+      valeur instanceof Date
+        ? valeur
+        : typeof valeur === "number"
+          ? new Date(Math.abs(valeur) < 1e11 ? valeur * 1000 : valeur)
+          : new Date(valeur);
+    return isNaN(date) ? null : date;
   }
-  const texte = (methode) => (v, options) => {
-    const d = enDate(v);
-    return d ? d[methode]("fr-FR", { ...options, timeZone: FUSEAU }) : "";
+  const texte = (methode) => (valeur, options) => {
+    const date = enDate(valeur);
+    return date ? date[methode]("fr-FR", { ...options, timeZone: FUSEAU }) : "";
   };
-  const deux = (n) => String(n).padStart(2, "0");
+  const deux = (nombre) => String(nombre).padStart(2, "0");
   const decoupeur = new Intl.DateTimeFormat("en-GB", {
     timeZone: FUSEAU,
     year: "numeric",
@@ -88,38 +93,59 @@
     second: "2-digit",
     hourCycle: "h23",
   });
-  function parties(v) {
-    const d = enDate(v);
-    if (!d) return null;
-    const p = Object.fromEntries(decoupeur.formatToParts(d).map((x) => [x.type, Number(x.value)]));
-    const r = { annee: p.year, mois: p.month, jour: p.day, heures: p.hour % 24, minutes: p.minute, secondes: p.second };
-    r.jourSemaine = new Date(Date.UTC(r.annee, r.mois - 1, r.jour)).getUTCDay();
-    return r;
+  function parties(valeur) {
+    const date = enDate(valeur);
+    if (!date) return null;
+    const morceaux = Object.fromEntries(
+      decoupeur.formatToParts(date).map((morceau) => [morceau.type, Number(morceau.value)]),
+    );
+    const resultat = {
+      annee: morceaux.year,
+      mois: morceaux.month,
+      jour: morceaux.day,
+      heures: morceaux.hour % 24,
+      minutes: morceaux.minute,
+      secondes: morceaux.second,
+    };
+    resultat.jourSemaine = new Date(Date.UTC(resultat.annee, resultat.mois - 1, resultat.jour)).getUTCDay();
+    return resultat;
   }
-  const jour = (v) => {
-    const p = parties(v);
-    return p ? `${p.annee}-${deux(p.mois)}-${deux(p.jour)}` : "";
+  const jour = (valeur) => {
+    const partiesDate = parties(valeur);
+    return partiesDate ? `${partiesDate.annee}-${deux(partiesDate.mois)}-${deux(partiesDate.jour)}` : "";
   };
   // écart entre l'heure de Paris et UTC au moment donné (ms) : 1 h en hiver, 2 h en été
-  function decalage(ms) {
-    const p = parties(ms);
-    return Date.UTC(p.annee, p.mois - 1, p.jour, p.heures, p.minutes, p.secondes) - Math.floor(ms / 1000) * 1000;
+  function decalage(instantMs) {
+    const partiesDate = parties(instantMs);
+    return (
+      Date.UTC(
+        partiesDate.annee,
+        partiesDate.mois - 1,
+        partiesDate.jour,
+        partiesDate.heures,
+        partiesDate.minutes,
+        partiesDate.secondes,
+      ) -
+      Math.floor(instantMs / 1000) * 1000
+    );
   }
-  function instant(jourIso, h = 0, min = 0) {
-    const [a, m, j] = String(jourIso).split("-").map(Number);
-    const commeUTC = Date.UTC(a, m - 1, j, h, min);
-    const t = commeUTC - decalage(commeUTC);
-    return commeUTC - decalage(t); // second calcul : juste aussi autour des changements d'heure
+  function instant(jourIso, heures = 0, min = 0) {
+    const [annee, mois, j] = String(jourIso).split("-").map(Number);
+    const commeUTC = Date.UTC(annee, mois - 1, j, heures, min);
+    const premierInstant = commeUTC - decalage(commeUTC);
+    return commeUTC - decalage(premierInstant); // second calcul : juste aussi autour des changements d'heure
   }
-  function valeurChamp(v, avecHeure) {
-    const p = parties(v);
-    if (!p) return "";
-    const j = `${p.annee}-${deux(p.mois)}-${deux(p.jour)}`;
-    return avecHeure ? `${j}T${deux(p.heures)}:${deux(p.minutes)}` : j;
+  function valeurChamp(valeur, avecHeure) {
+    const partiesDate = parties(valeur);
+    if (!partiesDate) return "";
+    const j = `${partiesDate.annee}-${deux(partiesDate.mois)}-${deux(partiesDate.jour)}`;
+    return avecHeure ? `${j}T${deux(partiesDate.heures)}:${deux(partiesDate.minutes)}` : j;
   }
   function depuisChamp(texteChamp) {
-    const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?/.exec(String(texteChamp || ""));
-    return m ? instant(m[1], Number(m[2] || 0), Number(m[3] || 0)) : null;
+    const correspondance = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?/.exec(String(texteChamp || ""));
+    return correspondance
+      ? instant(correspondance[1], Number(correspondance[2] || 0), Number(correspondance[3] || 0))
+      : null;
   }
   const dates = {
     FUSEAU,
