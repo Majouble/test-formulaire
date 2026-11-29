@@ -68,15 +68,15 @@
   ];
   const SANS_VALEUR = new Set(["empty", "nempty", "true", "false"]);
 
-  const normaliser = (s) =>
-    String(s ?? "")
+  const normaliser = (texte) =>
+    String(texte ?? "")
       .normalize("NFD")
       .replace(/[̀-ͯ]/g, "")
       .toLowerCase()
       .trim();
-  const libelleDe = (liste, id) => (liste.find((x) => x[0] === id) || liste[0])[1];
-  const sansValeur = (op) => SANS_VALEUR.has(op);
-  const avecColonneMesure = (m) => m !== "jours" && m !== "lignes";
+  const libelleDe = (liste, id) => (liste.find((paire) => paire[0] === id) || liste[0])[1];
+  const sansValeur = (operateur) => SANS_VALEUR.has(operateur);
+  const avecColonneMesure = (mesure) => mesure !== "jours" && mesure !== "lignes";
 
   function nouveau() {
     return {
@@ -92,82 +92,85 @@
     };
   }
   // filtre enregistré (toute version) → filtre complet ; reprise des opérateurs d'avant la 2.55
-  function reprendre(f) {
-    const o = Object.assign(nouveau(), f || {});
-    if (o.texte !== undefined && f.val === undefined) {
-      const t = String(o.texte || "");
+  function reprendre(filtre) {
+    const complet = Object.assign(nouveau(), filtre || {});
+    if (complet.texte !== undefined && filtre.val === undefined) {
+      const texteAncien = String(complet.texte || "");
       const ancien = {
         contient: ["contains", "une"],
-        egal: [t.includes(";") ? "in" : "eq", "une"],
+        egal: [texteAncien.includes(";") ? "in" : "eq", "une"],
         exclut: ["contains", "jamais"],
         rempli: ["nempty", "une"],
         vide: ["nempty", "jamais"],
-      }[o.op];
+      }[complet.op];
       if (ancien) {
-        o.op = ancien[0];
-        o.portee = ancien[1];
+        complet.op = ancien[0];
+        complet.portee = ancien[1];
       }
-      o.val = t;
+      complet.val = texteAncien;
     }
-    delete o.texte;
-    if (!OPERATEURS.some((x) => x[0] === o.op)) o.op = "contains";
-    if (!PORTEES.some((x) => x[0] === o.portee)) o.portee = "une";
-    return o;
+    delete complet.texte;
+    if (!OPERATEURS.some((paire) => paire[0] === complet.op)) complet.op = "contains";
+    if (!PORTEES.some((paire) => paire[0] === complet.portee)) complet.portee = "une";
+    return complet;
   }
-  const conditionComplete = (f) => !!f.col && (sansValeur(f.op) || String(f.val ?? "").trim() !== "");
-  const comptageComplet = (f) =>
-    f.portee === "compter" &&
-    String(f.seuil ?? "").trim() !== "" &&
-    Number.isFinite(Number(String(f.seuil).replace(",", "."))) &&
-    (!avecColonneMesure(f.mesure) || !!f.colMesure);
+  const conditionComplete = (filtre) =>
+    !!filtre.col && (sansValeur(filtre.op) || String(filtre.val ?? "").trim() !== "");
+  const comptageComplet = (filtre) =>
+    filtre.portee === "compter" &&
+    String(filtre.seuil ?? "").trim() !== "" &&
+    Number.isFinite(Number(String(filtre.seuil).replace(",", "."))) &&
+    (!avecColonneMesure(filtre.mesure) || !!filtre.colMesure);
   // filtre pris en compte : une condition complète, ou un comptage complet (qui peut porter sur toutes les lignes)
-  const actif = (f) =>
-    f.portee === "compter" ? comptageComplet(f) && (!f.col || conditionComplete(f)) : conditionComplete(f);
+  const actif = (filtre) =>
+    filtre.portee === "compter"
+      ? comptageComplet(filtre) && (!filtre.col || conditionComplete(filtre))
+      : conditionComplete(filtre);
 
-  function libelle(f, nom) {
-    const cond = f.col
-      ? `« ${nom(f.col)} » ${libelleDe(OPERATEURS, f.op)}${sansValeur(f.op) ? "" : ` « ${String(f.val).trim()} »`}`
+  function libelle(filtre, nom) {
+    const cond = filtre.col
+      ? `« ${nom(filtre.col)} » ${libelleDe(OPERATEURS, filtre.op)}${sansValeur(filtre.op) ? "" : ` « ${String(filtre.val).trim()} »`}`
       : "toutes les lignes";
     const portee =
-      f.portee === "compter"
-        ? `${libelleDe(MESURES, f.mesure)}${avecColonneMesure(f.mesure) ? ` « ${nom(f.colMesure)} »` : ""} ${libelleDe(COMPARAISONS, f.cmp)} ${f.seuil}`
-        : libelleDe(PORTEES, f.portee);
-    return `${cond}, ${portee}${f.versions === "derniere" ? " (dernière version de chaque dossier)" : ""}`;
+      filtre.portee === "compter"
+        ? `${libelleDe(MESURES, filtre.mesure)}${avecColonneMesure(filtre.mesure) ? ` « ${nom(filtre.colMesure)} »` : ""} ${libelleDe(COMPARAISONS, filtre.cmp)} ${filtre.seuil}`
+        : libelleDe(PORTEES, filtre.portee);
+    return `${cond}, ${portee}${filtre.versions === "derniere" ? " (dernière version de chaque dossier)" : ""}`;
   }
 
   // ---------- condition sur une ligne (même lecture que le tableau de bord) ----------
-  function nombreDe(s) {
-    const n = Number(String(s).replace(/\s/g, "").replace(",", "."));
-    return String(s).trim() !== "" && Number.isFinite(n) ? n : NaN;
+  function nombreDe(valeur) {
+    const nombre = Number(String(valeur).replace(/\s/g, "").replace(",", "."));
+    return String(valeur).trim() !== "" && Number.isFinite(nombre) ? nombre : NaN;
   }
-  function comparer(a, b) {
+  function comparer(valeurA, valeurB) {
     // nombres si possible, dates ISO ou texte sinon
-    const x = typeof a === "number" ? a : nombreDe(a),
-      y = nombreDe(b);
-    if (!isNaN(x) && !isNaN(y)) return x - y;
-    return normaliser(a).localeCompare(normaliser(b), "fr");
+    const nombreA = typeof valeurA === "number" ? valeurA : nombreDe(valeurA),
+      nombreB = nombreDe(valeurB);
+    if (!isNaN(nombreA) && !isNaN(nombreB)) return nombreA - nombreB;
+    return normaliser(valeurA).localeCompare(normaliser(valeurB), "fr");
   }
-  function verifieLigne(f, r, ctx) {
-    if (!f.col) return true;
-    const elements = ctx.elements(f.col, r).map(normaliser),
-      texte = normaliser(ctx.texte(f.col, r));
+  function verifieLigne(filtre, ligne, ctx) {
+    if (!filtre.col) return true;
+    const elements = ctx.elements(filtre.col, ligne).map(normaliser),
+      texte = normaliser(ctx.texte(filtre.col, ligne));
     const vide = !texte && !elements.length;
     // « a ; b » : l'une ou l'autre valeur (est égal à, contient) ; aucune des deux (est différent de, ne contient pas)
-    const alt = String(f.val ?? "")
+    const alt = String(filtre.val ?? "")
       .split(";")
       .map(normaliser)
       .filter(Boolean);
-    const egal = alt.some((a) => elements.includes(a) || texte === a),
-      contient = alt.some((a) => texte.includes(a));
-    switch (f.op) {
+    const egal = alt.some((valeurCherchee) => elements.includes(valeurCherchee) || texte === valeurCherchee),
+      contient = alt.some((valeurCherchee) => texte.includes(valeurCherchee));
+    switch (filtre.op) {
       case "empty":
         return vide;
       case "nempty":
         return !vide;
       case "true":
       case "false": {
-        const t = ["oui", "vrai", "true", "yes", "x", "1"].includes(texte) || ctx.nombre(f.col, r) > 0;
-        return f.op === "true" ? t : !t;
+        const coche = ["oui", "vrai", "true", "yes", "x", "1"].includes(texte) || ctx.nombre(filtre.col, ligne) > 0;
+        return filtre.op === "true" ? coche : !coche;
       }
       case "eq":
       case "in":
@@ -181,66 +184,72 @@
       default: {
         // gt ge lt le : nombre, date (jour de la colonne) ou texte
         if (vide) return false;
-        const a = ctx.estDate(f.col)
-          ? ctx.jour(r, f.col)
-          : isNaN(ctx.nombre(f.col, r))
-            ? ctx.texte(f.col, r)
-            : ctx.nombre(f.col, r);
-        const d = comparer(a, f.val);
-        return f.op === "gt" ? d > 0 : f.op === "ge" ? d >= 0 : f.op === "lt" ? d < 0 : d <= 0;
+        const valeurLigne = ctx.estDate(filtre.col)
+          ? ctx.jour(ligne, filtre.col)
+          : isNaN(ctx.nombre(filtre.col, ligne))
+            ? ctx.texte(filtre.col, ligne)
+            : ctx.nombre(filtre.col, ligne);
+        const ecart = comparer(valeurLigne, filtre.val);
+        return filtre.op === "gt"
+          ? ecart > 0
+          : filtre.op === "ge"
+            ? ecart >= 0
+            : filtre.op === "lt"
+              ? ecart < 0
+              : ecart <= 0;
       }
     }
   }
 
   // ---------- filtre sur un regroupement : { ok, valeur } (valeur : résultat du comptage, sinon null) ----------
-  function evaluer(f, lignes, ctx) {
-    const prises = f.versions === "derniere" ? lignes.filter((r) => ctx.estDerniere(r)) : lignes;
-    const vraies = prises.filter((r) => verifieLigne(f, r, ctx));
-    if (f.portee === "jamais") return { ok: !vraies.length, valeur: null };
-    if (f.portee === "toutes") return { ok: prises.length > 0 && vraies.length === prises.length, valeur: null };
-    if (f.portee !== "compter") return { ok: vraies.length > 0, valeur: null };
+  function evaluer(filtre, lignes, ctx) {
+    const prises = filtre.versions === "derniere" ? lignes.filter((ligne) => ctx.estDerniere(ligne)) : lignes;
+    const vraies = prises.filter((ligne) => verifieLigne(filtre, ligne, ctx));
+    if (filtre.portee === "jamais") return { ok: !vraies.length, valeur: null };
+    if (filtre.portee === "toutes") return { ok: prises.length > 0 && vraies.length === prises.length, valeur: null };
+    if (filtre.portee !== "compter") return { ok: vraies.length > 0, valeur: null };
     let valeur;
-    if (f.mesure === "lignes") valeur = vraies.length;
-    else if (f.mesure === "jours") valeur = new Set(vraies.map((r) => ctx.jour(r)).filter(Boolean)).size;
-    else if (f.mesure === "distinct") {
-      const s = new Set();
-      vraies.forEach((r) =>
-        ctx.elements(f.colMesure, r).forEach((e) => {
-          if (String(e).trim()) s.add(normaliser(e));
+    if (filtre.mesure === "lignes") valeur = vraies.length;
+    else if (filtre.mesure === "jours") valeur = new Set(vraies.map((ligne) => ctx.jour(ligne)).filter(Boolean)).size;
+    else if (filtre.mesure === "distinct") {
+      const valeursDistinctes = new Set();
+      vraies.forEach((ligne) =>
+        ctx.elements(filtre.colMesure, ligne).forEach((element) => {
+          if (String(element).trim()) valeursDistinctes.add(normaliser(element));
         }),
       );
-      valeur = s.size;
+      valeur = valeursDistinctes.size;
     } else {
-      const n = vraies.map((r) => ctx.nombre(f.colMesure, r)).filter((x) => !isNaN(x));
+      const nombres = vraies.map((ligne) => ctx.nombre(filtre.colMesure, ligne)).filter((nombre) => !isNaN(nombre));
       valeur =
-        f.mesure === "sum"
-          ? n.reduce((a, b) => a + b, 0)
-          : !n.length
+        filtre.mesure === "sum"
+          ? nombres.reduce((cumul, nombre) => cumul + nombre, 0)
+          : !nombres.length
             ? NaN
-            : f.mesure === "avg"
-              ? n.reduce((a, b) => a + b, 0) / n.length
-              : f.mesure === "min"
-                ? Math.min(...n)
-                : Math.max(...n);
+            : filtre.mesure === "avg"
+              ? nombres.reduce((cumul, nombre) => cumul + nombre, 0) / nombres.length
+              : filtre.mesure === "min"
+                ? Math.min(...nombres)
+                : Math.max(...nombres);
     }
-    const s = nombreDe(f.seuil),
-      d = valeur - s;
-    const ok =
+    const seuil = nombreDe(filtre.seuil),
+      ecart = valeur - seuil;
+    const conforme =
       !isNaN(valeur) &&
-      (f.cmp === "gt"
-        ? d > 0
-        : f.cmp === "eq"
-          ? Math.abs(d) < 1e-9
-          : f.cmp === "le"
-            ? d <= 0
-            : f.cmp === "lt"
-              ? d < 0
-              : d >= 0);
-    return { ok, valeur };
+      (filtre.cmp === "gt"
+        ? ecart > 0
+        : filtre.cmp === "eq"
+          ? Math.abs(ecart) < 1e-9
+          : filtre.cmp === "le"
+            ? ecart <= 0
+            : filtre.cmp === "lt"
+              ? ecart < 0
+              : ecart >= 0);
+    return { ok: conforme, valeur };
   }
 
   // ---------- combinaison : formule « 1 ET (2 OU NON 3) » (numéros des filtres actifs, F1 = 1) ----------
-  function analyser(src, n) {
+  function analyser(src, nombreFiltres) {
     const jetons =
       String(src || "")
         .toUpperCase()
@@ -249,70 +258,70 @@
     let i = 0;
     const voir = () => jetons[i],
       prendre = () => jetons[i++];
-    const estEt = (t) => ["ET", "AND", "&", "&&"].includes(t),
-      estOu = (t) => ["OU", "OR", "|", "||"].includes(t),
-      estNon = (t) => ["NON", "NOT", "!"].includes(t);
+    const estEt = (jeton) => ["ET", "AND", "&", "&&"].includes(jeton),
+      estOu = (jeton) => ["OU", "OR", "|", "||"].includes(jeton),
+      estNon = (jeton) => ["NON", "NOT", "!"].includes(jeton);
     function primaire() {
-      const t = prendre();
-      if (t === undefined) throw new Error("formule incomplète");
-      if (t === "(") {
-        const e = ou();
+      const jeton = prendre();
+      if (jeton === undefined) throw new Error("formule incomplète");
+      if (jeton === "(") {
+        const expression = analyserOu();
         if (prendre() !== ")") throw new Error("parenthèse non fermée");
-        return e;
+        return expression;
       }
-      if (estNon(t)) return { non: primaire() };
-      if (/^\d+$/.test(t)) {
-        const k = +t;
-        if (k < 1 || k > n) throw new Error(`le filtre ${k} n'existe pas`);
+      if (estNon(jeton)) return { non: primaire() };
+      if (/^\d+$/.test(jeton)) {
+        const k = +jeton;
+        if (k < 1 || k > nombreFiltres) throw new Error(`le filtre ${k} n'existe pas`);
         return { k };
       }
-      throw new Error(`« ${t} » inattendu`);
+      throw new Error(`« ${jeton} » inattendu`);
     }
-    function et() {
-      let a = primaire();
+    function analyserEt() {
+      let gauche = primaire();
       while (estEt(voir())) {
         prendre();
-        a = { et: [a, primaire()] };
+        gauche = { et: [gauche, primaire()] };
       }
-      return a;
+      return gauche;
     }
-    function ou() {
-      let a = et();
+    function analyserOu() {
+      let gauche = analyserEt();
       while (estOu(voir())) {
         prendre();
-        a = { ou: [a, et()] };
+        gauche = { ou: [gauche, analyserEt()] };
       }
-      return a;
+      return gauche;
     }
     if (!jetons.length) throw new Error("formule vide");
-    const arbre = ou();
+    const arbre = analyserOu();
     if (i < jetons.length) throw new Error(`« ${jetons[i]} » inattendu`);
     return arbre;
   }
-  function erreurFormule(src, n) {
+  function erreurFormule(src, nombreFiltres) {
     try {
-      analyser(src, n);
+      analyser(src, nombreFiltres);
       return "";
-    } catch (e) {
-      return e.message;
+    } catch (erreur) {
+      return erreur.message;
     }
   }
   // resultats : tableau de booléens, rangé par numéro de filtre (resultats[k - 1] pour Fk ; undefined = filtre inactif)
   function combiner(combinaison, formule, resultats) {
-    const actifs = resultats.filter((x) => x !== undefined);
+    const actifs = resultats.filter((resultat) => resultat !== undefined);
     if (!actifs.length) return true;
     if (combinaison === "autonome") return actifs.some(Boolean);
     if (combinaison === "formule" && !erreurFormule(formule, resultats.length)) {
-      const calcul = (a) =>
-        a.non
-          ? !calcul(a.non)
-          : a.et
-            ? calcul(a.et[0]) && calcul(a.et[1])
-            : a.ou
-              ? calcul(a.ou[0]) || calcul(a.ou[1])
-              : resultats[a.k - 1] === undefined
+      const calcul = (noeud) =>
+        noeud.non
+          ? !calcul(noeud.non)
+          : noeud.et
+            ? calcul(noeud.et[0]) && calcul(noeud.et[1])
+            : noeud.ou
+              ? calcul(noeud.ou[0]) || calcul(noeud.ou[1])
+              : resultats[noeud.k - 1] === undefined
                 ? true
-                : resultats[a.k - 1]; // filtre incomplet : sans effet
+                : resultats[noeud.k - 1]; // filtre incomplet : sans effet
       return calcul(analyser(formule, resultats.length));
     }
     return actifs.every(Boolean); // cascade, ou formule à corriger (en attendant : tous les filtres)
