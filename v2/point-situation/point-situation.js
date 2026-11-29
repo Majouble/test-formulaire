@@ -2,13 +2,13 @@
 /* global creerSource, DEFAUT_COLONNES, DEFAUT_SECTIONS, lireRegles, DEFAUT_TRI, assemblerPoint, echap, sectionsHTML, sectionsXML -- commun/point-moteur.js */
 /* ======================= widget Grist ======================= */
 const { $ } = Outils;
-const etat = (t, cls) => {
-  $("etat").textContent = t;
+const etat = (message, cls) => {
+  $("etat").textContent = message;
   $("etat").className = cls || "";
 };
 // champs « date et heure » : affichés et lus à l'heure de Paris
-const enLocal = (d) => Outils.dates.valeurChamp(d, true);
-const champDate = (v) => (v ? new Date(Outils.dates.depuisChamp(v)) : null);
+const enLocal = (date) => Outils.dates.valeurChamp(date, true);
+const champDate = (valeur) => (valeur ? new Date(Outils.dates.depuisChamp(valeur)) : null);
 let options = {},
   modeleLocal = null,
   point = null;
@@ -25,7 +25,7 @@ let psPublie = null,
 const CFG_PS = { Colonnes_point: "colonnes", Sections_point: "sections", Tri_point: "tri" };
 async function lireConfigTable(nom) {
   if (psPublie && CFG_PS[nom] && Array.isArray(psPublie[CFG_PS[nom]]))
-    return psPublie[CFG_PS[nom]].map((r, i) => ({ ...r, Ordre: i + 1, Actif: r.Actif !== false }));
+    return psPublie[CFG_PS[nom]].map((ligne, i) => ({ ...ligne, Ordre: i + 1, Actif: ligne.Actif !== false }));
   if (!(await listeTables()).includes(nom)) return null;
   return (await source.table(nom)).lignes;
 }
@@ -38,32 +38,33 @@ async function lireReglages() {
     const meta = await window.Socle.lireMeta(),
       config = await window.Socle.lireConfig(meta);
     defauts = await window.Socle.reglagesPointParDefaut(meta, config);
-    const ps = config && config.valeurs.point_situation;
-    if (ps && ps.publie) {
-      psPublie = ps.publie;
-      psInfo = `Configuration publiée le ${ps.publie_le ? Outils.dates.dateHeure(ps.publie_le) : "?"}.`;
-      const o = { ...defauts };
-      for (const [k, v] of Object.entries(ps.publie.options || {})) if (v !== "" && v != null) o[k] = v;
-      return o;
+    const pointSituation = config && config.valeurs.point_situation;
+    if (pointSituation && pointSituation.publie) {
+      psPublie = pointSituation.publie;
+      psInfo = `Configuration publiée le ${pointSituation.publie_le ? Outils.dates.dateHeure(pointSituation.publie_le) : "?"}.`;
+      const reglages = { ...defauts };
+      for (const [k, valeur] of Object.entries(pointSituation.publie.options || {}))
+        if (valeur !== "" && valeur != null) reglages[k] = valeur;
+      return reglages;
     }
     if (config)
       psInfo =
         "Aucune configuration publiée : réglages par défaut (ou anciennes tables Colonnes_point, Sections_point, Tri_point).";
-  } catch (e) {
-    console.warn(e);
+  } catch (erreur) {
+    console.warn(erreur);
   }
   try {
     if (!(await listeTables()).includes(TABLE_REGLAGES)) return defauts;
-    const t = await Donnees.lire(TABLE_REGLAGES);
-    const v = (t[COL_REGLAGES] || []).find((x) => x && String(x).trim());
-    return { ...defauts, ...(v ? JSON.parse(v) : {}) };
-  } catch (e) {
-    console.warn(e);
+    const table = await Donnees.lire(TABLE_REGLAGES);
+    const reglagesJson = (table[COL_REGLAGES] || []).find((valeur) => valeur && String(valeur).trim());
+    return { ...defauts, ...(reglagesJson ? JSON.parse(reglagesJson) : {}) };
+  } catch (erreur) {
+    console.warn(erreur);
     return defauts;
   }
 }
-async function sauverReglages(nv) {
-  const json = JSON.stringify(nv),
+async function sauverReglages(nouveauxReglages) {
+  const json = JSON.stringify(nouveauxReglages),
     acts = [],
     tables = await listeTables();
   if (!tables.includes(TABLE_REGLAGES)) {
@@ -72,44 +73,44 @@ async function sauverReglages(nv) {
       ["AddRecord", TABLE_REGLAGES, null, { [COL_REGLAGES]: json }],
     );
   } else {
-    const t = await Donnees.lire(TABLE_REGLAGES);
-    if (!(COL_REGLAGES in t)) acts.push(["AddColumn", TABLE_REGLAGES, COL_REGLAGES, { type: "Text" }]);
+    const table = await Donnees.lire(TABLE_REGLAGES);
+    if (!(COL_REGLAGES in table)) acts.push(["AddColumn", TABLE_REGLAGES, COL_REGLAGES, { type: "Text" }]);
     acts.push(
-      t.id.length
-        ? ["UpdateRecord", TABLE_REGLAGES, t.id[0], { [COL_REGLAGES]: json }]
+      table.id.length
+        ? ["UpdateRecord", TABLE_REGLAGES, table.id[0], { [COL_REGLAGES]: json }]
         : ["AddRecord", TABLE_REGLAGES, null, { [COL_REGLAGES]: json }],
     );
   }
   await Donnees.ecrire(acts);
 }
 $("btnReglages").onclick = () => {
-  const o = $("reglages").classList.toggle("ouvert");
-  $("btnReglages").setAttribute("aria-expanded", o);
-  if (o) {
+  const ouvert = $("reglages").classList.toggle("ouvert");
+  $("btnReglages").setAttribute("aria-expanded", ouvert);
+  if (ouvert) {
     $("infoConfig").textContent = `${psInfo} Version ${window.Socle.VERSION}.`;
     afficherChamps();
   }
 };
 $("sauverReglages").onclick = async () => {
-  const nv = {};
+  const nouveauxReglages = {};
   document.querySelectorAll("[data-opt]").forEach((i) => {
-    if (i.value.trim()) nv[i.dataset.opt] = i.value.trim();
+    if (i.value.trim()) nouveauxReglages[i.dataset.opt] = i.value.trim();
   });
   try {
-    await sauverReglages(nv);
-    options = nv;
+    await sauverReglages(nouveauxReglages);
+    options = nouveauxReglages;
     $("reglages").classList.remove("ouvert");
     $("btnReglages").setAttribute("aria-expanded", "false");
     charger();
-  } catch (e) {
-    etat("Enregistrement des réglages impossible : " + (e.message || e), "erreur");
+  } catch (erreur) {
+    etat("Enregistrement des réglages impossible : " + (erreur.message || erreur), "erreur");
   }
 };
-$("modeleFichier").onchange = async (e) => {
-  const f = e.target.files[0];
-  if (f) {
-    modeleLocal = await f.arrayBuffer();
-    etat("Modèle chargé : « " + f.name + " ».");
+$("modeleFichier").onchange = async (evenement) => {
+  const fichier = evenement.target.files[0];
+  if (fichier) {
+    modeleLocal = await fichier.arrayBuffer();
+    etat("Modèle chargé : « " + fichier.name + " ».");
   }
 };
 
@@ -140,7 +141,7 @@ $("creerTables").onclick = async () => {
         "Colonnes_point",
         cols.map(() => null),
         ["Ordre", "Titre", "Contenu", "Largeur", "Couleur", "Fusionner", "Tableaux", "Actif"].reduce(
-          (o, k) => ((o[k] = cols.map((c) => c[k] ?? null)), o),
+          (objet, k) => ((objet[k] = cols.map((ligne) => ligne[k] ?? null)), objet),
           {},
         ),
       ]);
@@ -160,7 +161,10 @@ $("creerTables").onclick = async () => {
         "BulkAddRecord",
         "Sections_point",
         secs.map(() => null),
-        ["Ordre", "Titre", "Condition", "Actif"].reduce((o, k) => ((o[k] = secs.map((c) => c[k] ?? null)), o), {}),
+        ["Ordre", "Titre", "Condition", "Actif"].reduce(
+          (objet, k) => ((objet[k] = secs.map((ligne) => ligne[k] ?? null)), objet),
+          {},
+        ),
       ]);
     }
     if (!tables.includes("Tri_point")) {
@@ -185,10 +189,12 @@ $("creerTables").onclick = async () => {
         "Tri_point",
         regles.map(() => null),
         {
-          Ordre: regles.map((r, i) => i + 1),
-          Champ: regles.map((r) => r.c),
-          Sens: regles.map((r) => (r.choix ? "Ordre des choix" : r.valeurs ? "Liste" : r.desc ? "Z→A" : "A→Z")),
-          Valeurs: regles.map((r) => (r.valeurs ? r.valeurs.join("\n") : "")),
+          Ordre: regles.map((regle, i) => i + 1),
+          Champ: regles.map((regle) => regle.c),
+          Sens: regles.map((regle) =>
+            regle.choix ? "Ordre des choix" : regle.valeurs ? "Liste" : regle.desc ? "Z→A" : "A→Z",
+          ),
+          Valeurs: regles.map((regle) => (regle.valeurs ? regle.valeurs.join("\n") : "")),
           Actif: regles.map(() => true),
         },
       ]);
@@ -200,26 +206,27 @@ $("creerTables").onclick = async () => {
     await Donnees.ecrire(acts);
     etat("Tables créées : ajoutez une page pour les modifier, puis « Actualiser ».");
     charger();
-  } catch (e) {
-    etat("Création impossible : " + (e.message || e), "erreur");
+  } catch (erreur) {
+    etat("Création impossible : " + (erreur.message || erreur), "erreur");
   }
 };
 async function afficherChamps() {
   try {
     const nomT = options.table || "Reponses",
-      ty = await source.types(nomT),
+      types = await source.types(nomT),
       lignes = [];
-    for (const [c, t] of Object.entries(ty)) {
-      if (c.startsWith("gristHelper") || c === "manualSort") continue;
-      lignes.push(`${c}  (${t})`);
-      const cible = (t.match(/^Ref(?:List)?:(.+)$/) || [])[1];
+    for (const [identifiantColonne, type] of Object.entries(types)) {
+      if (identifiantColonne.startsWith("gristHelper") || identifiantColonne === "manualSort") continue;
+      lignes.push(`${identifiantColonne}  (${type})`);
+      const cible = (type.match(/^Ref(?:List)?:(.+)$/) || [])[1];
       if (cible)
-        for (const [c2, t2] of Object.entries(await source.types(cible)))
-          if (!c2.startsWith("gristHelper") && c2 !== "manualSort") lignes.push(`${c}.${c2}  (${t2})`);
+        for (const [identifiantColonneCible, typeCible] of Object.entries(await source.types(cible)))
+          if (!identifiantColonneCible.startsWith("gristHelper") && identifiantColonneCible !== "manualSort")
+            lignes.push(`${identifiantColonne}.${identifiantColonneCible}  (${typeCible})`);
     }
     $("champs").textContent = lignes.join("\n");
     $("champs").style.whiteSpace = "pre";
-  } catch (e) {
+  } catch (erreur) {
     $("champs").textContent = "Table introuvable : " + (options.table || "Reponses");
   }
 }
@@ -236,12 +243,14 @@ async function initialiser() {
   $("numero").value = 1;
   try {
     const pts = await lireConfigTable("Points_situation");
-    const p = (pts || []).filter((r) => r.Horodatage instanceof Date).sort((a, b) => b.Horodatage - a.Horodatage)[0];
-    if (p) {
-      $("numero").value = (Number(p.Numero) || 0) + 1;
-      $("dernierPoint").value = enLocal(p.Horodatage);
+    const dernier = (pts || [])
+      .filter((ligne) => ligne.Horodatage instanceof Date)
+      .sort((ligneA, ligneB) => ligneB.Horodatage - ligneA.Horodatage)[0];
+    if (dernier) {
+      $("numero").value = (Number(dernier.Numero) || 0) + 1;
+      $("dernierPoint").value = enLocal(dernier.Horodatage);
     }
-  } catch (e) {
+  } catch (erreur) {
     /* pas encore de point enregistré */
   }
 }
@@ -253,9 +262,9 @@ async function charger() {
     source = creerSource();
     await initialiser();
     await calculer(true);
-  } catch (e) {
-    console.error(e);
-    etat("Erreur : " + (e.message || e) + " — vérifiez ⚙ Réglages.", "erreur");
+  } catch (erreur) {
+    console.error(erreur);
+    etat("Erreur : " + (erreur.message || erreur) + " — vérifiez ⚙ Réglages.", "erreur");
   }
 }
 async function calculer(majAcademies) {
@@ -279,25 +288,28 @@ async function calculer(majAcademies) {
       sections: [{ Titre: "t", Condition: "", Actif: true }],
       colonnes: [{ Titre: "a", Contenu: `{${options.champAcademie || "Etablissement.Academie"}}`, Actif: true }],
     });
-    const acas = [...new Set(tout.sections[0].rows.map((r) => r[0]).filter(Boolean))].sort((a, b) =>
-      a.localeCompare(b, "fr"),
+    const acas = [...new Set(tout.sections[0].rows.map((ligne) => ligne[0]).filter(Boolean))].sort(
+      (academieA, academieB) => academieA.localeCompare(academieB, "fr"),
     );
     const sel = $("academie"),
       garde = sel.value;
-    sel.innerHTML = '<option value="">Toutes</option>' + acas.map((a) => `<option>${echap(a)}</option>`).join("");
+    sel.innerHTML =
+      '<option value="">Toutes</option>' + acas.map((academie) => `<option>${echap(academie)}</option>`).join("");
     sel.value = acas.includes(garde) ? garde : "";
     cfg.reglages.academie = sel.value;
   }
   point = await assemblerPoint(source, cfg);
-  const e = entete();
+  const enteteDocument = entete();
   $("apercu").innerHTML =
     `<article class="page"><div class="entete"><div class="logo">MINISTÈRE<br>DE L'ÉDUCATION<br>NATIONALE</div>
-    <div class="bandeau">${echap(e.bandeau)}<br>${echap(e.perimetre_court)}</div>
-    <div>Point de situation n°${echap(e.numero)}<br>${echap(e.date_longue)}<br>Actualisation à ${echap(e.heure)}</div><div class="cmc">Centre ministériel de crise</div></div>
-    <h1>ESSENTIEL ${echap(e.perimetre_long)}</h1>${sectionsHTML(point)}<h2>${point.sections.length + 1}. Veille DELCOM</h2><p>A compléter.</p></article>`;
+    <div class="bandeau">${echap(enteteDocument.bandeau)}<br>${echap(enteteDocument.perimetre_court)}</div>
+    <div>Point de situation n°${echap(enteteDocument.numero)}<br>${echap(enteteDocument.date_longue)}<br>Actualisation à ${echap(enteteDocument.heure)}</div><div class="cmc">Centre ministériel de crise</div></div>
+    <h1>ESSENTIEL ${echap(enteteDocument.perimetre_long)}</h1>${sectionsHTML(point)}<h2>${point.sections.length + 1}. Veille DELCOM</h2><p>A compléter.</p></article>`;
   $("telecharger").disabled = false;
   $("copierWord").disabled = false;
-  const msgs = [`${point.nb} dossier(s) : ${point.sections.map((s) => `${s.titre} ${s.rows.length}`).join(", ")}.`];
+  const msgs = [
+    `${point.nb} dossier(s) : ${point.sections.map((section) => `${section.titre} ${section.rows.length}`).join(", ")}.`,
+  ];
   if (point.horsSection)
     msgs.push(
       `${point.horsSection} dossier(s) n'entrent dans aucun tableau : ajoutez une section sans condition pour les afficher.`,
@@ -311,7 +323,7 @@ async function calculer(majAcademies) {
   etat(msgs.join("\n"), point.manquants.length || point.horsSection ? "alerte" : "");
 }
 function entete() {
-  const n = champDate($("maintenant").value) || new Date(),
+  const maintenant = champDate($("maintenant").value) || new Date(),
     aca = $("academie").value;
   return {
     bandeau: options.bandeau || "Mouvements sociaux",
@@ -319,12 +331,14 @@ function entete() {
     perimetre_long:
       (options.perimetre_long || "ENSEIGNEMENT SUPÉRIEUR") + (aca ? " – ACADÉMIE DE " + aca.toUpperCase() : ""),
     numero: $("numero").value || "",
-    date_longue: Outils.dates.date(n, { day: "numeric", month: "long", year: "numeric" }),
-    heure: Outils.dates.heure(n, { hour: "2-digit", minute: "2-digit" }).replace(":", "h"),
+    date_longue: Outils.dates.date(maintenant, { day: "numeric", month: "long", year: "numeric" }),
+    heure: Outils.dates.heure(maintenant, { hour: "2-digit", minute: "2-digit" }).replace(":", "h"),
   };
 }
 ["depuis", "dernierPoint", "academie", "surlignage"].forEach((id) =>
-  $(id).addEventListener("change", () => calculer(false).catch((e) => etat("Erreur : " + e.message, "erreur"))),
+  $(id).addEventListener("change", () =>
+    calculer(false).catch((erreur) => etat("Erreur : " + erreur.message, "erreur")),
+  ),
 );
 ["maintenant", "numero"].forEach((id) => $(id).addEventListener("change", () => calculer(false)));
 $("actualiser").onclick = () => {
@@ -338,13 +352,14 @@ async function modele() {
   const nomT = options.modeleTable || "Parametres",
     col = options.modeleColonne || "Modele_point_situation";
   const lignes = await lireConfigTable(nomT);
-  const pj = lignes && lignes.map((r) => r[col]).find((v) => Array.isArray(v) && v.length);
-  if (!pj)
+  const pieceJointe =
+    lignes && lignes.map((ligne) => ligne[col]).find((valeur) => Array.isArray(valeur) && valeur.length);
+  if (!pieceJointe)
     throw new Error(
       `aucun modèle dans ${nomT}.${col} : ajoutez-le en pièce jointe, ou chargez un fichier dans ⚙ Réglages`,
     );
   const jeton = await grist.docApi.getAccessToken({ readOnly: true });
-  const rep = await fetch(`${jeton.baseUrl}/attachments/${pj[0]}/download?auth=${jeton.token}`);
+  const rep = await fetch(`${jeton.baseUrl}/attachments/${pieceJointe[0]}/download?auth=${jeton.token}`);
   if (!rep.ok) throw new Error("téléchargement du modèle impossible (" + rep.status + ")");
   return rep.arrayBuffer();
 }
@@ -362,25 +377,25 @@ $("telecharger").onclick = async () => {
       type: "blob",
       mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });
-    const n = Outils.dates.parties(champDate($("maintenant").value) || Date.now()),
-      p2 = (x) => String(x).padStart(2, "0");
-    const nom = `${n.annee}_${p2(n.mois)}_${p2(n.jour)}_Point_de_situation_n${p2($("numero").value || 0)}${$("academie").value ? "_" + $("academie").value : ""}.docx`;
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = nom;
-    document.body.appendChild(a);
-    a.click();
+    const parties = Outils.dates.parties(champDate($("maintenant").value) || Date.now()),
+      deuxChiffres = (nombre) => String(nombre).padStart(2, "0");
+    const nom = `${parties.annee}_${deuxChiffres(parties.mois)}_${deuxChiffres(parties.jour)}_Point_de_situation_n${deuxChiffres($("numero").value || 0)}${$("academie").value ? "_" + $("academie").value : ""}.docx`;
+    const lien = document.createElement("a");
+    lien.href = URL.createObjectURL(blob);
+    lien.download = nom;
+    document.body.appendChild(lien);
+    lien.click();
     setTimeout(() => {
-      URL.revokeObjectURL(a.href);
-      a.remove();
+      URL.revokeObjectURL(lien.href);
+      lien.remove();
     }, 2000);
     etat("Document généré : " + nom);
-  } catch (e) {
-    console.error(e);
+  } catch (erreur) {
+    console.error(erreur);
     const det =
-      e.properties && e.properties.errors
-        ? e.properties.errors.map((x) => x.properties.explanation).join(" ; ")
-        : e.message || e;
+      erreur.properties && erreur.properties.errors
+        ? erreur.properties.errors.map((sousErreur) => sousErreur.properties.explanation).join(" ; ")
+        : erreur.message || erreur;
     etat("Erreur : " + det, "erreur");
   }
 };
@@ -414,8 +429,8 @@ $("enregistrer").onclick = async () => {
     $("dernierPoint").value = $("maintenant").value;
     $("numero").value = (Number($("numero").value) || 0) + 1;
     calculer(false);
-  } catch (e) {
-    etat("Erreur à l'enregistrement : " + (e.message || e), "erreur");
+  } catch (erreur) {
+    etat("Erreur à l'enregistrement : " + (erreur.message || erreur), "erreur");
   }
 };
 
@@ -429,39 +444,41 @@ const STYLE_CELLULE =
 function htmlPourWord(fragment) {
   const div = document.createElement("div");
   div.appendChild(fragment);
-  div.querySelectorAll("mark").forEach((m) => {
-    const s = document.createElement("span");
-    s.setAttribute("style", "background-color:#FFFF00;mso-highlight:yellow");
-    s.innerHTML = m.innerHTML;
-    m.replaceWith(s);
+  div.querySelectorAll("mark").forEach((marque) => {
+    const remplacement = document.createElement("span");
+    remplacement.setAttribute("style", "background-color:#FFFF00;mso-highlight:yellow");
+    remplacement.innerHTML = marque.innerHTML;
+    marque.replaceWith(remplacement);
   });
-  div.querySelectorAll("strong").forEach((b) => {
-    const n = document.createElement("b");
-    n.innerHTML = b.innerHTML;
-    b.replaceWith(n);
+  div.querySelectorAll("strong").forEach((fort) => {
+    const gras = document.createElement("b");
+    gras.innerHTML = fort.innerHTML;
+    fort.replaceWith(gras);
   });
   div
     .querySelectorAll("table")
-    .forEach((t) => t.setAttribute("style", "border-collapse:collapse;width:100%;table-layout:fixed"));
-  div.querySelectorAll("td").forEach((c) => c.setAttribute("style", STYLE_CELLULE));
+    .forEach((table) => table.setAttribute("style", "border-collapse:collapse;width:100%;table-layout:fixed"));
+  div.querySelectorAll("td").forEach((cellule) => cellule.setAttribute("style", STYLE_CELLULE));
   div
     .querySelectorAll("th")
-    .forEach((c) => c.setAttribute("style", `${STYLE_CELLULE};font-weight:bold;${c.getAttribute("style") || ""}`));
+    .forEach((cellule) =>
+      cellule.setAttribute("style", `${STYLE_CELLULE};font-weight:bold;${cellule.getAttribute("style") || ""}`),
+    );
   div
     .querySelectorAll("h1, h2")
-    .forEach((h) =>
-      h.setAttribute(
+    .forEach((titre) =>
+      titre.setAttribute(
         "style",
         "font-family:Marianne,Arial,sans-serif;font-size:12pt;font-weight:normal;border-bottom:1.5pt solid #000091;margin:12pt 0 6pt",
       ),
     );
-  div.querySelectorAll("p, li, div").forEach((p) => {
-    if (!p.getAttribute("style")) p.setAttribute("style", "font-family:Marianne,Arial,sans-serif;font-size:10pt");
+  div.querySelectorAll("p, li, div").forEach((bloc) => {
+    if (!bloc.getAttribute("style")) bloc.setAttribute("style", "font-family:Marianne,Arial,sans-serif;font-size:10pt");
   });
   return div.innerHTML;
 }
 let copieForcee = null; // contenu à copier par le bouton, sinon la sélection
-document.addEventListener("copy", (ev) => {
+document.addEventListener("copy", (evenement) => {
   let frag = null,
     texte = "";
   if (copieForcee) {
@@ -470,18 +487,18 @@ document.addEventListener("copy", (ev) => {
   } else {
     const sel = window.getSelection();
     if (!sel.rangeCount) return;
-    const r = sel.getRangeAt(0),
-      ap = $("apercu");
-    if (ap.contains(r.commonAncestorContainer)) frag = r.cloneContents();
-    else if (r.intersectsNode(ap)) {
+    const plage = sel.getRangeAt(0),
+      apercu = $("apercu");
+    if (apercu.contains(plage.commonAncestorContainer)) frag = plage.cloneContents();
+    else if (plage.intersectsNode(apercu)) {
       frag = document.createDocumentFragment();
-      [...ap.childNodes].forEach((n) => frag.appendChild(n.cloneNode(true)));
+      [...apercu.childNodes].forEach((noeud) => frag.appendChild(noeud.cloneNode(true)));
     } else return; // copie ordinaire ailleurs dans le widget
     texte = sel.toString();
   }
-  ev.clipboardData.setData("text/html", htmlPourWord(frag));
-  ev.clipboardData.setData("text/plain", texte);
-  ev.preventDefault();
+  evenement.clipboardData.setData("text/html", htmlPourWord(frag));
+  evenement.clipboardData.setData("text/plain", texte);
+  evenement.preventDefault();
 });
 $("copierWord").onclick = () => {
   const cible = $("apercu").querySelector(".page");
@@ -490,25 +507,25 @@ $("copierWord").onclick = () => {
   const tmp = document.createElement("div");
   cible
     .querySelectorAll(":scope > h1, :scope > h2, :scope > table, :scope > p")
-    .forEach((n) => tmp.appendChild(n.cloneNode(true)));
+    .forEach((noeud) => tmp.appendChild(noeud.cloneNode(true)));
   copieForcee = tmp;
-  let ok = false;
+  let copieReussie = false;
   try {
-    ok = document.execCommand("copy");
+    copieReussie = document.execCommand("copy");
   } finally {
     copieForcee = null;
   }
   etat(
-    ok
+    copieReussie
       ? "Point copié : collez-le dans Word (Ctrl+V). Le gras et le surlignage sont conservés."
       : "Copie impossible dans ce navigateur : utilisez « Télécharger le .docx ».",
-    ok ? "" : "erreur",
+    copieReussie ? "" : "erreur",
   );
 };
 
 grist.ready({ requiredAccess: "full", allowSelectBy: false });
-lireReglages().then((o) => {
-  options = o || {};
+lireReglages().then((reglagesLus) => {
+  options = reglagesLus || {};
   $("surlignage").value = options.surlignage === "version" ? "version" : "point";
   charger();
 });
