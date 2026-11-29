@@ -36,7 +36,7 @@
   const memoRef = new Map();
   Donnees.surEcriture((cibles) => {
     for (const k of [...memoRef.keys()])
-      if (!cibles.size || cibles.has(k.split("|")[0]) || [...cibles].some((c) => c.startsWith("_grist")))
+      if (!cibles.size || cibles.has(k.split("|")[0]) || [...cibles].some((nomTable) => nomTable.startsWith("_grist")))
         memoRef.delete(k);
   });
   async function lireReferentiel(general, config) {
@@ -46,17 +46,17 @@
       JSON.stringify((config && config.valeurs.roles && config.valeurs.roles.referentiel) || {}),
       JSON.stringify(general.academies || []),
     ].join("|");
-    const m = memoRef.get(cle);
-    if (m && Date.now() - m.t < 300000) return m.p;
-    const p = lireReferentielSansCache(general, config);
-    memoRef.set(cle, { t: Date.now(), p });
-    p.then(
-      (r) => {
-        if (!r || r.erreur) memoRef.delete(cle);
+    const memo = memoRef.get(cle);
+    if (memo && Date.now() - memo.t < 300000) return memo.p;
+    const promesse = lireReferentielSansCache(general, config);
+    memoRef.set(cle, { t: Date.now(), p: promesse });
+    promesse.then(
+      (resultat) => {
+        if (!resultat || resultat.erreur) memoRef.delete(cle);
       },
       () => memoRef.delete(cle),
     );
-    return p;
+    return promesse;
   }
   async function lireReferentielSansCache(general, config) {
     const table = general.referentiel;
@@ -71,42 +71,46 @@
         (config && config.valeurs.roles && config.valeurs.roles.referentiel) || {},
         {},
       );
-      const t = await Donnees.lire(table),
+      const donneesTable = await Donnees.lire(table),
         valeurs = {},
         cols = {};
-      for (const c of Object.values(tMeta.colonnes)) {
-        if (!/^(Text|Choice|Ref)$/.test(c.type.split(":")[0]) || !t[c.colId]) continue;
-        let affiche = (v) => v;
-        const cible = Socle.cibleRef(c.type);
+      for (const colonne of Object.values(tMeta.colonnes)) {
+        if (!/^(Text|Choice|Ref)$/.test(colonne.type.split(":")[0]) || !donneesTable[colonne.colId]) continue;
+        let affiche = (valeur) => valeur;
+        const cible = Socle.cibleRef(colonne.type);
         if (cible) {
           // référence : on répartit sur le libellé affiché de la ligne visée
           try {
-            const tc = await Donnees.lire(cible),
-              cTexte = Object.keys(tc).find(
-                (k) => k !== "id" && k !== "manualSort" && (tc[k] || []).some((x) => typeof x === "string"),
+            const donneesCible = await Donnees.lire(cible),
+              cTexte = Object.keys(donneesCible).find(
+                (k) =>
+                  k !== "id" &&
+                  k !== "manualSort" &&
+                  (donneesCible[k] || []).some((valeur) => typeof valeur === "string"),
               );
-            const lib = new Map(tc.id.map((id, i) => [id, cTexte ? tc[cTexte][i] : String(id)]));
-            affiche = (v) => lib.get(v);
+            const lib = new Map(donneesCible.id.map((id, i) => [id, cTexte ? donneesCible[cTexte][i] : String(id)]));
+            affiche = (identifiant) => lib.get(identifiant);
           } catch (_) {
             continue;
           }
         }
         const compte = new Map();
-        for (const brut of t[c.colId]) {
-          const v = affiche(brut);
-          if (typeof v === "string" && v.trim()) compte.set(v.trim(), (compte.get(v.trim()) || 0) + 1);
+        for (const brut of donneesTable[colonne.colId]) {
+          const valeur = affiche(brut);
+          if (typeof valeur === "string" && valeur.trim())
+            compte.set(valeur.trim(), (compte.get(valeur.trim()) || 0) + 1);
         }
         if (!compte.size || compte.size > MAX_VALEURS_CRITERE) continue;
-        cols[c.colId] = { label: c.label || c.colId, ref: !!cible };
-        valeurs[c.colId] = [...compte.entries()]
-          .map(([v, n]) => ({ v, n }))
-          .sort((a, b) => a.v.localeCompare(b.v, "fr"));
+        cols[colonne.colId] = { label: colonne.label || colonne.colId, ref: !!cible };
+        valeurs[colonne.colId] = [...compte.entries()]
+          .map(([valeur, nombre]) => ({ v: valeur, n: nombre }))
+          .sort((entreeA, entreeB) => entreeA.v.localeCompare(entreeB.v, "fr"));
       }
       // Académies : l'ordre et la liste de l'onglet Installation priment quand elles sont renseignées
       const cAca = roles.Academie && roles.Academie.col;
       if (cAca && valeurs[cAca] && (general.academies || []).length) {
-        const n = new Map(valeurs[cAca].map((x) => [x.v, x.n]));
-        valeurs[cAca] = general.academies.map((a) => ({ v: a, n: n.get(a) || 0 }));
+        const effectifs = new Map(valeurs[cAca].map((entree) => [entree.v, entree.n]));
+        valeurs[cAca] = general.academies.map((academie) => ({ v: academie, n: effectifs.get(academie) || 0 }));
       }
       return {
         table,
@@ -114,16 +118,16 @@
         valeurs,
         roles: Object.fromEntries(
           Object.entries(roles)
-            .filter(([, r]) => r.col)
-            .map(([k, r]) => [k, r.col]),
+            .filter(([, association]) => association.col)
+            .map(([k, association]) => [k, association.col]),
         ),
       };
-    } catch (e) {
-      return { table, erreur: e.message || String(e) };
+    } catch (erreur) {
+      return { table, erreur: erreur.message || String(erreur) };
     }
   }
   function libelleCritere(ref, colId) {
-    const role = ref && Object.entries(ref.roles || {}).find(([, c]) => c === colId);
+    const role = ref && Object.entries(ref.roles || {}).find(([, identifiantColonne]) => identifiantColonne === colId);
     return role && NOMS_CRITERES[role[0]]
       ? NOMS_CRITERES[role[0]]
       : (ref && ref.cols && ref.cols[colId] && ref.cols[colId].label) || colId;
@@ -131,7 +135,7 @@
   // Critères retenus pour le document (par défaut : l'académie)
   function criteres(ref, config) {
     const enr = config && config.valeurs.repartition && config.valeurs.repartition.criteres;
-    const dispo = (c) => ref && ref.valeurs && ref.valeurs[c];
+    const dispo = (identifiantColonne) => ref && ref.valeurs && ref.valeurs[identifiantColonne];
     if (Array.isArray(enr) && enr.length) return enr.filter(dispo);
     const aca = ref && ref.roles && ref.roles.Academie;
     return aca && dispo(aca) ? [aca] : [];
@@ -142,10 +146,12 @@
       deja = criteres(ref, config),
       roles = (ref && ref.roles) || {};
     const ordre = [
-      ...ROLES_CRITERES.map((r) => roles[r]).filter((c) => c && dispo.includes(c)),
-      ...dispo.filter((c) => !Object.values(roles).includes(c)),
+      ...ROLES_CRITERES.map((role) => roles[role]).filter(
+        (identifiantColonne) => identifiantColonne && dispo.includes(identifiantColonne),
+      ),
+      ...dispo.filter((identifiantColonne) => !Object.values(roles).includes(identifiantColonne)),
     ];
-    return [...new Set(ordre)].filter((c) => !deja.includes(c));
+    return [...new Set(ordre)].filter((identifiantColonne) => !deja.includes(identifiantColonne));
   }
   async function enregistrerCriteres(config, liste) {
     await Socle.ecrireConfig("repartition", { ...((config && config.valeurs.repartition) || {}), criteres: liste });
@@ -154,37 +160,40 @@
 
   /* ---------- Périmètres ---------- */
   // Ancien format (liste d'académies) → { colonne académie: liste } ; texte JSON accepté
-  function perimetreObjet(ref, p) {
-    if (typeof p === "string") {
+  function perimetreObjet(ref, perimetre) {
+    if (typeof perimetre === "string") {
       try {
-        p = p.trim() ? JSON.parse(p) : {};
+        perimetre = perimetre.trim() ? JSON.parse(perimetre) : {};
       } catch (_) {
-        p = {};
+        perimetre = {};
       }
     }
-    if (Array.isArray(p)) {
+    if (Array.isArray(perimetre)) {
       const aca = (ref && ref.roles && ref.roles.Academie) || "Academie";
-      return p.length ? { [aca]: [...p] } : {};
+      return perimetre.length ? { [aca]: [...perimetre] } : {};
     }
-    return p && typeof p === "object" ? JSON.parse(JSON.stringify(p)) : {};
+    return perimetre && typeof perimetre === "object" ? JSON.parse(JSON.stringify(perimetre)) : {};
   }
-  const nettoyer = (p) => Object.fromEntries(Object.entries(p || {}).filter(([, v]) => Array.isArray(v) && v.length));
-  const memePerimetre = (a, b) => {
-    const tri = (p) =>
+  const nettoyer = (perimetre) =>
+    Object.fromEntries(
+      Object.entries(perimetre || {}).filter(([, valeurs]) => Array.isArray(valeurs) && valeurs.length),
+    );
+  const memePerimetre = (perimetreA, perimetreB) => {
+    const tri = (perimetre) =>
       JSON.stringify(
-        Object.entries(nettoyer(p))
-          .sort(([x], [y]) => x.localeCompare(y))
-          .map(([k, v]) => [k, [...v].sort()]),
+        Object.entries(nettoyer(perimetre))
+          .sort(([colonneA], [colonneB]) => colonneA.localeCompare(colonneB))
+          .map(([k, valeurs]) => [k, [...valeurs].sort()]),
       );
-    return tri(a) === tri(b);
+    return tri(perimetreA) === tri(perimetreB);
   };
-  const resumePerimetre = (p) =>
-    Object.values(nettoyer(p))
-      .map((v) => v.join(", "))
+  const resumePerimetre = (perimetre) =>
+    Object.values(nettoyer(perimetre))
+      .map((valeurs) => valeurs.join(", "))
       .join(" – ");
   const nomPage = (nom, perimetre) => {
-    const r = resumePerimetre(perimetre);
-    return `${PREFIXE_PAGE}${String(nom || "").trim()}${r ? ` (${r})` : ""}`;
+    const resume = resumePerimetre(perimetre);
+    return `${PREFIXE_PAGE}${String(nom || "").trim()}${resume ? ` (${resume})` : ""}`;
   };
 
   /* ---------- Équipe (table Agents) ---------- */
@@ -193,11 +202,11 @@
   const FONCTION_ANCIEN_ROLE = { Saisie: "Opérateur", Coordination: "Coordinateur", Lecture: "" };
   async function lireAgents(general, ref) {
     const table = general.agents || "Agents";
-    let t;
-    t = await Donnees.lireSiPresente(table);
-    if (!t) return null;
-    const col = (k, i) => (t[k] || [])[i];
-    return (t.id || [])
+    let donneesTable;
+    donneesTable = await Donnees.lireSiPresente(table);
+    if (!donneesTable) return null;
+    const col = (k, i) => (donneesTable[k] || [])[i];
+    return (donneesTable.id || [])
       .map((id, i) => ({
         id,
         nom: String(col("Nom", i) || "").trim(),
@@ -207,64 +216,67 @@
         telephone: String(col("Telephone", i) || "").trim(),
         actif: col("Actif", i) !== false,
         equipe: String(col("Equipe", i) || "").trim(), // équipe (groupe de travail) : filtre et tri dans Équipe et Planning
-        champsAcces: t.Champs_acces ? Socle.listeChoix(col("Champs_acces", i)) : null, // null : colonne absente
+        champsAcces: donneesTable.Champs_acces ? Socle.listeChoix(col("Champs_acces", i)) : null, // null : colonne absente
         cle: String(col("Cle_acces", i) || "").trim(),
         pageSaisie: col("Page_saisie", i) || null, // invité : accès par lien
         lienAcces: typeof col("Lien_acces", i) === "string" ? col("Lien_acces", i) : "",
-        invitesPossibles: !!t.Cle_acces,
+        invitesPossibles: !!donneesTable.Cle_acces,
         lienExpire: col("Lien_expire_le", i) || null,
-        lienValide: t.Lien_valide ? col("Lien_valide", i) === true : null,
+        lienValide: donneesTable.Lien_valide ? col("Lien_valide", i) === true : null,
       }))
-      .sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+      .sort((agentA, agentB) => agentA.nom.localeCompare(agentB.nom, "fr"));
   }
 
   /* ---------- Pages de saisie ---------- */
   function optionsVue(brut) {
-    let o = {},
-      cv = {};
+    let options = {},
+      vueCustom = {};
     try {
-      o = JSON.parse(brut || "{}") || {};
+      options = JSON.parse(brut || "{}") || {};
     } catch (_) {
-      o = {};
+      options = {};
     }
     try {
-      cv = typeof o.customView === "string" ? JSON.parse(o.customView || "{}") || {} : o.customView || {};
+      vueCustom =
+        typeof options.customView === "string"
+          ? JSON.parse(options.customView || "{}") || {}
+          : options.customView || {};
     } catch (_) {
-      cv = {};
+      vueCustom = {};
     }
-    return { o, cv };
+    return { o: options, cv: vueCustom };
   }
   // Vues personnalisées qui affichent un formulaire de saisie ; null si les métadonnées sont illisibles
   async function lirePages() {
     try {
-      const [s, v, t] = await Promise.all([
+      const [sections, vues, tables] = await Promise.all([
         Donnees.lire("_grist_Views_section"),
         Donnees.lire("_grist_Views"),
         Donnees.lire("_grist_Tables"),
       ]);
-      return s.id
+      return sections.id
         .map((id, i) => {
-          if (s.parentKey[i] !== "custom" || !s.parentId[i]) return null;
-          const { cv } = optionsVue(s.options[i]),
-            url = cv.url || (cv.widgetDef && cv.widgetDef.url) || "";
-          const wo = cv.widgetOptions || {};
-          if (!/signalement|\/saisie\/?/i.test(url) && !("formulaire" in wo)) return null;
-          if (wo.etablissements) return null; // page des établissements (accès par lien) : onglet Établissements
-          const vi = v.id.indexOf(s.parentId[i]);
+          if (sections.parentKey[i] !== "custom" || !sections.parentId[i]) return null;
+          const { cv: vueCustom } = optionsVue(sections.options[i]),
+            url = vueCustom.url || (vueCustom.widgetDef && vueCustom.widgetDef.url) || "";
+          const optionsWidget = vueCustom.widgetOptions || {};
+          if (!/signalement|\/saisie\/?/i.test(url) && !("formulaire" in optionsWidget)) return null;
+          if (optionsWidget.etablissements) return null; // page des établissements (accès par lien) : onglet Établissements
+          const indexVue = vues.id.indexOf(sections.parentId[i]);
           return {
             sectionRef: id,
-            viewRef: s.parentId[i],
-            page: vi >= 0 ? String(v.name[vi] || "") : "",
-            table: t.tableId[t.id.indexOf(s.tableRef[i])] || "",
+            viewRef: sections.parentId[i],
+            page: indexVue >= 0 ? String(vues.name[indexVue] || "") : "",
+            table: tables.tableId[tables.id.indexOf(sections.tableRef[i])] || "",
             url,
-            access: cv.access || "",
-            formulaire: wo.formulaire || null,
+            access: vueCustom.access || "",
+            formulaire: optionsWidget.formulaire || null,
             unique: URL_SAISIE_V2.test(url),
             esr: /signalement-esr/i.test(url),
-            perimetre: wo.perimetre || {},
-            libelle: wo.libelle || "",
-            agent: wo.agent || null,
-            version: wo.version || null,
+            perimetre: optionsWidget.perimetre || {},
+            libelle: optionsWidget.libelle || "",
+            agent: optionsWidget.agent || null,
+            version: optionsWidget.version || null,
           };
         })
         .filter(Boolean);
@@ -276,51 +288,55 @@
   function agentDePage(page, agents) {
     if (!agents) return null;
     if (page.agent != null) {
-      const a = agents.find((x) => x.id === page.agent);
-      if (a) return a;
+      const agent = agents.find((agentTeste) => agentTeste.id === page.agent);
+      if (agent) return agent;
     }
-    const n = Socle.normaliser(page.libelle || page.page.replace(/^Formulaire\s+/i, "").replace(/\s*\(.*\)\s*$/, ""));
-    return n ? agents.find((x) => Socle.normaliser(x.nom) === n) || null : null;
+    const nom = Socle.normaliser(page.libelle || page.page.replace(/^Formulaire\s+/i, "").replace(/\s*\(.*\)\s*$/, ""));
+    return nom ? agents.find((agentTeste) => Socle.normaliser(agentTeste.nom) === nom) || null : null;
   }
 
   /* ---------- Accès des établissements par lien (onglets Établissements et Accès) ---------- */
   // Formulaires d'établissement publiés : [{ id, nom, table, conf }]
   async function lireFormulairesPublies(general) {
-    let t;
+    let donneesFormulaires;
     try {
-      t = await Donnees.lire(general.formulaires);
+      donneesFormulaires = await Donnees.lire(general.formulaires);
     } catch (_) {
       return [];
     }
-    return (t.id || [])
+    return (donneesFormulaires.id || [])
       .map((id, i) => {
         let conf = null,
           brouillon = null;
         try {
-          conf = t.Publie && t.Publie[i] ? JSON.parse(t.Publie[i]) : null;
+          conf =
+            donneesFormulaires.Publie && donneesFormulaires.Publie[i] ? JSON.parse(donneesFormulaires.Publie[i]) : null;
         } catch (_) {
           conf = null;
         }
         try {
-          brouillon = t.Brouillon && t.Brouillon[i] ? JSON.parse(t.Brouillon[i]) : null;
+          brouillon =
+            donneesFormulaires.Brouillon && donneesFormulaires.Brouillon[i]
+              ? JSON.parse(donneesFormulaires.Brouillon[i])
+              : null;
         } catch (_) {
           brouillon = null;
         }
         // blocs du formulaire publié et du brouillon : une question tableau ajoutée (et sa table) est couverte
         // par les règles d'accès dès sa création, sans attendre la publication
         const blocsTableaux = [...((conf && conf.blocs) || []), ...((brouillon && brouillon.blocs) || [])].filter(
-          (b) => b && b.reglages && b.reglages.tableau && b.reglages.tableau.table,
+          (bloc) => bloc && bloc.reglages && bloc.reglages.tableau && bloc.reglages.tableau.table,
         );
         return {
           id,
-          nom: String((t.Nom || [])[i] || ""),
-          table: String((t.Table || [])[i] || ""),
+          nom: String((donneesFormulaires.Nom || [])[i] || ""),
+          table: String((donneesFormulaires.Table || [])[i] || ""),
           conf,
           blocsTableaux,
-          type: String((t.Type || [])[i] || "etablissement"),
+          type: String((donneesFormulaires.Type || [])[i] || "etablissement"),
         };
       })
-      .filter((f) => f.conf && f.table);
+      .filter((formulaire) => formulaire.conf && formulaire.table);
   }
   // Un groupe par référentiel visé par les formulaires d'établissement : clé UUID, colonne Lien, attribut utilisateur
   // (« Etab » pour le premier, « Etab_<table> » ensuite) et paramètre de lien du même nom (?Etab_=<clé>).
@@ -328,29 +344,33 @@
   function groupesLiens(meta, config, general, formulaires) {
     const assoc = (config && config.valeurs.roles && config.valeurs.roles.reponses) || {},
       parTable = new Map();
-    for (const f of formulaires.filter((x) => x.type === "etablissement" && meta[x.table])) {
-      const rr = Socle.associerColonnes(
+    for (const formulaire of formulaires.filter(
+      (formulaireTeste) => formulaireTeste.type === "etablissement" && meta[formulaireTeste.table],
+    )) {
+      const associations = Socle.associerColonnes(
         "reponses",
-        meta[f.table],
-        { reponses: f.table, referentiel: general.referentiel },
-        f.table === general.reponses ? assoc : {},
+        meta[formulaire.table],
+        { reponses: formulaire.table, referentiel: general.referentiel },
+        formulaire.table === general.reponses ? assoc : {},
         {},
       );
-      const col = rr.Etablissement && rr.Etablissement.col,
-        cible = col ? Socle.cibleRef(meta[f.table].colonnes[col].type) : null;
+      const col = associations.Etablissement && associations.Etablissement.col,
+        cible = col ? Socle.cibleRef(meta[formulaire.table].colonnes[col].type) : null;
       if (!cible || !meta[cible]) continue;
       if (!parTable.has(cible)) parTable.set(cible, { table: cible, formulaires: [] });
-      parTable.get(cible).formulaires.push({ ...f, colEtab: col });
+      parTable.get(cible).formulaires.push({ ...formulaire, colEtab: col });
     }
     const liste = [...parTable.values()].sort(
-      (a, b) => (b.table === general.referentiel) - (a.table === general.referentiel) || a.table.localeCompare(b.table),
+      (groupeA, groupeB) =>
+        (groupeB.table === general.referentiel) - (groupeA.table === general.referentiel) ||
+        groupeA.table.localeCompare(groupeB.table),
     );
-    liste.forEach((g, k) => {
-      g.attribut = k === 0 ? "Etab" : `Etab_${g.table}`;
-      const cols = meta[g.table].colonnes;
-      g.cle = cols[LIEN.cle] ? LIEN.cle : null;
-      g.lien = cols[LIEN.lien] ? LIEN.lien : null;
-      g.formuleLien = g.lien ? cols[LIEN.lien].formula : "";
+    liste.forEach((groupe, k) => {
+      groupe.attribut = k === 0 ? "Etab" : `Etab_${groupe.table}`;
+      const cols = meta[groupe.table].colonnes;
+      groupe.cle = cols[LIEN.cle] ? LIEN.cle : null;
+      groupe.lien = cols[LIEN.lien] ? LIEN.lien : null;
+      groupe.formuleLien = groupe.lien ? cols[LIEN.lien].formula : "";
     });
     return liste;
   }
@@ -366,25 +386,25 @@
         Socle.TABLE_CONFIG,
         general.formulaires,
       ]);
-    for (const g of groupes) {
-      out.add(g.table);
-      for (const f of g.formulaires) {
-        out.add(f.table);
-        const cibles = (t) =>
-          Object.values(meta[t].colonnes).forEach((c) => {
-            const x = Socle.cibleRef(c.type) || (/^RefList:(.+)$/.exec(c.type) || [])[1];
-            if (x && meta[x] && !technique.has(x)) out.add(x);
+    for (const groupe of groupes) {
+      out.add(groupe.table);
+      for (const formulaire of groupe.formulaires) {
+        out.add(formulaire.table);
+        const cibles = (identifiantTable) =>
+          Object.values(meta[identifiantTable].colonnes).forEach((colonne) => {
+            const tableVisee = Socle.cibleRef(colonne.type) || (/^RefList:(.+)$/.exec(colonne.type) || [])[1];
+            if (tableVisee && meta[tableVisee] && !technique.has(tableVisee)) out.add(tableVisee);
           });
         // sous-tables (tableaux) et leurs références : le référentiel des sites, visé par le tableau des sites et non par la
         // table des réponses, manquait à la copie (sites non filtrés par établissement pour les liens et les invités)
-        (f.blocsTableaux || f.conf.blocs || []).forEach((b) => {
-          const st = b && b.reglages && b.reglages.tableau && b.reglages.tableau.table;
-          if (st && meta[st]) {
-            out.add(st);
-            cibles(st);
+        (formulaire.blocsTableaux || formulaire.conf.blocs || []).forEach((bloc) => {
+          const tableBloc = bloc && bloc.reglages && bloc.reglages.tableau && bloc.reglages.tableau.table;
+          if (tableBloc && meta[tableBloc]) {
+            out.add(tableBloc);
+            cibles(tableBloc);
           }
         });
-        cibles(f.table);
+        cibles(formulaire.table);
       }
     }
     return [...out];
@@ -394,18 +414,20 @@
   // tables de tous les formulaires publiés, leurs sous-tables, listes de choix et référentiels.
   async function majSchemaPublic(meta, config, general, formulaires) {
     const groupes = groupesLiens(meta, config, general, formulaires);
-    const tous = formulaires.filter((f) => meta[f.table]).map((f) => ({ ...f, colEtab: null }));
+    const tous = formulaires
+      .filter((formulaire) => meta[formulaire.table])
+      .map((formulaire) => ({ ...formulaire, colEtab: null }));
     const tables = new Set(
       tablesPubliques(
         meta,
         general,
         [...groupes, { table: general.referentiel, formulaires: tous }].filter(
-          (g) => meta[g.table] || g.formulaires.length,
+          (groupe) => meta[groupe.table] || groupe.formulaires.length,
         ),
       ),
     );
     if (!meta[general.referentiel]) tables.delete(general.referentiel);
-    return tables.size ? Socle.majSchemaPublic([...tables].filter((t) => meta[t])) : false;
+    return tables.size ? Socle.majSchemaPublic([...tables].filter((nomTable) => meta[nomTable])) : false;
   }
   const formuleLien = (attribut, page) =>
     `SELF_HYPERLINK(${page ? `page=${page}, ` : ""}LinkKey_${attribut}=$${LIEN.cle})${Socle.STYLE_LIEN}`;
@@ -414,21 +436,21 @@
   // Pages des établissements : vues personnalisées dont l'option « etablissements » nomme le référentiel
   async function lirePagesEtab() {
     try {
-      const [s, v] = await Promise.all([Donnees.lire("_grist_Views_section"), Donnees.lire("_grist_Views")]);
-      return s.id
+      const [sections, vues] = await Promise.all([Donnees.lire("_grist_Views_section"), Donnees.lire("_grist_Views")]);
+      return sections.id
         .map((id, i) => {
-          if (s.parentKey[i] !== "custom" || !s.parentId[i]) return null;
-          const { cv } = optionsVue(s.options[i]),
-            wo = cv.widgetOptions || {};
-          if (!wo.etablissements) return null;
-          const vi = v.id.indexOf(s.parentId[i]);
+          if (sections.parentKey[i] !== "custom" || !sections.parentId[i]) return null;
+          const { cv: vueCustom } = optionsVue(sections.options[i]),
+            optionsWidget = vueCustom.widgetOptions || {};
+          if (!optionsWidget.etablissements) return null;
+          const indexVue = vues.id.indexOf(sections.parentId[i]);
           return {
             sectionRef: id,
-            viewRef: s.parentId[i],
-            page: vi >= 0 ? String(v.name[vi] || "") : "",
-            referentiel: wo.etablissements,
-            formulaire: wo.formulaire || "",
-            url: cv.url || "",
+            viewRef: sections.parentId[i],
+            page: indexVue >= 0 ? String(vues.name[indexVue] || "") : "",
+            referentiel: optionsWidget.etablissements,
+            formulaire: optionsWidget.formulaire || "",
+            url: vueCustom.url || "",
           };
         })
         .filter(Boolean);
