@@ -22,6 +22,8 @@
     "configuration",
     "rendu",
     "graphiques",
+    "cartes-animees",
+    "eleves-concernes",
     "evenements",
     "export-word",
     "filtres-rapides",

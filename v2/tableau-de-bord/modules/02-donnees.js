@@ -1,4 +1,4 @@
-/* PRISME — tableau de bord, module 02/15 : Données : colonnes, types et valeurs, dates.
+/* PRISME — tableau de bord, module 02/17 : Données : colonnes, types et valeurs, dates.
    État posé sur tableauDeBord : records, columns, colTypes, colLabels, columnIds, accessLevel, diagSource, diagError,
      kindCache.
    Publie sur tableauDeBord : toJsDate, dayOf, minuteOf, dateLabel, textOf, keysOf, choixGrist, rangColonne,

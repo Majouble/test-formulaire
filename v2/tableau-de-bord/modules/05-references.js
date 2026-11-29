@@ -1,4 +1,4 @@
-/* PRISME — tableau de bord, module 05/15 : Tables de référence : listes attendues (établissements, départements…).
+/* PRISME — tableau de bord, module 05/17 : Tables de référence : listes attendues (établissements, départements…).
    État posé sur tableauDeBord : docMeta, mainTable.
    Publie sur tableauDeBord : refTables, refColumns, ensureRefs, refList, coverInfo, refCache, refLoading, refNorm,
      refStateText.

@@ -1,4 +1,4 @@
-/* PRISME — tableau de bord, module 03/15 : Fond de carte : départements et académies.
+/* PRISME — tableau de bord, module 03/17 : Fond de carte : départements et académies.
    Publie sur tableauDeBord : geoT, numOf, UNKNOWN, rowHead, rowDim, GEO_T, GEO_GRAINS.
    Utilise (tableauDeBord.) : EMPTY, labelOf.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */

@@ -1,4 +1,4 @@
-/* PRISME — tableau de bord, module 12/15 : Filtres rapides des lecteurs.
+/* PRISME — tableau de bord, module 12/17 : Filtres rapides des lecteurs.
    État posé sur tableauDeBord : quick.
    Publie sur tableauDeBord : quickPass, quickText, renderQuickBar, closeQuick, detailOpen.
    Utilise (tableauDeBord.) : afficherImage, arreterLecture, choisirZone, colMissing, columns, config, dateLabel, dayOf,
