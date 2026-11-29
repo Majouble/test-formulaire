@@ -81,9 +81,9 @@
     tuiles: [],
   };
 
-  const copie = (x) => JSON.parse(JSON.stringify(x));
-  const norm = (s) =>
-    String(s ?? "")
+  const copie = (valeur) => JSON.parse(JSON.stringify(valeur));
+  const norm = (texte) =>
+    String(texte ?? "")
       .normalize("NFD")
       .replace(/[̀-ͯ]/g, "")
       .toLowerCase()
@@ -91,39 +91,43 @@
   /* comparaison d'une valeur saisie dans les réglages (couleur de badge, filtre, valeurs à ignorer ou exclues) avec
      celle d'une cellule : sans accents ni majuscules, sans blancs (retours à la ligne, espaces insécables, doubles
      espaces — un champ texte retire les retours à la ligne d'une valeur collée) ni guillemets autour ou dedans */
-  const cleVal = (s) => norm(s).replace(/[\s"'«»“”‘’]+/g, "");
-  const cibleRef = (t) => (/^Ref(?:List)?:(.+)$/.exec(String(t || "")) || [])[1] || null;
-  const nombreFr = (n) => Number(n).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+  const cleVal = (texte) => norm(texte).replace(/[\s"'«»“”‘’]+/g, "");
+  const cibleRef = (typeColonne) => (/^Ref(?:List)?:(.+)$/.exec(String(typeColonne || "")) || [])[1] || null;
+  const nombreFr = (nombre) => Number(nombre).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
 
   // complète une configuration enregistrée (ou partielle) avec les valeurs par défaut
-  function normaliserConfig(c) {
-    const out = { ...copie(CONFIG_VIDE), ...(c && typeof c === "object" ? copie(c) : {}) };
+  function normaliserConfig(config) {
+    const out = { ...copie(CONFIG_VIDE), ...(config && typeof config === "object" ? copie(config) : {}) };
     out.referentiel = { ...CONFIG_VIDE.referentiel, ...(out.referentiel || {}) };
     if (!Array.isArray(out.referentiel.details)) out.referentiel.details = [];
     if (!Array.isArray(out.referentiel.libelles)) out.referentiel.libelles = [];
     if (!Array.isArray(out.filtresRapides)) out.filtresRapides = [];
     delete out.filtresTables; // « filtres par table » des 2.62.0-alpha.38 et 39, retirés
-    out.badges = (Array.isArray(out.badges) ? out.badges : []).map((b) => ({
+    out.badges = (Array.isArray(out.badges) ? out.badges : []).map((badge) => ({
       libelle: "",
       table: "",
       lien: "",
       colonne: "",
       affichage: "oui_non",
-      ...b,
-      couleurs: (Array.isArray(b.couleurs) ? b.couleurs : []).map((x) => ({ valeur: "", couleur: "vert", ...x })),
-    }));
-    out.tuiles = (Array.isArray(out.tuiles) ? out.tuiles : []).map((t) => ({
-      ...copie(TUILE_VIDE),
-      ...t,
-      filtre: { ...TUILE_VIDE.filtre, ...(t.filtre || {}) },
-      filtresSup: (Array.isArray(t.filtresSup) ? t.filtresSup : []).map((f) => ({
-        ...TUILE_VIDE.filtre,
-        ...(f || {}),
+      ...badge,
+      couleurs: (Array.isArray(badge.couleurs) ? badge.couleurs : []).map((regle) => ({
+        valeur: "",
+        couleur: "vert",
+        ...regle,
       })),
-      synthese: { ...TUILE_VIDE.synthese, ...(t.synthese || {}) },
-      detail: Array.isArray(t.detail) ? t.detail.filter(Boolean) : [],
-      ventilationColonnes: Array.isArray(t.ventilationColonnes) ? t.ventilationColonnes.filter(Boolean) : [],
-      largeur: Math.min(3, Math.max(1, Number(t.largeur) || 1)),
+    }));
+    out.tuiles = (Array.isArray(out.tuiles) ? out.tuiles : []).map((tuile) => ({
+      ...copie(TUILE_VIDE),
+      ...tuile,
+      filtre: { ...TUILE_VIDE.filtre, ...(tuile.filtre || {}) },
+      filtresSup: (Array.isArray(tuile.filtresSup) ? tuile.filtresSup : []).map((filtre) => ({
+        ...TUILE_VIDE.filtre,
+        ...(filtre || {}),
+      })),
+      synthese: { ...TUILE_VIDE.synthese, ...(tuile.synthese || {}) },
+      detail: Array.isArray(tuile.detail) ? tuile.detail.filter(Boolean) : [],
+      ventilationColonnes: Array.isArray(tuile.ventilationColonnes) ? tuile.ventilationColonnes.filter(Boolean) : [],
+      largeur: Math.min(3, Math.max(1, Number(tuile.largeur) || 1)),
     }));
     return out;
   }
@@ -140,13 +144,18 @@
     hour: "2-digit",
     minute: "2-digit",
   });
-  function jourISO(v, type) {
-    if (v == null || v === "") return "";
-    if (typeof v === "number")
-      return type === "Date" ? new Date(v * 1000).toISOString().slice(0, 10) : fmtJourParis.format(new Date(v * 1000));
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v)) || /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(v));
-    if (!m) return "";
-    return m[1].length === 4 ? `${m[1]}-${m[2]}-${m[3]}` : `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  function jourISO(valeur, type) {
+    if (valeur == null || valeur === "") return "";
+    if (typeof valeur === "number")
+      return type === "Date"
+        ? new Date(valeur * 1000).toISOString().slice(0, 10)
+        : fmtJourParis.format(new Date(valeur * 1000));
+    const correspondance =
+      /^(\d{4})-(\d{2})-(\d{2})/.exec(String(valeur)) || /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(valeur));
+    if (!correspondance) return "";
+    return correspondance[1].length === 4
+      ? `${correspondance[1]}-${correspondance[2]}-${correspondance[3]}`
+      : `${correspondance[3]}-${correspondance[2].padStart(2, "0")}-${correspondance[1].padStart(2, "0")}`;
   }
   const texteJour = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "");
   const estDate = (type) => type === "Date" || /^DateTime/.test(type || "");
@@ -158,143 +167,147 @@
   function creerLecteur(schema, tables) {
     const cacheLignes = {},
       cacheParId = {};
-    const colonne = (t, c) => (schema[t] || []).find((x) => x.colId === c) || null;
-    function lignes(t) {
-      if (!cacheLignes[t]) {
-        const d = tables[t];
-        cacheLignes[t] = !d
+    const colonne = (table, identifiantColonne) =>
+      (schema[table] || []).find((definition) => definition.colId === identifiantColonne) || null;
+    function lignes(table) {
+      if (!cacheLignes[table]) {
+        const contenu = tables[table];
+        cacheLignes[table] = !contenu
           ? []
-          : d.id.map((id, i) => {
-              const l = { id };
-              for (const k of Object.keys(d)) if (k !== "id") l[k] = d[k][i];
-              return l;
+          : contenu.id.map((id, i) => {
+              const enregistrement = { id };
+              for (const k of Object.keys(contenu)) if (k !== "id") enregistrement[k] = contenu[k][i];
+              return enregistrement;
             });
       }
-      return cacheLignes[t];
+      return cacheLignes[table];
     }
-    function ligne(t, id) {
-      if (!cacheParId[t]) cacheParId[t] = new Map(lignes(t).map((l) => [l.id, l]));
-      return cacheParId[t].get(id) || null;
+    function ligne(table, id) {
+      if (!cacheParId[table])
+        cacheParId[table] = new Map(lignes(table).map((enregistrement) => [enregistrement.id, enregistrement]));
+      return cacheParId[table].get(id) || null;
     }
     // colonne affichée d'une référence : colonne choisie dans Grist, sinon première colonne texte de la table visée
     function visible(info) {
       const cible = cibleRef(info.type);
       if (info.visibleCol) return info.visibleCol;
-      const c = (schema[cible] || []).find((x) => /^(Text|Choice)/.test(x.type));
-      return c ? c.colId : null;
+      const colonneTexte = (schema[cible] || []).find((definition) => /^(Text|Choice)/.test(definition.type));
+      return colonneTexte ? colonneTexte.colId : null;
     }
-    function elements(t, c, v) {
-      const info = colonne(t, c) || { type: "" };
-      if (Array.isArray(v)) {
-        if (v[0] === "E") return [];
-        const items = v[0] === "L" ? v.slice(1) : v;
+    function elements(table, identifiantColonne, valeur) {
+      const info = colonne(table, identifiantColonne) || { type: "" };
+      if (Array.isArray(valeur)) {
+        if (valeur[0] === "E") return [];
+        const items = valeur[0] === "L" ? valeur.slice(1) : valeur;
         if (/^RefList:/.test(info.type)) return items.map((id) => texteRef(info, id)).filter(Boolean);
-        return items.map((x) => String(x)).filter(Boolean);
+        return items.map((element) => String(element)).filter(Boolean);
       }
-      const s = texte(t, c, v);
-      return s ? [s] : [];
+      const chaine = texte(table, identifiantColonne, valeur);
+      return chaine ? [chaine] : [];
     }
     function texteRef(info, id) {
       const cible = cibleRef(info.type),
         vis = visible(info),
-        l = ligne(cible, id);
-      if (!l) return id ? String(id) : "";
-      return vis ? texte(cible, vis, l[vis]) : String(id);
+        ligneCible = ligne(cible, id);
+      if (!ligneCible) return id ? String(id) : "";
+      return vis ? texte(cible, vis, ligneCible[vis]) : String(id);
     }
-    function texte(t, c, v) {
-      if (v == null || v === "") return "";
-      const info = colonne(t, c) || { type: "" };
-      if (Array.isArray(v)) return elements(t, c, v).join(", ");
-      if (/^Ref:/.test(info.type)) return v ? texteRef(info, v) : "";
-      if (info.type === "Date" && typeof v === "number") return texteJour(jourISO(v, "Date"));
-      if (/^DateTime/.test(info.type) && typeof v === "number")
-        return `${texteJour(jourISO(v))} ${fmtHeureParis.format(new Date(v * 1000)).replace(":", " h ")}`;
-      if (info.type === "Bool" || typeof v === "boolean") return v ? "Oui" : "Non";
-      if (typeof v === "number") return nombreFr(v);
-      return String(v);
+    function texte(table, identifiantColonne, valeur) {
+      if (valeur == null || valeur === "") return "";
+      const info = colonne(table, identifiantColonne) || { type: "" };
+      if (Array.isArray(valeur)) return elements(table, identifiantColonne, valeur).join(", ");
+      if (/^Ref:/.test(info.type)) return valeur ? texteRef(info, valeur) : "";
+      if (info.type === "Date" && typeof valeur === "number") return texteJour(jourISO(valeur, "Date"));
+      if (/^DateTime/.test(info.type) && typeof valeur === "number")
+        return `${texteJour(jourISO(valeur))} ${fmtHeureParis.format(new Date(valeur * 1000)).replace(":", " h ")}`;
+      if (info.type === "Bool" || typeof valeur === "boolean") return valeur ? "Oui" : "Non";
+      if (typeof valeur === "number") return nombreFr(valeur);
+      return String(valeur);
     }
-    return { colonne, lignes, ligne, texte, elements, existe: (t) => !!tables[t], schema };
+    return { colonne, lignes, ligne, texte, elements, existe: (table) => !!tables[table], schema };
   }
 
   /* ---------- tables à charger : celles des tuiles et des badges, le référentiel, les cibles des références ---------- */
   function tablesNecessaires(config, schema) {
-    const c = normaliserConfig(config),
+    const reglages = normaliserConfig(config),
       out = new Set();
-    const ajouter = (t) => {
-      if (!t || out.has(t) || !schema[t]) return;
-      out.add(t);
-      for (const col of schema[t]) {
+    const ajouter = (table) => {
+      if (!table || out.has(table) || !schema[table]) return;
+      out.add(table);
+      for (const col of schema[table]) {
         const cible = cibleRef(col.type);
         if (cible && schema[cible] && !out.has(cible)) out.add(cible);
       }
     };
-    ajouter(c.referentiel.table);
-    c.badges.forEach((b) => ajouter(b.table));
-    c.tuiles.forEach((t) => ajouter(t.table));
-    if (c.nouveau === "point" && schema.Points_situation) out.add("Points_situation");
+    ajouter(reglages.referentiel.table);
+    reglages.badges.forEach((badge) => ajouter(badge.table));
+    reglages.tuiles.forEach((tuile) => ajouter(tuile.table));
+    if (reglages.nouveau === "point" && schema.Points_situation) out.add("Points_situation");
     return [...out];
   }
 
   // colonnes citées par une tuile, pour signaler celles qui n'existent pas (ou plus)
-  function colonnesTuile(t) {
-    const legende = [...String(t.synthese.legende || "").matchAll(/\{([^{}]+)\}/g)]
-      .map((m) => m[1].trim())
-      .filter((x) => !["nombre", "jours", "episodes", "total", "principal"].includes(x) && !/^ventilation\b/.test(x));
+  function colonnesTuile(tuile) {
+    const legende = [...String(tuile.synthese.legende || "").matchAll(/\{([^{}]+)\}/g)]
+      .map((correspondance) => correspondance[1].trim())
+      .filter(
+        (nom) => !["nombre", "jours", "episodes", "total", "principal"].includes(nom) && !/^ventilation\b/.test(nom),
+      );
     return [
-      t.lien,
-      t.filtre.colonne,
-      ...(t.filtresSup || []).map((f) => f.colonne),
-      t.parDossier,
-      t.date,
-      t.saisie,
-      t.synthese.colonne,
-      t.ventilation,
-      ...t.ventilationColonnes,
-      ...t.detail,
+      tuile.lien,
+      tuile.filtre.colonne,
+      ...(tuile.filtresSup || []).map((filtre) => filtre.colonne),
+      tuile.parDossier,
+      tuile.date,
+      tuile.saisie,
+      tuile.synthese.colonne,
+      tuile.ventilation,
+      ...tuile.ventilationColonnes,
+      ...tuile.detail,
       ...legende,
     ].filter(Boolean);
   }
   function verifierConfig(config, schema) {
-    const c = normaliserConfig(config),
+    const reglages = normaliserConfig(config),
       alertes = [];
-    const existe = (t, col) => col === "id" || (schema[t] || []).some((x) => x.colId === col);
-    const r = c.referentiel;
-    if (!r.table) alertes.push("Choisissez la table des établissements (référentiel).");
-    else if (!schema[r.table]) alertes.push(`Table des établissements introuvable : ${r.table}.`);
+    const existe = (table, col) => col === "id" || (schema[table] || []).some((definition) => definition.colId === col);
+    const referentiel = reglages.referentiel;
+    if (!referentiel.table) alertes.push("Choisissez la table des établissements (référentiel).");
+    else if (!schema[referentiel.table]) alertes.push(`Table des établissements introuvable : ${referentiel.table}.`);
     else
-      [r.titre, r.cle, ...r.details].filter(Boolean).forEach((col) => {
-        if (!existe(r.table, col)) alertes.push(`Référentiel : colonne introuvable ${col}.`);
+      [referentiel.titre, referentiel.cle, ...referentiel.details].filter(Boolean).forEach((col) => {
+        if (!existe(referentiel.table, col)) alertes.push(`Référentiel : colonne introuvable ${col}.`);
       });
-    c.badges.forEach((b, i) => {
-      const t = b.table || r.table,
-        nom = b.libelle || `badge ${i + 1}`;
-      if (!schema[t]) alertes.push(`Badge « ${nom} » : table introuvable ${t}.`);
+    reglages.badges.forEach((badge, i) => {
+      const table = badge.table || referentiel.table,
+        nom = badge.libelle || `badge ${i + 1}`;
+      if (!schema[table]) alertes.push(`Badge « ${nom} » : table introuvable ${table}.`);
       else
-        [b.lien, b.colonne].filter(Boolean).forEach((col) => {
-          if (!existe(t, col)) alertes.push(`Badge « ${nom} » : colonne introuvable ${col}.`);
+        [badge.lien, badge.colonne].filter(Boolean).forEach((col) => {
+          if (!existe(table, col)) alertes.push(`Badge « ${nom} » : colonne introuvable ${col}.`);
         });
-      if (b.affichage === "valeur" && !b.colonne)
+      if (badge.affichage === "valeur" && !badge.colonne)
         alertes.push(`Badge « ${nom} » : choisissez la colonne dont la valeur s'affiche.`);
     });
-    c.tuiles.forEach((t) => {
-      const tab = t.table || r.table;
+    reglages.tuiles.forEach((tuile) => {
+      const tab = tuile.table || referentiel.table;
       if (!schema[tab]) {
-        alertes.push(`Tuile « ${t.titre} » : table introuvable ${tab || "(aucune)"}.`);
+        alertes.push(`Tuile « ${tuile.titre} » : table introuvable ${tab || "(aucune)"}.`);
         return;
       }
-      colonnesTuile(t).forEach((col) => {
-        if (!existe(tab, col)) alertes.push(`Tuile « ${t.titre} » : colonne introuvable ${col}.`);
+      colonnesTuile(tuile).forEach((col) => {
+        if (!existe(tab, col)) alertes.push(`Tuile « ${tuile.titre} » : colonne introuvable ${col}.`);
       });
-      if (["jours", "episodes"].includes(t.synthese.mode) && !t.date)
-        alertes.push(`Tuile « ${t.titre} » : le nombre de jours demande une colonne date.`);
-      if (["somme", "valeur"].includes(t.synthese.mode) && !t.synthese.colonne)
-        alertes.push(`Tuile « ${t.titre} » : choisissez la colonne de la synthèse.`);
-      if (t.synthese.mode === "total" && !t.ventilationColonnes.length)
-        alertes.push(`Tuile « ${t.titre} » : le total demande des colonnes à comparer (ventilation par colonnes).`);
-      const lien = t.lien && (schema[tab] || []).find((x) => x.colId === t.lien);
-      if (lien && !cibleRef(lien.type) && !r.cle)
+      if (["jours", "episodes"].includes(tuile.synthese.mode) && !tuile.date)
+        alertes.push(`Tuile « ${tuile.titre} » : le nombre de jours demande une colonne date.`);
+      if (["somme", "valeur"].includes(tuile.synthese.mode) && !tuile.synthese.colonne)
+        alertes.push(`Tuile « ${tuile.titre} » : choisissez la colonne de la synthèse.`);
+      if (tuile.synthese.mode === "total" && !tuile.ventilationColonnes.length)
+        alertes.push(`Tuile « ${tuile.titre} » : le total demande des colonnes à comparer (ventilation par colonnes).`);
+      const lien = tuile.lien && (schema[tab] || []).find((definition) => definition.colId === tuile.lien);
+      if (lien && !cibleRef(lien.type) && !referentiel.cle)
         alertes.push(
-          `Tuile « ${t.titre} » : le lien ${t.lien} n'est pas une référence ; indiquez la clé du référentiel (UAI…).`,
+          `Tuile « ${tuile.titre} » : le lien ${tuile.lien} n'est pas une référence ; indiquez la clé du référentiel (UAI…).`,
         );
     });
     return alertes;
@@ -310,251 +323,272 @@
       const k = table + "|" + lien;
       if (index.has(k)) return index.get(k);
       const info = lecteur.colonne(table, lien),
-        m = new Map();
+        groupes = new Map();
       const parRef = !!info && cibleRef(info.type) === refTable;
-      const ajouter = (cle, l) => {
+      const ajouter = (cle, ligne) => {
         if (cle === "" || cle == null) return;
-        const a = m.get(cle);
-        if (a) a.push(l);
-        else m.set(cle, [l]);
+        const existantes = groupes.get(cle);
+        if (existantes) existantes.push(ligne);
+        else groupes.set(cle, [ligne]);
       };
       if (info)
-        for (const l of lecteur.lignes(table)) {
+        for (const ligne of lecteur.lignes(table)) {
           if (parRef) {
-            const v = l[lien];
-            (Array.isArray(v) ? v.slice(1) : [v]).forEach((id) => ajouter(id, l));
-          } else lecteur.elements(table, lien, l[lien]).forEach((x) => ajouter(norm(x), l));
+            const valeur = ligne[lien];
+            (Array.isArray(valeur) ? valeur.slice(1) : [valeur]).forEach((id) => ajouter(id, ligne));
+          } else lecteur.elements(table, lien, ligne[lien]).forEach((element) => ajouter(norm(element), ligne));
         }
-      const entree = { parRef, m };
+      const entree = { parRef, m: groupes };
       index.set(k, entree);
       return entree;
     }
     return function lignesEtab(etab, table, lien) {
       if (!etab) return [];
       if (!table || (table === refTable && !lien)) return [etab];
-      const { parRef, m } = indexer(table, lien);
-      return m.get(parRef ? etab.id : cleDe(etab)) || [];
+      const { parRef, m: groupes } = indexer(table, lien);
+      return groupes.get(parRef ? etab.id : cleDe(etab)) || [];
     };
   }
-  const vrai = (v) =>
-    v === true ||
-    (typeof v === "number" && v !== 0) ||
-    (typeof v === "string" && v.trim() !== "" && !["non", "false", "0", "faux"].includes(norm(v)));
+  const vrai = (valeur) =>
+    valeur === true ||
+    (typeof valeur === "number" && valeur !== 0) ||
+    (typeof valeur === "string" && valeur.trim() !== "" && !["non", "false", "0", "faux"].includes(norm(valeur)));
 
   /* ---------- lignes d'une tuile pour un établissement : rattachement, filtre, période, une par dossier, tri ---------- */
-  function lignesTuile(t, lecteur, ctx) {
-    const tab = t.table || ctx.refTable;
-    const typeDe = (c) => (lecteur.colonne(tab, c) || {}).type || "";
-    const brut = (l, c) => l[c];
-    let lignes = [...ctx.rattacher(ctx.etab, tab, t.lien)];
+  function lignesTuile(tuile, lecteur, ctx) {
+    const tab = tuile.table || ctx.refTable;
+    const typeDe = (identifiantColonne) => (lecteur.colonne(tab, identifiantColonne) || {}).type || "";
+    const brut = (ligne, identifiantColonne) => ligne[identifiantColonne];
+    let lignes = [...ctx.rattacher(ctx.etab, tab, tuile.lien)];
 
     // filtres sur des colonnes (le premier, puis les supplémentaires, tous appliqués) : valeurs « a ; b », gardées ou exclues
-    for (const f of [t.filtre, ...(t.filtresSup || [])]) {
-      if (!f || !f.colonne || !String(f.valeurs ?? "").trim()) continue;
-      const vals = new Set(String(f.valeurs).split(";").map(cleVal).filter(Boolean));
+    for (const filtre of [tuile.filtre, ...(tuile.filtresSup || [])]) {
+      if (!filtre || !filtre.colonne || !String(filtre.valeurs ?? "").trim()) continue;
+      const vals = new Set(String(filtre.valeurs).split(";").map(cleVal).filter(Boolean));
       lignes = lignes.filter(
-        (l) => lecteur.elements(tab, f.colonne, l[f.colonne]).some((x) => vals.has(cleVal(x))) !== !!f.exclure,
+        (ligne) =>
+          lecteur.elements(tab, filtre.colonne, ligne[filtre.colonne]).some((valeur) => vals.has(cleVal(valeur))) !==
+          !!filtre.exclure,
       );
     }
     // période : à partir d'une date (AAAA-MM-JJ) ou des N derniers jours
     let periode = "";
-    if (t.date && String(t.depuis).trim()) {
-      const d = String(t.depuis).trim();
-      const seuil = /^\d+$/.test(d)
-        ? fmtJourParis.format(new Date(ctx.maintenant * 1000 - Number(d) * 86400000))
-        : jourISO(d);
+    if (tuile.date && String(tuile.depuis).trim()) {
+      const depuis = String(tuile.depuis).trim();
+      const seuil = /^\d+$/.test(depuis)
+        ? fmtJourParis.format(new Date(ctx.maintenant * 1000 - Number(depuis) * 86400000))
+        : jourISO(depuis);
       if (seuil) {
-        lignes = lignes.filter((l) => jourISO(l[t.date], typeDe(t.date)) >= seuil);
-        periode = /^\d+$/.test(d) ? `${d} derniers jours` : `Depuis le ${texteJour(seuil)}`;
+        lignes = lignes.filter((ligne) => jourISO(ligne[tuile.date], typeDe(tuile.date)) >= seuil);
+        periode = /^\d+$/.test(depuis) ? `${depuis} derniers jours` : `Depuis le ${texteJour(seuil)}`;
       }
     }
     // tri : les plus récentes d'abord (date, puis saisie, puis numéro de ligne)
-    const cleTri = (l) => [
-      Number(t.date ? brut(l, t.date) : 0) || 0,
-      Number(t.saisie ? brut(l, t.saisie) : 0) || 0,
-      l.id,
+    const cleTri = (ligne) => [
+      Number(tuile.date ? brut(ligne, tuile.date) : 0) || 0,
+      Number(tuile.saisie ? brut(ligne, tuile.saisie) : 0) || 0,
+      ligne.id,
     ];
-    const plusRecente = (a, b) => {
-      const x = cleTri(a),
-        y = cleTri(b);
-      for (let k = 0; k < 3; k++) if (x[k] !== y[k]) return x[k] > y[k];
+    const plusRecente = (ligneA, ligneB) => {
+      const cleA = cleTri(ligneA),
+        cleB = cleTri(ligneB);
+      for (let k = 0; k < 3; k++) if (cleA[k] !== cleB[k]) return cleA[k] > cleB[k];
       return false;
     };
     // une ligne par dossier : sa version la plus récente
-    if (t.parDossier) {
+    if (tuile.parDossier) {
       const par = new Map();
-      for (const l of lignes) {
-        const k = l[t.parDossier] || l.id,
-          p = par.get(k);
-        if (!p || plusRecente(l, p)) par.set(k, l);
+      for (const ligne of lignes) {
+        const k = ligne[tuile.parDossier] || ligne.id,
+          existante = par.get(k);
+        if (!existante || plusRecente(ligne, existante)) par.set(k, ligne);
       }
       lignes = [...par.values()];
     }
-    lignes.sort((a, b) => (plusRecente(a, b) ? -1 : plusRecente(b, a) ? 1 : 0));
+    lignes.sort((ligneA, ligneB) => (plusRecente(ligneA, ligneB) ? -1 : plusRecente(ligneB, ligneA) ? 1 : 0));
     return { tab, typeDe, lignes, periode };
   }
 
   /* ---------- une tuile ---------- */
-  function calculerTuile(t, lecteur, ctx) {
-    const choisies = lignesTuile(t, lecteur, ctx),
+  function calculerTuile(tuile, lecteur, ctx) {
+    const choisies = lignesTuile(tuile, lecteur, ctx),
       { tab, typeDe, lignes } = choisies;
     let periode = choisies.periode;
-    const jours = t.date
-      ? [...new Set(lignes.map((l) => jourISO(l[t.date], typeDe(t.date))).filter(Boolean))].sort()
+    const jours = tuile.date
+      ? [...new Set(lignes.map((ligne) => jourISO(ligne[tuile.date], typeDe(tuile.date))).filter(Boolean))].sort()
       : [];
     let episodes = 0;
     jours.forEach((j, i) => {
       if (i === 0 || Date.parse(j) - Date.parse(jours[i - 1]) > 86400000) episodes++;
     });
-    const nombre = (col) => lignes.reduce((s, l) => s + (Number(l[col]) || 0), 0);
+    const nombre = (col) => lignes.reduce((cumul, ligne) => cumul + (Number(ligne[col]) || 0), 0);
     const premiere = lignes[0] || null;
     // valeur la plus récente : en sautant les valeurs ignorées (« Retour à la normale ; RAS »), cherchée parmi les lignes
     // du jour le plus récent (réglage par défaut) pour ne pas ressortir un état ancien ; à défaut, la plus récente
     const ignorees = new Set(
-      String(t.synthese.ignorer || "")
+      String(tuile.synthese.ignorer || "")
         .split(";")
         .map(cleVal)
         .filter(Boolean),
     );
     let ligneValeur = premiere;
-    if (t.synthese.mode === "valeur" && ignorees.size && premiere && t.synthese.colonne) {
-      const jour0 = t.date ? jourISO(premiere[t.date], typeDe(t.date)) : "";
+    if (tuile.synthese.mode === "valeur" && ignorees.size && premiere && tuile.synthese.colonne) {
+      const jour0 = tuile.date ? jourISO(premiere[tuile.date], typeDe(tuile.date)) : "";
       const candidates =
-        t.synthese.ignorerMemeJour !== false && jour0
-          ? lignes.filter((l) => jourISO(l[t.date], typeDe(t.date)) === jour0)
+        tuile.synthese.ignorerMemeJour !== false && jour0
+          ? lignes.filter((ligne) => jourISO(ligne[tuile.date], typeDe(tuile.date)) === jour0)
           : lignes;
       ligneValeur =
-        candidates.find((l) => !ignorees.has(cleVal(lecteur.texte(tab, t.synthese.colonne, l[t.synthese.colonne])))) ||
-        premiere;
+        candidates.find(
+          (ligne) => !ignorees.has(cleVal(lecteur.texte(tab, tuile.synthese.colonne, ligne[tuile.synthese.colonne]))),
+        ) || premiere;
     }
     const valeurDe = (col) => {
-      const l = col === t.synthese.colonne ? ligneValeur : premiere;
-      return l ? lecteur.texte(tab, col, l[col]) : "";
+      const ligne = col === tuile.synthese.colonne ? ligneValeur : premiere;
+      return ligne ? lecteur.texte(tab, col, ligne[col]) : "";
     };
 
-    const s = t.synthese,
-      unite = s.unite ? ` ${s.unite}` : "";
+    const synthese = tuile.synthese,
+      unite = synthese.unite ? ` ${synthese.unite}` : "";
     // couche 2 : ventilation, calculée d'abord (la synthèse et la légende peuvent s'en servir)
     //  - par colonnes : une barre par colonne numérique choisie (Moyens, Climat, Parcoursup…), somme sur les lignes ;
     //  - par valeur : décompte des valeurs d'une colonne (ou somme de la colonne de synthèse si elle est en « somme »).
     // part : pourcentage du total des colonnes, ou du nombre de lignes (une ligne peut porter plusieurs valeurs)
     let ventilation = [],
       baseParts = 0;
-    if (t.ventilationColonnes.length) {
-      ventilation = t.ventilationColonnes.map((c) => ({
-        valeur: (lecteur.colonne(tab, c) || {}).label || c,
-        n: nombre(c),
+    if (tuile.ventilationColonnes.length) {
+      ventilation = tuile.ventilationColonnes.map((identifiantColonne) => ({
+        valeur: (lecteur.colonne(tab, identifiantColonne) || {}).label || identifiantColonne,
+        n: nombre(identifiantColonne),
       }));
-      baseParts = ventilation.reduce((x, v) => x + v.n, 0);
-    } else if (t.ventilation) {
+      baseParts = ventilation.reduce((cumul, element) => cumul + element.n, 0);
+    } else if (tuile.ventilation) {
       const comptes = new Map(),
         exclues = new Set(
-          String(t.ventilationExclure || "")
+          String(tuile.ventilationExclure || "")
             .split(";")
             .map(cleVal)
             .filter(Boolean),
         );
-      for (const l of lignes) {
-        const vals = lecteur.elements(tab, t.ventilation, l[t.ventilation]);
+      for (const ligne of lignes) {
+        const vals = lecteur.elements(tab, tuile.ventilation, ligne[tuile.ventilation]);
         // valeur nulle d'une colonne numérique (0 blessé…) : rien à décompter (sinon « 1 0 »)
-        for (const v of vals.length ? vals : ["(vide)"])
-          if (!exclues.has(cleVal(v)) && !/^0+([.,]0+)?$/.test(String(v).trim()))
-            comptes.set(v, (comptes.get(v) || 0) + (s.mode === "somme" ? Number(l[s.colonne]) || 0 : 1));
+        for (const valeur of vals.length ? vals : ["(vide)"])
+          if (!exclues.has(cleVal(valeur)) && !/^0+([.,]0+)?$/.test(String(valeur).trim()))
+            comptes.set(
+              valeur,
+              (comptes.get(valeur) || 0) + (synthese.mode === "somme" ? Number(ligne[synthese.colonne]) || 0 : 1),
+            );
       }
-      ventilation = [...comptes].map(([valeur, n]) => ({ valeur, n }));
-      baseParts = s.mode === "somme" ? nombre(s.colonne) : lignes.length;
+      ventilation = [...comptes].map(([valeur, decompte]) => ({ valeur, n: decompte }));
+      baseParts = synthese.mode === "somme" ? nombre(synthese.colonne) : lignes.length;
     }
     ventilation = ventilation
-      .map((v) => ({ ...v, texte: nombreFr(v.n), part: baseParts > 0 ? Math.round((v.n / baseParts) * 100) : 0 }))
-      .sort((x, y) => y.n - x.n || TRI(x.valeur, y.valeur));
-    const total = t.ventilationColonnes.reduce((x, c) => x + nombre(c), 0);
+      .map((element) => ({
+        ...element,
+        texte: nombreFr(element.n),
+        part: baseParts > 0 ? Math.round((element.n / baseParts) * 100) : 0,
+      }))
+      .sort((elementA, elementB) => elementB.n - elementA.n || TRI(elementA.valeur, elementB.valeur));
+    const total = tuile.ventilationColonnes.reduce(
+      (cumul, identifiantColonne) => cumul + nombre(identifiantColonne),
+      0,
+    );
     const principal =
       ventilation.length && ventilation[0].n > 0 ? `${ventilation[0].valeur} (${ventilation[0].part} %)` : "";
 
     // couche 1 : synthèse
     let grand;
-    if (s.mode === "jours") grand = `${jours.length}${unite}`;
-    else if (s.mode === "episodes") grand = `${episodes}${unite}`;
-    else if (s.mode === "somme")
-      grand = lignes.length ? `${nombreFr(nombre(s.colonne))}${unite}` : "—"; // aucune ligne : pas de donnée, pas zéro
-    else if (s.mode === "total") grand = lignes.length ? `${nombreFr(total)}${unite}` : "—";
-    else if (s.mode === "valeur") grand = premiere ? `${valeurDe(s.colonne) || "—"}${unite}` : "—";
+    if (synthese.mode === "jours") grand = `${jours.length}${unite}`;
+    else if (synthese.mode === "episodes") grand = `${episodes}${unite}`;
+    else if (synthese.mode === "somme")
+      grand = lignes.length ? `${nombreFr(nombre(synthese.colonne))}${unite}` : "—"; // aucune ligne : pas de donnée, pas zéro
+    else if (synthese.mode === "total") grand = lignes.length ? `${nombreFr(total)}${unite}` : "—";
+    else if (synthese.mode === "valeur") grand = premiere ? `${valeurDe(synthese.colonne) || "—"}${unite}` : "—";
     else grand = `${lignes.length}${unite}`;
     let trous = 0,
       remplis = 0; // légende dont tous les trous sont vides : non affichée (« Thème principal : » seul)
-    let legende = String(s.legende || "")
-      .replace(/\{([^{}]+)\}/g, (m, c) => {
-        const v = valeurTrou(c.trim());
+    let legende = String(synthese.legende || "")
+      .replace(/\{([^{}]+)\}/g, (correspondance, nomTrou) => {
+        const valeur = valeurTrou(nomTrou.trim());
         trous++;
-        if (v !== "") remplis++;
-        return v;
+        if (valeur !== "") remplis++;
+        return valeur;
       })
       .trim();
     if (trous && !remplis) legende = "";
-    function valeurTrou(c) {
-      if (c === "nombre") return String(lignes.length);
-      if (c === "jours") return String(jours.length);
-      if (c === "episodes") return String(episodes);
-      if (c === "total") return nombreFr(total);
-      if (c === "principal") return principal;
+    function valeurTrou(nomTrou) {
+      if (nomTrou === "nombre") return String(lignes.length);
+      if (nomTrou === "jours") return String(jours.length);
+      if (nomTrou === "episodes") return String(episodes);
+      if (nomTrou === "total") return nombreFr(total);
+      if (nomTrou === "principal") return principal;
       // {ventilation} : « 2 A, 3 B et 1 C » (ventilation de la tuile, plus grandes valeurs d'abord, sans les zéros ni « (vide) ») ;
       // {ventilation:2} : les 2 premières seulement, le reste regroupé (« et 1 autre »)
-      const mv = /^ventilation(?:\s*:\s*(\d+))?$/.exec(c);
-      if (mv) {
-        const l = ventilation.filter((v) => v.n > 0 && v.valeur !== "(vide)"),
-          max = mv[1] ? Math.max(1, Number(mv[1])) : l.length;
-        const parts = l.slice(0, max).map((v) => `${v.texte} ${v.valeur}`),
-          reste = l.slice(max).reduce((x, v) => x + v.n, 0);
+      const correspondanceVentilation = /^ventilation(?:\s*:\s*(\d+))?$/.exec(nomTrou);
+      if (correspondanceVentilation) {
+        const entrees = ventilation.filter((element) => element.n > 0 && element.valeur !== "(vide)"),
+          max = correspondanceVentilation[1] ? Math.max(1, Number(correspondanceVentilation[1])) : entrees.length;
+        const parts = entrees.slice(0, max).map((element) => `${element.texte} ${element.valeur}`),
+          reste = entrees.slice(max).reduce((cumul, element) => cumul + element.n, 0);
         if (reste > 0) parts.push(`${nombreFr(reste)} autre${reste > 1 ? "s" : ""}`);
         return parts.length > 1 ? parts.slice(0, -1).join(", ") + " et " + parts[parts.length - 1] : parts.join("");
       }
-      return valeurDe(c);
+      return valeurDe(nomTrou);
     }
-    if (!periode && jours.length && s.mode !== "valeur")
+    if (!periode && jours.length && synthese.mode !== "valeur")
       periode =
         jours.length === 1
           ? `Le ${texteJour(jours[0])}`
           : `Du ${texteJour(jours[0])} au ${texteJour(jours[jours.length - 1])}`;
 
     // repère « nouveau » : saisie (ou date) postérieure au dernier point de situation
-    const colNouveau = t.saisie || t.date;
-    const estNouvelle = (l) =>
-      ctx.marque != null && colNouveau && typeof l[colNouveau] === "number" && l[colNouveau] > ctx.marque;
+    const colNouveau = tuile.saisie || tuile.date;
+    const estNouvelle = (ligne) =>
+      ctx.marque != null && colNouveau && typeof ligne[colNouveau] === "number" && ligne[colNouveau] > ctx.marque;
 
     // couche 3 : détail des lignes
-    const limite = Math.max(1, Number(t.limite) || 15);
-    const detail = t.detail.length
+    const limite = Math.max(1, Number(tuile.limite) || 15);
+    const detail = tuile.detail.length
       ? lignes
           .slice(0, limite)
-          .map((l) => ({ cellules: t.detail.map((c) => lecteur.texte(tab, c, l[c])), nouveau: estNouvelle(l) }))
+          .map((ligne) => ({
+            cellules: tuile.detail.map((identifiantColonne) =>
+              lecteur.texte(tab, identifiantColonne, ligne[identifiantColonne]),
+            ),
+            nouveau: estNouvelle(ligne),
+          }))
       : [];
 
     // couche 4 : date de mise à jour (la plus récente des saisies, sinon des dates)
-    const colMaj = t.saisie || t.date;
+    const colMaj = tuile.saisie || tuile.date;
     const maj =
       colMaj && premiere
         ? lignes.reduce(
-            (m, l) => (typeof l[colMaj] === "number" && l[colMaj] > (m[colMaj] ?? -Infinity) ? l : m),
+            (courante, ligne) =>
+              typeof ligne[colMaj] === "number" && ligne[colMaj] > (courante[colMaj] ?? -Infinity) ? ligne : courante,
             premiere,
           )
         : null;
 
     return {
-      titre: t.titre,
-      largeur: t.largeur,
-      restreint: !!t.restreint,
-      source: t.source,
+      titre: tuile.titre,
+      largeur: tuile.largeur,
+      restreint: !!tuile.restreint,
+      source: tuile.source,
       // vide : aucune ligne, ou valeur la plus récente non renseignée (point de vigilance sans texte…)
       grand,
       legende,
       periode,
-      vide: lignes.length === 0 || (s.mode === "valeur" && !valeurDe(s.colonne)),
+      vide: lignes.length === 0 || (synthese.mode === "valeur" && !valeurDe(synthese.colonne)),
       nouveaux: lignes.filter(estNouvelle).length,
       ventilation,
-      barres: t.ventilationAffichage === "barres",
-      colonnesDetail: t.detail.map((c) => (lecteur.colonne(tab, c) || {}).label || c),
+      barres: tuile.ventilationAffichage === "barres",
+      colonnesDetail: tuile.detail.map(
+        (identifiantColonne) => (lecteur.colonne(tab, identifiantColonne) || {}).label || identifiantColonne,
+      ),
       detail,
-      reste: t.detail.length ? Math.max(0, lignes.length - limite) : 0,
+      reste: tuile.detail.length ? Math.max(0, lignes.length - limite) : 0,
       maj: maj ? lecteur.texte(tab, colMaj, maj[colMaj]) : "",
       couches: 2 + (ventilation.length ? 1 : 0) + (detail.length ? 1 : 0),
     };
@@ -563,77 +597,90 @@
   /* ---------- contexte commun à toutes les fiches d'un même chargement ----------
      ctx : { maintenant (secondes), marque (secondes, dernier point de situation), rattacher (index, réutilisé) } */
   function preparer(config, lecteur, ctx = {}) {
-    const c = normaliserConfig(config),
-      r = c.referentiel;
+    const reglages = normaliserConfig(config),
+      referentiel = reglages.referentiel;
     return {
-      config: c,
-      refTable: r.table,
-      cle: r.cle,
+      config: reglages,
+      refTable: referentiel.table,
+      cle: referentiel.cle,
       maintenant: ctx.maintenant || Date.now() / 1000,
-      marque: c.nouveau === "point" ? (ctx.marque ?? null) : null,
-      rattacher: ctx.rattacher || creerRattacheur(lecteur, r.table, r.cle),
+      marque: reglages.nouveau === "point" ? (ctx.marque ?? null) : null,
+      rattacher: ctx.rattacher || creerRattacheur(lecteur, referentiel.table, referentiel.cle),
     };
   }
   // badge d'un établissement : { actif, valeurs, valeur } (valeurs : textes distincts de la colonne en mode « valeur »)
-  function lireBadge(b, etab, base, lecteur) {
-    const tab = b.table || base.refTable,
-      lignes = base.rattacher(etab, tab, b.table ? b.lien : "");
-    let r;
-    if (b.affichage === "valeur") {
-      const valeurs = b.colonne
-        ? [...new Set(lignes.flatMap((l) => lecteur.elements(tab, b.colonne, l[b.colonne])).filter(Boolean))]
+  function lireBadge(badge, etab, base, lecteur) {
+    const tab = badge.table || base.refTable,
+      lignes = base.rattacher(etab, tab, badge.table ? badge.lien : "");
+    let resultat;
+    if (badge.affichage === "valeur") {
+      const valeurs = badge.colonne
+        ? [
+            ...new Set(
+              lignes.flatMap((ligne) => lecteur.elements(tab, badge.colonne, ligne[badge.colonne])).filter(Boolean),
+            ),
+          ]
         : [];
-      r = { actif: valeurs.length > 0, valeurs, valeur: valeurs.join(", ") };
+      resultat = { actif: valeurs.length > 0, valeurs, valeur: valeurs.join(", ") };
     } else {
-      const actif = b.colonne ? lignes.some((l) => vrai(l[b.colonne])) : lignes.length > 0;
-      r = { actif, valeurs: [actif ? "Oui" : "Non"], valeur: "" };
+      const actif = badge.colonne ? lignes.some((ligne) => vrai(ligne[badge.colonne])) : lignes.length > 0;
+      resultat = { actif, valeurs: [actif ? "Oui" : "Non"], valeur: "" };
     }
     // couleur : première règle dont la valeur est l'une des valeurs du badge (« vide » : badge éteint)
-    const regle = (b.couleurs || []).find((c) => {
-      const v = cleVal(c.valeur);
-      return v && (v === "vide" ? !r.actif : r.valeurs.some((x) => cleVal(x) === v));
+    const regle = (badge.couleurs || []).find((candidate) => {
+      const valeur = cleVal(candidate.valeur);
+      return (
+        valeur &&
+        (valeur === "vide"
+          ? !resultat.actif
+          : resultat.valeurs.some((valeurAffichee) => cleVal(valeurAffichee) === valeur))
+      );
     });
-    return { ...r, couleur: regle ? regle.couleur : "" };
+    return { ...resultat, couleur: regle ? regle.couleur : "" };
   }
 
   /* ---------- la fiche d'un établissement ---------- */
   function construireFiche(config, lecteur, etabId, ctx = {}) {
     const base = ctx.config ? ctx : preparer(config, lecteur, ctx),
-      c = base.config,
-      r = c.referentiel;
-    const etab = r.table ? lecteur.ligne(r.table, etabId) : null;
+      reglages = base.config,
+      referentiel = reglages.referentiel;
+    const etab = referentiel.table ? lecteur.ligne(referentiel.table, etabId) : null;
     if (!etab) return null;
     const contexte = { ...base, etab };
-    const badges = c.badges.map((b) => ({
-      libelle: b.libelle || b.colonne || b.table || r.table,
-      affichage: b.affichage,
-      ...lireBadge(b, etab, base, lecteur),
+    const badges = reglages.badges.map((badge) => ({
+      libelle: badge.libelle || badge.colonne || badge.table || referentiel.table,
+      affichage: badge.affichage,
+      ...lireBadge(badge, etab, base, lecteur),
     }));
     const blocs = [];
-    c.tuiles.forEach((t) => {
-      const nom = t.bloc || "";
-      const tuile = calculerTuile(t, lecteur, contexte);
-      if (t.masquerSiVide && tuile.vide) return; // tuile affichée seulement si elle est renseignée (bloc omis s'il reste vide)
-      let bloc = blocs.find((b) => b.titre === nom);
+    reglages.tuiles.forEach((reglageTuile) => {
+      const nom = reglageTuile.bloc || "";
+      const tuile = calculerTuile(reglageTuile, lecteur, contexte);
+      if (reglageTuile.masquerSiVide && tuile.vide) return; // tuile affichée seulement si elle est renseignée (bloc omis s'il reste vide)
+      let bloc = blocs.find((candidat) => candidat.titre === nom);
       if (!bloc) blocs.push((bloc = { titre: nom, tuiles: [] }));
       bloc.tuiles.push(tuile);
     });
     return {
       id: etab.id,
-      titre: titreEtab(etab, lecteur, r),
+      titre: titreEtab(etab, lecteur, referentiel),
       // sous le nom : valeur seule, ou « Libellé : valeur » pour les colonnes cochées « avec libellé »
-      details: r.details
+      details: referentiel.details
         .map((col) => {
-          const v = lecteur.texte(r.table, col, etab[col]);
-          return v && r.libelles.includes(col) ? `${(lecteur.colonne(r.table, col) || {}).label || col} : ${v}` : v;
+          const valeur = lecteur.texte(referentiel.table, col, etab[col]);
+          return valeur && referentiel.libelles.includes(col)
+            ? `${(lecteur.colonne(referentiel.table, col) || {}).label || col} : ${valeur}`
+            : valeur;
         })
         .filter(Boolean),
       badges,
       blocs,
     };
   }
-  const titreEtab = (etab, lecteur, r) =>
-    r.titre ? lecteur.texte(r.table, r.titre, etab[r.titre]) : `Établissement ${etab.id}`;
+  const titreEtab = (etab, lecteur, referentiel) =>
+    referentiel.titre
+      ? lecteur.texte(referentiel.table, referentiel.titre, etab[referentiel.titre])
+      : `Établissement ${etab.id}`;
 
   /* =====================================================================
      Sélection d'établissements : filtres rapides, puis filtres avancés
@@ -649,64 +696,64 @@
      de cette colonne dans ses lignes de la table (rattachées comme pour les tuiles), limitées à la période de la
      sélection (colonne de date de la table) ; sans ligne : « (vide) » */
   function dimensionsRapides(config, lecteur, base, colonnes, periode) {
-    const c = normaliserConfig(config),
-      r = c.referentiel,
+    const reglages = normaliserConfig(config),
+      referentiel = reglages.referentiel,
       out = [];
     const sources = (colonnes || []).length ? sourcesFiltres(config, lecteur.schema) : [],
       bornes = bornesPeriode(periode, base && base.maintenant);
     (colonnes || []).forEach((cle) => {
       const k = String(cle).indexOf("."),
-        t = String(cle).slice(0, k),
+        table = String(cle).slice(0, k),
         col = String(cle).slice(k + 1);
-      const info = k > 0 && lecteur.colonne(t, col);
+      const info = k > 0 && lecteur.colonne(table, col);
       if (!info) return;
-      const libelle = `${info.label || col} (${t === r.table ? "établissement" : t})`;
-      if (t === r.table) {
+      const libelle = `${info.label || col} (${table === referentiel.table ? "établissement" : table})`;
+      if (table === referentiel.table) {
         out.push({
           id: "tab:" + cle,
           ajoute: true,
           libelle,
-          valeurs: (e) => {
-            const v = lecteur.elements(t, col, e[col]);
-            return v.length ? v : [VIDE];
+          valeurs: (etablissement) => {
+            const valeurs = lecteur.elements(table, col, etablissement[col]);
+            return valeurs.length ? valeurs : [VIDE];
           },
         });
         return;
       }
-      const src = sources.find((s) => s.table === t);
+      const src = sources.find((source) => source.table === table);
       if (!src || !src.lien) return;
       out.push({
         id: "tab:" + cle,
         ajoute: true,
         libelle,
-        valeurs: (e) => {
-          const v = new Set();
-          for (const l of lignesDansPeriode(base.rattacher(e, t, src.lien), src, lecteur, bornes))
-            for (const x of lecteur.elements(t, col, l[col])) v.add(x);
-          return v.size ? [...v] : [VIDE];
+        valeurs: (etablissement) => {
+          const valeurs = new Set();
+          for (const ligne of lignesDansPeriode(base.rattacher(etablissement, table, src.lien), src, lecteur, bornes))
+            for (const valeur of lecteur.elements(table, col, ligne[col])) valeurs.add(valeur);
+          return valeurs.size ? [...valeurs] : [VIDE];
         },
       });
     });
-    c.filtresRapides.forEach((col) => {
-      const info = lecteur.colonne(r.table, col);
+    reglages.filtresRapides.forEach((col) => {
+      const info = lecteur.colonne(referentiel.table, col);
       if (info)
         out.push({
           id: "col:" + col,
           libelle: info.label || col,
-          valeurs: (e) => {
-            const v = lecteur.elements(r.table, col, e[col]);
-            return v.length ? v : [VIDE];
+          valeurs: (etablissement) => {
+            const valeurs = lecteur.elements(referentiel.table, col, etablissement[col]);
+            return valeurs.length ? valeurs : [VIDE];
           },
         });
     });
-    if (c.filtrerBadges)
-      c.badges.forEach((b, i) =>
+    if (reglages.filtrerBadges)
+      reglages.badges.forEach((badge, i) =>
         out.push({
           id: "badge:" + i,
-          libelle: b.libelle || `Badge ${i + 1}`,
-          valeurs: (e) => {
-            const v = lireBadge(b, e, base, lecteur).valeurs;
-            return v.length ? v : [VIDE];
+          libelle: badge.libelle || `Badge ${i + 1}`,
+          valeurs: (etablissement) => {
+            const valeurs = lireBadge(badge, etablissement, base, lecteur).valeurs;
+            return valeurs.length ? valeurs : [VIDE];
           },
         }),
       );
@@ -714,121 +761,131 @@
   }
   // décompte des valeurs d'une dimension parmi des établissements (pour la liste à cocher)
   function compterValeurs(dimension, etabs) {
-    const n = new Map();
-    etabs.forEach((e) => dimension.valeurs(e).forEach((v) => n.set(v, (n.get(v) || 0) + 1)));
-    return [...n]
-      .sort((a, b) => b[1] - a[1] || TRI(String(a[0]), String(b[0])))
+    const effectifs = new Map();
+    etabs.forEach((etablissement) =>
+      dimension.valeurs(etablissement).forEach((valeur) => effectifs.set(valeur, (effectifs.get(valeur) || 0) + 1)),
+    );
+    return [...effectifs]
+      .sort((entreeA, entreeB) => entreeB[1] - entreeA[1] || TRI(String(entreeA[0]), String(entreeB[0])))
       .map(([valeur, nombre]) => ({ valeur, nombre }));
   }
   function passeRapides(etab, dims, rapides, sauf) {
-    for (const d of dims) {
-      const retenues = rapides[d.id];
-      if (!retenues || d.id === sauf) continue;
-      if (!d.valeurs(etab).some((v) => retenues.includes(v))) return false;
+    for (const dimension of dims) {
+      const retenues = rapides[dimension.id];
+      if (!retenues || dimension.id === sauf) continue;
+      if (!dimension.valeurs(etab).some((valeur) => retenues.includes(valeur))) return false;
     }
     return true;
   }
   // contexte de lecture des lignes pour FiltresColonnes
   function contexteFiltre(lecteur, tab, colDate) {
-    const typeDe = (c) => (lecteur.colonne(tab, c) || {}).type || "";
+    const typeDe = (identifiantColonne) => (lecteur.colonne(tab, identifiantColonne) || {}).type || "";
     return {
-      texte: (c, l) => lecteur.texte(tab, c, l[c]),
-      elements: (c, l) => lecteur.elements(tab, c, l[c]),
-      nombre: (c, l) => {
-        const v = l[c];
-        if (typeof v === "number") return v;
-        if (typeof v === "boolean") return v ? 1 : 0;
-        const n = Number(
-          String(lecteur.texte(tab, c, v))
+      texte: (identifiantColonne, ligne) => lecteur.texte(tab, identifiantColonne, ligne[identifiantColonne]),
+      elements: (identifiantColonne, ligne) => lecteur.elements(tab, identifiantColonne, ligne[identifiantColonne]),
+      nombre: (identifiantColonne, ligne) => {
+        const valeur = ligne[identifiantColonne];
+        if (typeof valeur === "number") return valeur;
+        if (typeof valeur === "boolean") return valeur ? 1 : 0;
+        const nombre = Number(
+          String(lecteur.texte(tab, identifiantColonne, valeur))
             .replace(/\s/g, "")
             .replace(",", "."),
         );
-        return String(v ?? "").trim() !== "" && Number.isFinite(n) ? n : NaN;
+        return String(valeur ?? "").trim() !== "" && Number.isFinite(nombre) ? nombre : NaN;
       },
-      jour: (l, c) => jourISO(l[c || colDate], typeDe(c || colDate)),
-      estDate: (c) => estDate(typeDe(c)),
+      jour: (ligne, identifiantColonne) =>
+        jourISO(ligne[identifiantColonne || colDate], typeDe(identifiantColonne || colDate)),
+      estDate: (identifiantColonne) => estDate(typeDe(identifiantColonne)),
       estDerniere: () => true, // la tuile garde déjà, si elle le demande, une ligne par dossier
     };
   }
   // source d'un filtre : nom de table (vide = référentiel) ; avant la 2.62.0-alpha.8, numéro de tuile
-  function sourceDe(f, sources, config) {
-    const v = f.source == null ? "" : String(f.source);
-    if (/^\d+$/.test(v) && !sources.some((x) => x.source === v)) {
-      const t = config.tuiles[Number(v)];
-      return sources.find((x) => x.table === (t && (t.table || config.referentiel.table))) || null;
+  function sourceDe(filtre, sources, config) {
+    const valeur = filtre.source == null ? "" : String(filtre.source);
+    if (/^\d+$/.test(valeur) && !sources.some((source) => source.source === valeur)) {
+      const tuile = config.tuiles[Number(valeur)];
+      return sources.find((source) => source.table === (tuile && (tuile.table || config.referentiel.table))) || null;
     }
-    return sources.find((x) => x.source === v) || null;
+    return sources.find((source) => source.source === valeur) || null;
   }
   /* Période de la sélection (comme les Extractions) : dates fixes (du, au) ou les N derniers jours (relative : un
      modèle « bloqués ces 7 derniers jours » reste juste le lendemain). Elle restreint les lignes lues par chaque
      filtre, d'après la colonne date de sa table ; seule (sans filtre), elle retient les établissements qui ont au
      moins une ligne dans la période dans la première table à dossiers (les signalements). */
   function bornesPeriode(periode, maintenant) {
-    const p = periode || {};
-    if (p.mode === "jours" && Number(p.jours) > 0) {
-      const t = (maintenant || Date.now() / 1000) * 1000;
+    const periodeNormalisee = periode || {};
+    if (periodeNormalisee.mode === "jours" && Number(periodeNormalisee.jours) > 0) {
+      const maintenantMs = (maintenant || Date.now() / 1000) * 1000;
       return {
-        du: fmtJourParis.format(new Date(t - (Number(p.jours) - 1) * 86400000)),
-        au: fmtJourParis.format(new Date(t)),
+        du: fmtJourParis.format(new Date(maintenantMs - (Number(periodeNormalisee.jours) - 1) * 86400000)),
+        au: fmtJourParis.format(new Date(maintenantMs)),
       };
     }
-    if (p.mode === "dates" && (p.du || p.au)) return { du: jourISO(p.du) || "", au: jourISO(p.au) || "" };
+    if (periodeNormalisee.mode === "dates" && (periodeNormalisee.du || periodeNormalisee.au))
+      return { du: jourISO(periodeNormalisee.du) || "", au: jourISO(periodeNormalisee.au) || "" };
     return null;
   }
   function lignesDansPeriode(lignes, src, lecteur, bornes) {
     if (!bornes || !src.date) return lignes;
     const type = (lecteur.colonne(src.table, src.date) || {}).type;
-    return lignes.filter((l) => {
-      const j = jourISO(l[src.date], type);
+    return lignes.filter((ligne) => {
+      const j = jourISO(ligne[src.date], type);
       return j && (!bornes.du || j >= bornes.du) && (!bornes.au || j <= bornes.au);
     });
   }
-  function passeAvances(etab, etat, FC, lecteur, base) {
+  function passeAvances(etab, etat, filtresColonnes, lecteur, base) {
     const avances = etat.avances || [],
       bornes = bornesPeriode(etat.periode, base.maintenant);
     const sources = base.sources || (base.sources = sourcesFiltres(base.config, lecteur.schema));
-    if (!avances.some(FC.actif)) {
+    if (!avances.some(filtresColonnes.actif)) {
       if (!bornes) return true;
-      const src = sources.find((x) => x.dossier && x.date) || sources.find((x) => x.source !== "" && x.date);
+      const src =
+        sources.find((source) => source.dossier && source.date) ||
+        sources.find((source) => source.source !== "" && source.date);
       return !src || lignesDansPeriode(base.rattacher(etab, src.table, src.lien), src, lecteur, bornes).length > 0;
     }
-    const resultats = avances.map((f) => {
-      if (!FC.actif(f)) return undefined;
-      const src = sourceDe(f, sources, base.config);
+    const resultats = avances.map((filtre) => {
+      if (!filtresColonnes.actif(filtre)) return undefined;
+      const src = sourceDe(filtre, sources, base.config);
       if (!src) return undefined;
       // toutes les lignes de l'établissement dans la table (dans la période), comme dans les Extractions
       const lignes =
         src.source === "" ? [etab] : lignesDansPeriode(base.rattacher(etab, src.table, src.lien), src, lecteur, bornes);
       const ctxF = contexteFiltre(lecteur, src.table, src.date);
-      if (f.versions === "derniere" && src.dossier) {
+      if (filtre.versions === "derniere" && src.dossier) {
         const dernieres = new Map();
-        for (const l of lignes) {
-          const k = l[src.dossier] || l.id,
-            p = dernieres.get(k);
+        for (const ligne of lignes) {
+          const k = ligne[src.dossier] || ligne.id,
+            existante = dernieres.get(k);
           if (
-            !p ||
-            (Number(l[src.date]) || 0) > (Number(p[src.date]) || 0) ||
-            ((Number(l[src.date]) || 0) === (Number(p[src.date]) || 0) && l.id > p.id)
+            !existante ||
+            (Number(ligne[src.date]) || 0) > (Number(existante[src.date]) || 0) ||
+            ((Number(ligne[src.date]) || 0) === (Number(existante[src.date]) || 0) && ligne.id > existante.id)
           )
-            dernieres.set(k, l);
+            dernieres.set(k, ligne);
         }
         const garde = new Set(dernieres.values());
-        ctxF.estDerniere = (l) => garde.has(l);
+        ctxF.estDerniere = (ligne) => garde.has(ligne);
       }
-      return FC.evaluer(src.dossier ? f : { ...f, versions: "toutes" }, lignes, ctxF).ok;
+      return filtresColonnes.evaluer(src.dossier ? filtre : { ...filtre, versions: "toutes" }, lignes, ctxF).ok;
     });
-    return FC.combiner(etat.combinaison || "cascade", etat.formule || "", resultats);
+    return filtresColonnes.combiner(etat.combinaison || "cascade", etat.formule || "", resultats);
   }
   // établissements retenus, rangés par nom
-  function selectionner(config, lecteur, etat, FC, base) {
-    const r = base.config.referentiel,
+  function selectionner(config, lecteur, etat, filtresColonnes, base) {
+    const referentiel = base.config.referentiel,
       dims = dimensionsRapides(config, lecteur, base, etat && etat.colonnes, etat && etat.periode),
       rapides = (etat && etat.rapides) || {};
     return lecteur
-      .lignes(r.table)
-      .filter((e) => passeRapides(e, dims, rapides) && (!FC || passeAvances(e, etat || {}, FC, lecteur, base)))
-      .map((e) => ({ id: e.id, titre: titreEtab(e, lecteur, r) }))
-      .sort((a, b) => TRI(a.titre, b.titre));
+      .lignes(referentiel.table)
+      .filter(
+        (etablissement) =>
+          passeRapides(etablissement, dims, rapides) &&
+          (!filtresColonnes || passeAvances(etablissement, etat || {}, filtresColonnes, lecteur, base)),
+      )
+      .map((etablissement) => ({ id: etablissement.id, titre: titreEtab(etablissement, lecteur, referentiel) }))
+      .sort((etabA, etabB) => TRI(etabA.titre, etabB.titre));
   }
   // tables dont les colonnes peuvent servir aux filtres avancés : référentiel (source vide) et table de chaque tuile
   /* Tables proposées aux filtres de sélection : le référentiel, puis chaque table rattachée aux établissements
@@ -836,35 +893,66 @@
      portant la clé). Pour chacune : lien, colonne date (nombre de jours) et colonne dossier (dernière version),
      repris d'une tuile qui lit la table, sinon devinés. */
   function sourcesFiltres(config, schema) {
-    const c = normaliserConfig(config),
-      r = c.referentiel,
-      out = [{ source: "", libelle: "Établissement (référentiel)", table: r.table, lien: "", date: "", dossier: "" }];
-    if (!schema || !r.table) return out;
-    const cols = (t) => schema[t] || [];
-    const deviner = (t) => {
-      const tuile = c.tuiles.find((x) => (x.table || r.table) === t && x.lien);
+    const reglages = normaliserConfig(config),
+      referentiel = reglages.referentiel,
+      out = [
+        {
+          source: "",
+          libelle: "Établissement (référentiel)",
+          table: referentiel.table,
+          lien: "",
+          date: "",
+          dossier: "",
+        },
+      ];
+    if (!schema || !referentiel.table) return out;
+    const cols = (table) => schema[table] || [];
+    const deviner = (table) => {
+      const tuile = reglages.tuiles.find(
+        (tuileLue) => (tuileLue.table || referentiel.table) === table && tuileLue.lien,
+      );
       const lien = tuile
         ? tuile.lien
-        : (cols(t).find((x) => cibleRef(x.type) === r.table) || cols(t).find((x) => r.cle && x.colId === r.cle) || {})
-            .colId || "";
-      const date = (tuile && (tuile.date || tuile.saisie)) || (cols(t).find((x) => estDate(x.type)) || {}).colId || "";
+        : (
+            cols(table).find((definition) => cibleRef(definition.type) === referentiel.table) ||
+            cols(table).find((definition) => referentiel.cle && definition.colId === referentiel.cle) ||
+            {}
+          ).colId || "";
+      const date =
+        (tuile && (tuile.date || tuile.saisie)) ||
+        (cols(table).find((definition) => estDate(definition.type)) || {}).colId ||
+        "";
       const dossier =
         (tuile && tuile.parDossier) ||
-        (cols(t).find((x) => cibleRef(x.type) === t && /dossier/i.test(x.colId)) || {}).colId ||
+        (
+          cols(table).find((definition) => cibleRef(definition.type) === table && /dossier/i.test(definition.colId)) ||
+          {}
+        ).colId ||
         "";
-      const titres = c.tuiles.filter((x) => (x.table || r.table) === t).map((x) => x.titre);
-      return { source: t, table: t, lien, date, dossier, libelle: titres.length ? `${t} (${titres.join(", ")})` : t };
+      const titres = reglages.tuiles
+        .filter((tuileLue) => (tuileLue.table || referentiel.table) === table)
+        .map((tuileLue) => tuileLue.titre);
+      return {
+        source: table,
+        table: table,
+        lien,
+        date,
+        dossier,
+        libelle: titres.length ? `${table} (${titres.join(", ")})` : table,
+      };
     };
     const candidates = [
       ...new Set(
-        [...c.tuiles.map((x) => x.table), ...c.badges.map((x) => x.table), ...Object.keys(schema)].filter(
-          (t) => t && t !== r.table && schema[t],
-        ),
+        [
+          ...reglages.tuiles.map((tuile) => tuile.table),
+          ...reglages.badges.map((badge) => badge.table),
+          ...Object.keys(schema),
+        ].filter((table) => table && table !== referentiel.table && schema[table]),
       ),
     ];
-    for (const t of candidates) {
-      const s = deviner(t);
-      if (s.lien) out.push(s);
+    for (const table of candidates) {
+      const source = deviner(table);
+      if (source.lien) out.push(source);
     }
     return out;
   }
