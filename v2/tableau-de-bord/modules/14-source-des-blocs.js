@@ -1,4 +1,4 @@
-/* PRISME — tableau de bord, module 14/15 : Fonctions de bloc exécutées dans la table source du bloc ; relecture des autres tables.
+/* PRISME — tableau de bord, module 14/17 : Fonctions de bloc exécutées dans la table source du bloc ; relecture des autres tables.
    Remplace sur tableauDeBord les fonctions d'affichage publiées par les modules 08 à 13 (voir le commentaire ci-dessous).
    Utilise (tableauDeBord.) : baseRows, blockDesc, blockEditor, blockTable, chartSpec, config, crossData, downloadCsv,
      drillCsv, drillFilter, drillRows, drillState, editing, ensureRefs, estVirtuelle, hasRelConds, inSrc, isMainSrc, openDrill,

@@ -1,4 +1,4 @@
-/* PRISME — tableau de bord, module 08/15 : Rendu des blocs : chiffres clés, tableaux croisés, réglages.
+/* PRISME — tableau de bord, module 08/17 : Rendu des blocs : chiffres clés, tableaux croisés, réglages.
    Publie sur tableauDeBord : showMsg, scopeHost, logicOf, renderGlobal, blockEditor, baseRows, attachedTo, cardParts,
      renderTile, crossData, expectCells, renderCross, opt, fmtPct, cellRatio, withRatio, colOptions.
    Utilise (tableauDeBord.) : ADDITIVE, AGGS, CFG_TABLE, CHART_TYPES, COLONNES_CALCULEES, COLONNES_COPIEES, DATE_PRECS,

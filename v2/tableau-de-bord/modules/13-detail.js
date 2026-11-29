@@ -1,4 +1,4 @@
-/* PRISME — tableau de bord, module 13/15 : Détail des lignes derrière un chiffre, une barre ou une case.
+/* PRISME — tableau de bord, module 13/17 : Détail des lignes derrière un chiffre, une barre ou une case.
    État posé sur tableauDeBord : drillState, lastDrillFocus.
    Publie sur tableauDeBord : drillRows, openDrill, renderDrill, drillCsv, drillFilter, drillPt, drillAttr, drillCell.
    Utilise (tableauDeBord.) : EMPTY, GEO_T, PIE_MAX, baseRows, closeQuick, columns, config, coverInfo, crossData,

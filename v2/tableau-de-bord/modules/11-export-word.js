@@ -1,4 +1,4 @@
-/* PRISME — tableau de bord, module 11/15 : Export : images PNG, copie des tableaux, document Word.
+/* PRISME — tableau de bord, module 11/17 : Export : images PNG, copie des tableaux, document Word.
    Publie sur tableauDeBord : triggerDownload, blockTable, blockDesc, autoDesc, tileNumbers, tileValue, tableHtml,
      copyForWord, exportWord, downloadPng, LIGHT, fileSafe, coverNote, shareUnit, hexOf, lightVars, rasteriser, stamp.
    Utilise (tableauDeBord.) : ADDITIVE, FRISE_IMAGE, aggregate, animCache, attachedTo, baseRows, cardParts, cellRatio,

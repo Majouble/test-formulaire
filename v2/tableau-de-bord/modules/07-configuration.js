@@ -1,4 +1,4 @@
-/* PRISME — tableau de bord, module 07/15 : Configuration du tableau de bord : lecture, enregistrement, atelier.
+/* PRISME — tableau de bord, module 07/17 : Configuration du tableau de bord : lecture, enregistrement, atelier.
    État posé sur tableauDeBord : config, editing, configLoaded, selId, ongletSt, fenetre, uid, saveTimer, tableState.
    Publie sur tableauDeBord : defaultConfig, saveConfig, readCfgTable, studio, newId, CFG_TABLE, dashName.
    Utilise (tableauDeBord.) : columns, contexte, isDate, isNumCol, labelOf, racine, showMsg.

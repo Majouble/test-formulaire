@@ -1,4 +1,4 @@
-/* PRISME — tableau de bord, module 15/15 : Branchement Grist : structure du document, colonnes, démarrage.
+/* PRISME — tableau de bord, module 15/17 : Branchement Grist : structure du document, colonnes, démarrage.
    Utilise (tableauDeBord.) : contexte, defaultConfig, generation, labelOf, refCache, render, saveConfig, typeOf.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 

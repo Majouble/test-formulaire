@@ -1,4 +1,4 @@
-/* PRISME — tableau de bord, module 10/15 : Événements : clics, saisies, glisser-déposer, atelier.
+/* PRISME — tableau de bord, module 10/17 : Événements : clics, saisies, glisser-déposer, atelier.
    État posé sur tableauDeBord : dragFrom, resizeTimer.
    Publie sur tableauDeBord : ouvrirFenetre, renderStudio, downloadCsv.
    Utilise (tableauDeBord.) : CFG_TABLE, CHART_TYPES, PREFIXE_REF, SRC_EPISODES, TIP_SEP, aCoordonnees, aggregate,

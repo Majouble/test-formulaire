@@ -1,4 +1,4 @@
-/* PRISME — tableau de bord, module 06/15 : Source d'un bloc : la table du widget ou une autre table du document.
+/* PRISME — tableau de bord, module 06/17 : Source d'un bloc : la table du widget ou une autre table du document.
    État posé sur tableauDeBord : curSrc, mainState, generation (changée à chaque arrivée des lignes).
    Publie sur tableauDeBord : inSrc, srcNote, missingColsNote, remapBlockCols, aggregate, measureText, isMainSrc,
      COLONNES_CALCULEES, COLONNES_COPIEES, PREFIXE_REF, SRC_DUREES, SRC_EPISODES, VIRTUELLES, calculVirtuel,
