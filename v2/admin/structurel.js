@@ -90,9 +90,9 @@
     return socle.reglagesStructurel(config, identifiantTable) || { colonnes: {}, echelons: ["dep", "aca"] };
   }
   // colonnes proposables : ni formule, ni clé ou lien d'accès, ni colonne de mise à jour, ni colonne de l'annuaire
-  function colonnesDe(ref) {
+  function colonnesDe(referentiel) {
     const exclues = new Set([socle.STRUCTUREL.le, socle.STRUCTUREL.par, "manualSort"]);
-    return Object.values(meta[ref.table].colonnes)
+    return Object.values(meta[referentiel.table].colonnes)
       .filter(
         (colonne) =>
           !colonne.isFormula &&
@@ -100,10 +100,10 @@
           !/^(uuid|lien|cle|cle_acces)$/i.test(colonne.colId) &&
           !/^Attachments/.test(colonne.type),
       )
-      .map((colonne) => ({ ...colonne, annuaire: ref.annuaire.has(colonne.colId) }));
+      .map((colonne) => ({ ...colonne, annuaire: referentiel.annuaire.has(colonne.colId) }));
   }
-  function remplissage(ref, col) {
-    const valeurs = ref.donnees && ref.donnees[col];
+  function remplissage(referentiel, identifiantColonne) {
+    const valeurs = referentiel.donnees && referentiel.donnees[identifiantColonne];
     if (!valeurs || !valeurs.length) return null;
     const nombreRemplis = valeurs.filter(
       (valeur) => valeur !== null && valeur !== "" && !(Array.isArray(valeur) && valeur.length <= 1),
@@ -127,25 +127,25 @@
       ${referentiels.map(blocReferentiel).join("")}`;
     lier();
   }
-  function blocReferentiel(ref, k) {
-    const reglages = reglage(ref.table),
-      cols = colonnesDe(ref),
+  function blocReferentiel(referentiel, k) {
+    const reglages = reglage(referentiel.table),
+      colonnes = colonnesDe(referentiel),
       nombreDemandees = Object.keys(reglages.colonnes).length;
     const ligne = (colonne) => {
       const dem = colonne.colId in reglages.colonnes,
-        pourcentage = remplissage(ref, colonne.colId);
+        pourcentage = remplissage(referentiel, colonne.colId);
       return `<tr${colonne.annuaire ? ' class="st-annuaire"' : ""}><td>${esc(colonne.label)} <code>${esc(colonne.colId)}</code></td>
         <td><input type="checkbox" data-st-col="${esc(colonne.colId)}" aria-label="${esc(colonne.label)} demandée"${dem ? " checked" : ""}${colonne.annuaire ? " disabled" : ""}></td>
         <td>${colonne.annuaire ? `<span class="aide">annuaire</span>` : `<select data-st-droit="${esc(colonne.colId)}" aria-label="${esc(colonne.label)}, droit de l'établissement"${dem ? "" : " disabled"}>${socle.DROITS_ETAB_STRUCTUREL.map(([valeur, libelle]) => `<option value="${valeur}"${(reglages.colonnes[colonne.colId] || "masquee") === valeur ? " selected" : ""}>${libelle}</option>`).join("")}</select>`}</td>
         <td class="va-n">${pourcentage == null ? "—" : `${pourcentage} %`}</td></tr>`;
     };
-    return `<section class="st-ref" data-st-ref="${k}"><h3>${esc(ref.libelle)} <small>(table ${esc(ref.table)})</small></h3>
+    return `<section class="st-ref" data-st-ref="${k}"><h3>${esc(referentiel.libelle)} <small>(table ${esc(referentiel.table)})</small></h3>
       <p class="aide">${nombreDemandees ? `${nombreDemandees} donnée${nombreDemandees > 1 ? "s" : ""} demandée${nombreDemandees > 1 ? "s" : ""}.` : "Aucune donnée demandée pour l'instant."} « Établissement » : ce que fait l'établissement ouvert par son lien (masquée : il ne la voit pas ; lecture ; modification : il peut la corriger lui-même).</p>
       <div class="st-defile"><table class="va-table st-table"><thead><tr><th>Colonne du référentiel</th><th>Demandée</th><th>Établissement</th><th class="va-n">Renseignée</th></tr></thead>
-        <tbody>${cols
+        <tbody>${colonnes
           .filter((colonne) => !colonne.annuaire)
           .map(ligne)
-          .join("")}${cols
+          .join("")}${colonnes
           .filter((colonne) => colonne.annuaire)
           .map(ligne)
           .join("")}</tbody></table></div>
@@ -156,33 +156,33 @@
         <div class="boutons"><label>Nom <input type="text" data-st-nouv placeholder="ex. Référent sûreté"></label>
           <label>Type <select data-st-type>${TYPES.map(([valeur, libelle]) => `<option value="${valeur}">${libelle}</option>`).join("")}</select></label>
           <button type="button" class="secondaire" data-st-act="ajouter">Ajouter la colonne</button></div>
-        <p class="aide">La colonne est créée vide dans « ${esc(ref.table)} », puis cochée comme demandée. Pour une liste de choix, les choix se règlent ensuite dans Grist.</p></details>
-      <div class="boutons"><button class="primaire" data-st-act="enregistrer">Enregistrer${brouillons[ref.table] ? " (modifications en cours)" : ""}</button>
+        <p class="aide">La colonne est créée vide dans « ${esc(referentiel.table)} », puis cochée comme demandée. Pour une liste de choix, les choix se règlent ensuite dans Grist.</p></details>
+      <div class="boutons"><button class="primaire" data-st-act="enregistrer">Enregistrer${brouillons[referentiel.table] ? " (modifications en cours)" : ""}</button>
         <span class="statut" id="st-statut-${k}" role="status"></span></div></section>`;
   }
 
   /* ---------- Écritures ---------- */
-  const dire = (k, texte, err) => {
+  const dire = (k, texte, erreur) => {
     const statut = $(`st-statut-${k}`);
     if (statut) {
       statut.textContent = texte;
-      statut.className = `statut${err ? " err" : " ok"}`;
+      statut.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
   // colonnes de mise à jour : formules d'initialisation recalculées quand une colonne demandée change. Grist refuse
   // recalcDeps dans AddColumn / ModifyColumn (« AssertionError ») : colonnes créées d'abord, puis formule posée sur leur
   // métadonnée (_grist_Tables_column), comme le fait Grist lui-même (même procédé que la file de vérification des sites)
   async function poserColonnesMaj(identifiantTable, colonnes) {
-    const defs = [
+    const definitions = [
       [socle.STRUCTUREL.le, "DateTime:Europe/Paris", "Données mises à jour le", "NOW()"],
       [socle.STRUCTUREL.par, "Text", "Données mises à jour par", socle.formuleAuteurStructurel(general)],
     ];
-    const ajouts = defs
+    const ajouts = definitions
       .filter(([identifiantColonne]) => !meta[identifiantTable].colonnes[identifiantColonne])
-      .map(([colId, type, label]) => [
+      .map(([identifiantColonne, type, label]) => [
         "AddColumn",
         identifiantTable,
-        colId,
+        identifiantColonne,
         { type, isFormula: false, label, untieColIdFromLabel: true },
       ]);
     if (ajouts.length) {
@@ -194,7 +194,7 @@
         .map((identifiantColonne) => colonnesMeta[identifiantColonne] && colonnesMeta[identifiantColonne].ref)
         .filter(Boolean);
     await Donnees.ecrire(
-      defs
+      definitions
         .filter(
           ([identifiantColonne]) => colonnesMeta[identifiantColonne] && !colonnesMeta[identifiantColonne].isFormula,
         )
@@ -207,18 +207,19 @@
     );
   }
   async function enregistrer(k) {
-    const ref = referentiels[k],
-      reglages = reglage(ref.table);
+    const referentiel = referentiels[k],
+      reglages = reglage(referentiel.table);
     try {
       const structurelActuel =
         config.valeurs.structurel && typeof config.valeurs.structurel === "object" ? config.valeurs.structurel : {};
       await socle.ecrireConfig("structurel", {
         ...structurelActuel,
-        tables: { ...(structurelActuel.tables || {}), [ref.table]: reglages },
+        tables: { ...(structurelActuel.tables || {}), [referentiel.table]: reglages },
       });
-      const cols = Object.keys(reglages.colonnes);
-      if (cols.length || meta[ref.table].colonnes[socle.STRUCTUREL.le]) await poserColonnesMaj(ref.table, cols);
-      delete brouillons[ref.table];
+      const identifiantsColonnes = Object.keys(reglages.colonnes);
+      if (identifiantsColonnes.length || meta[referentiel.table].colonnes[socle.STRUCTUREL.le])
+        await poserColonnesMaj(referentiel.table, identifiantsColonnes);
+      delete brouillons[referentiel.table];
       let acces = { texte: "" };
       try {
         if (window.OngletAcces && window.OngletAcces.reappliquerSiBesoin)
@@ -229,79 +230,84 @@
       await recharger();
       dire(
         k,
-        `Enregistré : ${cols.length} donnée${cols.length > 1 ? "s" : ""} demandée${cols.length > 1 ? "s" : ""}.${acces.texte ? ` ${acces.texte}` : ""}`,
+        `Enregistré : ${identifiantsColonnes.length} donnée${identifiantsColonnes.length > 1 ? "s" : ""} demandée${identifiantsColonnes.length > 1 ? "s" : ""}.${acces.texte ? ` ${acces.texte}` : ""}`,
       );
     } catch (erreur) {
       dire(k, `Échec : ${erreur.message || erreur}`, true);
     }
   }
-  async function ajouterColonne(k, sec) {
-    const ref = referentiels[k],
-      champ = sec.querySelector("[data-st-nouv]"),
-      lib = champ.value.trim(),
-      type = sec.querySelector("[data-st-type]").value;
-    if (!lib) {
+  async function ajouterColonne(k, section) {
+    const referentiel = referentiels[k],
+      champ = section.querySelector("[data-st-nouv]"),
+      libelle = champ.value.trim(),
+      type = section.querySelector("[data-st-type]").value;
+    if (!libelle) {
       champ.focus();
       return;
     }
-    let cid =
+    let identifiantColonne =
       socle
-        .normaliser(lib)
+        .normaliser(libelle)
         .replace(/[^a-z0-9]+/g, "_")
         .replace(/^_+|_+$/g, "")
         .replace(/^(\d)/, "C_$1") || "Information";
-    cid = cid.charAt(0).toUpperCase() + cid.slice(1);
-    while (meta[ref.table].colonnes[cid]) cid += "_2";
+    identifiantColonne = identifiantColonne.charAt(0).toUpperCase() + identifiantColonne.slice(1);
+    while (meta[referentiel.table].colonnes[identifiantColonne]) identifiantColonne += "_2";
     try {
       await Donnees.ecrire([
-        ["AddColumn", ref.table, cid, { type, isFormula: false, label: lib, untieColIdFromLabel: true }],
+        [
+          "AddColumn",
+          referentiel.table,
+          identifiantColonne,
+          { type, isFormula: false, label: libelle, untieColIdFromLabel: true },
+        ],
       ]);
-      const reglages = { ...reglage(ref.table) };
-      reglages.colonnes = { ...reglages.colonnes, [cid]: "masquee" };
-      brouillons[ref.table] = reglages;
+      const reglages = { ...reglage(referentiel.table) };
+      reglages.colonnes = { ...reglages.colonnes, [identifiantColonne]: "masquee" };
+      brouillons[referentiel.table] = reglages;
       await recharger();
-      dire(k, `Colonne « ${lib} » créée et cochée : enregistrez pour la demander aux services.`);
+      dire(k, `Colonne « ${libelle} » créée et cochée : enregistrez pour la demander aux services.`);
     } catch (erreur) {
       dire(k, `Colonne non créée : ${erreur.message || erreur}`, true);
     }
   }
   function lier() {
-    racine.querySelectorAll("[data-st-ref]").forEach((sec) => {
-      const k = +sec.dataset.stRef,
+    racine.querySelectorAll("[data-st-ref]").forEach((section) => {
+      const k = +section.dataset.stRef,
         identifiantTable = referentiels[k].table;
-      const maj = (modification) => {
+      const appliquerModification = (modification) => {
         const reglages = { ...reglage(identifiantTable), colonnes: { ...reglage(identifiantTable).colonnes } };
         modification(reglages);
         brouillons[identifiantTable] = reglages;
         dessiner();
       };
-      sec.querySelectorAll("[data-st-col]").forEach((caseACocher) =>
+      section.querySelectorAll("[data-st-col]").forEach((caseACocher) =>
         caseACocher.addEventListener("change", () =>
-          maj((reglages) => {
+          appliquerModification((reglages) => {
             if (caseACocher.checked)
               reglages.colonnes[caseACocher.dataset.stCol] = reglages.colonnes[caseACocher.dataset.stCol] || "masquee";
             else delete reglages.colonnes[caseACocher.dataset.stCol];
           }),
         ),
       );
-      sec.querySelectorAll("[data-st-droit]").forEach((menu) =>
+      section.querySelectorAll("[data-st-droit]").forEach((menu) =>
         menu.addEventListener("change", () =>
-          maj((reglages) => {
+          appliquerModification((reglages) => {
             reglages.colonnes[menu.dataset.stDroit] = menu.value;
           }),
         ),
       );
-      sec.querySelectorAll("[data-st-echelon]").forEach((caseACocher) =>
+      section.querySelectorAll("[data-st-echelon]").forEach((caseACocher) =>
         caseACocher.addEventListener("change", () =>
-          maj((reglages) => {
+          appliquerModification((reglages) => {
             reglages.echelons = ECHELONS.map(([echelon]) => echelon).filter(
-              (echelon) => sec.querySelector(`[data-st-echelon="${echelon}"]`).checked,
+              (echelon) => section.querySelector(`[data-st-echelon="${echelon}"]`).checked,
             );
           }),
         ),
       );
-      sec.querySelector("[data-st-act=enregistrer]").addEventListener("click", () => enregistrer(k));
-      sec.querySelector("[data-st-act=ajouter]").addEventListener("click", () => ajouterColonne(k, sec));
+      section.querySelector("[data-st-act=enregistrer]").addEventListener("click", () => enregistrer(k));
+      section.querySelector("[data-st-act=ajouter]").addEventListener("click", () => ajouterColonne(k, section));
     });
   }
 
