@@ -2,8 +2,9 @@
    Réglages de la saisie : version (EN ou ESR) et présentation, panneau « Établissement » (annuaires, fiche), pages
    de saisie.
    Chargé par admin/index.html dans l'ordre : fondations, donnees, formulaire-courant, colonnes-roles, apercu,
-   mode-test, panneau-question, sites-esr, tableaux, gestion, description, saisie-etablissement, demarrage. Les
-   fichiers partagent leurs noms (scripts classiques, sans import) : au chargement, un fichier ne fait que définir ;
+   mode-test, panneau-question, panneau-parties, panneau-sous-colonnes, sites-esr, tableaux, gestion, description,
+   saisie-etablissement, demarrage. Les fichiers partagent leurs noms (scripts classiques, sans import) : au
+   chargement, un fichier ne fait que définir ;
    demarrage.js branche les événements et publie l'onglet. */
 /* Définit, Utilise : calculés d'après le code (outils de relecture), à refaire après une modification.
    Définit : tableEtablissements, colonnesEtabProposees, sourceColonneEtablissement, libelleColonneEtablissement,

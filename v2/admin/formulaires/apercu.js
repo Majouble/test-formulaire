@@ -2,8 +2,9 @@
    Aperçu du formulaire tel que l'agent le verra : blocs, étapes, sélection, déplacement, glisser-déposer, menu
    d'ajout et ajout d'un bloc.
    Chargé par admin/index.html dans l'ordre : fondations, donnees, formulaire-courant, colonnes-roles, apercu,
-   mode-test, panneau-question, sites-esr, tableaux, gestion, description, saisie-etablissement, demarrage. Les
-   fichiers partagent leurs noms (scripts classiques, sans import) : au chargement, un fichier ne fait que définir ;
+   mode-test, panneau-question, panneau-parties, panneau-sous-colonnes, sites-esr, tableaux, gestion, description,
+   saisie-etablissement, demarrage. Les fichiers partagent leurs noms (scripts classiques, sans import) : au
+   chargement, un fichier ne fait que définir ;
    demarrage.js branche les événements et publie l'onglet. */
 /* Définit, Utilise : calculés d'après le code (outils de relecture), à refaire après une modification.
    Définit : champHtml, typeAffiche, blocHtml, insertion, communHtml, majApercu, etapeHtml, enteteApercuHtml,
@@ -21,7 +22,8 @@
      mode-test : appliquerTest, chercherEtablissementTest, clicTableauTest, ficheTestHtml, libelleEtablissementTest,
        nomEtablissement, resumeEtablissementTestHtml, saisieTableauTest, sousColonnes, tableauTestHtml,
        valeurFormuleTest.
-     panneau-question : ajouterPartie, ajouterPartieReservee, dessinerPanneau, formulePiecesJointes.
+     panneau-question : dessinerPanneau, formulePiecesJointes,
+     panneau-parties : ajouterPartie, ajouterPartieReservee.
      sites-esr : reglesApresTableau.
      tableaux : analyserTableLignes, reprendreLignesExistantes, tablesPourTableau.
      gestion : ouvrirNouveau.
