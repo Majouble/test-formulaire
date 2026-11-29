@@ -97,7 +97,7 @@
     ["**", "gras"],
     ["==", "surligné"],
   ];
-  const FILTRES_LIB = [
+  const FILTRES_LIBELLES = [
     ["", "tel quel"],
     ["sans_entete", "sans l'en-tête"],
     ["majuscules", "en majuscules"],
@@ -164,12 +164,17 @@
       metaTable = meta[table];
     champs = [];
     if (metaTable) {
-      const lib = (colonne) =>
+      const libelleColonne = (colonne) =>
         colonne.label && colonne.label !== colonne.colId ? colonne.label : colonne.colId.replace(/_/g, " ");
       const technique = (colonne) => /^(manualSort|gristHelper)/.test(colonne.colId);
       for (const colonne of Object.values(metaTable.colonnes))
         if (!technique(colonne))
-          champs.push({ chemin: colonne.colId, libelle: lib(colonne), groupe: "Signalement", type: colonne.type });
+          champs.push({
+            chemin: colonne.colId,
+            libelle: libelleColonne(colonne),
+            groupe: "Signalement",
+            type: colonne.type,
+          });
       for (const colonne of Object.values(metaTable.colonnes)) {
         const cible = Socle.cibleRef(colonne.type);
         if (!cible || !meta[cible] || cible === table) continue;
@@ -177,8 +182,8 @@
           if (!technique(colonneVisee))
             champs.push({
               chemin: `${colonne.colId}.${colonneVisee.colId}`,
-              libelle: lib(colonneVisee),
-              groupe: lib(colonne),
+              libelle: libelleColonne(colonneVisee),
+              groupe: libelleColonne(colonne),
               type: colonneVisee.type,
             });
       }
@@ -257,13 +262,16 @@
   let pagesPS = [];
   async function lirePagesPS() {
     try {
-      const [sec, vues] = await Promise.all([Donnees.lire("_grist_Views_section"), Donnees.lire("_grist_Views")]);
-      pagesPS = sec.id
+      const [sectionsGrist, vues] = await Promise.all([
+        Donnees.lire("_grist_Views_section"),
+        Donnees.lire("_grist_Views"),
+      ]);
+      pagesPS = sectionsGrist.id
         .map((id, i) => {
-          if (sec.parentKey[i] !== "custom") return null;
+          if (sectionsGrist.parentKey[i] !== "custom") return null;
           let vueCustom = {};
           try {
-            const optionsSection = JSON.parse(sec.options[i] || "{}") || {};
+            const optionsSection = JSON.parse(sectionsGrist.options[i] || "{}") || {};
             vueCustom =
               typeof optionsSection.customView === "string"
                 ? JSON.parse(optionsSection.customView || "{}")
@@ -272,8 +280,12 @@
             vueCustom = {};
           }
           if (!URL_PS.test(vueCustom.url || "")) return null;
-          const indexVue = vues.id.indexOf(sec.parentId[i]);
-          return { section: id, vue: sec.parentId[i], nom: indexVue >= 0 ? String(vues.name[indexVue] || "") : "" };
+          const indexVue = vues.id.indexOf(sectionsGrist.parentId[i]);
+          return {
+            section: id,
+            vue: sectionsGrist.parentId[i],
+            nom: indexVue >= 0 ? String(vues.name[indexVue] || "") : "",
+          };
         })
         .filter(Boolean);
     } catch (_) {
@@ -295,14 +307,14 @@
     const tablesGrist = await Donnees.lire("_grist_Tables"),
       ref = tablesGrist.id[tablesGrist.tableId.indexOf(table)];
     if (ref == null) throw new Error(`table ${table} introuvable`);
-    const res = await Donnees.ecrire([["CreateViewSection", ref, 0, "custom", null, null]]);
-    const retour = (res && res.retValues && res.retValues[0]) || {};
+    const resultat = await Donnees.ecrire([["CreateViewSection", ref, 0, "custom", null, null]]);
+    const retour = (resultat && resultat.retValues && resultat.retValues[0]) || {};
     if (!retour.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
-    const sec = await Donnees.lire("_grist_Views_section"),
-      i = sec.id.indexOf(retour.sectionRef);
+    const sectionsGrist = await Donnees.lire("_grist_Views_section"),
+      i = sectionsGrist.id.indexOf(retour.sectionRef);
     let optionsSection = {};
     try {
-      optionsSection = JSON.parse((i >= 0 && sec.options[i]) || "{}") || {};
+      optionsSection = JSON.parse((i >= 0 && sectionsGrist.options[i]) || "{}") || {};
     } catch (_) {
       optionsSection = {};
     }
@@ -446,12 +458,12 @@
   async function preparerModele() {
     try {
       const meta = await Socle.lireMeta(),
-        acts = [];
+        actions = [];
       if (!meta[Socle.TABLE_CONFIG].colonnes.Fichier)
-        acts.push(["AddColumn", Socle.TABLE_CONFIG, "Fichier", { type: "Attachments", isFormula: false }]);
-      const cfg = await Socle.lireConfig(meta);
-      if (!cfg.ids.modele_point_situation)
-        acts.push([
+        actions.push(["AddColumn", Socle.TABLE_CONFIG, "Fichier", { type: "Attachments", isFormula: false }]);
+      const configuration = await Socle.lireConfig(meta);
+      if (!configuration.ids.modele_point_situation)
+        actions.push([
           "AddRecord",
           Socle.TABLE_CONFIG,
           null,
@@ -462,7 +474,7 @@
             }),
           },
         ]);
-      if (acts.length) await Donnees.ecrire(acts);
+      if (actions.length) await Donnees.ecrire(actions);
       statut(
         "Emplacement prêt : dans Grist, « Données brutes › Config », ligne « modele_point_situation », déposez le modèle .docx dans la cellule Fichier.",
         "ok",
@@ -477,7 +489,7 @@
     const condition = String(texte || "").trim();
     if (!condition) return [];
     const morceaux = condition.split(/\s+(et|ou)\s+/i),
-      res = [];
+      clauses = [];
     for (let i = 0; i < morceaux.length; i += 2) {
       const analyse = analyserCondition(morceaux[i]);
       if (!analyse) return null;
@@ -486,14 +498,14 @@
         champs.find(
           (champ) => norm(champ.chemin) === norm(analyse.chemin) || norm(champ.libelle) === norm(analyse.chemin),
         );
-      res.push({
+      clauses.push({
         lien: i ? morceaux[i - 1].toLowerCase() : "et",
         chemin: connu ? connu.chemin : analyse.chemin,
         op: analyse.op,
         val: analyse.brut,
       });
     }
-    return res;
+    return clauses;
   }
   const versTexte = (clauses) =>
     clauses
@@ -618,7 +630,7 @@
     const cle = `colonnes:${i}`,
       libre = modeLibre.has(cle),
       lignes = versLignes(colonne.Contenu),
-      tabs = listeTableaux(colonne);
+      tableaux = listeTableaux(colonne);
     const titres = brouillon.sections.map((section) => section.Titre).filter(Boolean);
     const corps = libre
       ? `<textarea rows="3" data-liste="colonnes" data-i="${i}" data-cle="Contenu">${esc(colonne.Contenu || "")}</textarea>
@@ -631,7 +643,7 @@
               ligne.type === "champ"
                 ? `<select data-ligne="${k}" data-i="${i}" data-lc="chemin">${optionsChamps(ligne.chemin, false)}</select>
               <select data-ligne="${k}" data-i="${i}" data-lc="style">${STYLES.map(([valeur, libelle]) => `<option value="${valeur}" ${valeur === (ligne.style || "") ? "selected" : ""}>${libelle}</option>`).join("")}</select>
-              <select data-ligne="${k}" data-i="${i}" data-lc="filtre">${FILTRES_LIB.map(([valeur, libelle]) => `<option value="${valeur}" ${valeur === (ligne.filtre || "") ? "selected" : ""}>${libelle}</option>`).join("")}</select>`
+              <select data-ligne="${k}" data-i="${i}" data-lc="filtre">${FILTRES_LIBELLES.map(([valeur, libelle]) => `<option value="${valeur}" ${valeur === (ligne.filtre || "") ? "selected" : ""}>${libelle}</option>`).join("")}</select>`
                 : ligne.type === "nouveau"
                   ? `<span class="ps-badge">Mention « Nouveau signalement » (si nouveau depuis le dernier point)</span>`
                   : `<input type="text" data-ligne="${k}" data-i="${i}" data-lc="texte" value="${esc(ligne.texte)}" placeholder="texte libre (peut contenir des {champs})">`
@@ -654,20 +666,20 @@
       <div class="ps-bloc-corps">${corps}
         <div class="ps-options-col">
           <label class="ps-petit"><input type="checkbox" data-liste="colonnes" data-i="${i}" data-cle="Fusionner" ${colonne.Fusionner ? "checked" : ""}> fusionner les cellules identiques qui se suivent</label>
-          ${titres.length > 1 ? `<span class="ps-petit">Tableaux :</span>${titres.map((titre) => `<button type="button" class="puce-ps${tabs.includes(titre) ? " on" : ""}" data-act="tableau" data-i="${i}" data-titre="${esc(titre)}">${esc(titre)}</button>`).join("")}<span class="ps-petit">${tabs.length ? "" : "(tous)"}</span>` : ""}
+          ${titres.length > 1 ? `<span class="ps-petit">Tableaux :</span>${titres.map((titre) => `<button type="button" class="puce-ps${tableaux.includes(titre) ? " on" : ""}" data-act="tableau" data-i="${i}" data-titre="${esc(titre)}">${esc(titre)}</button>`).join("")}<span class="ps-petit">${tableaux.length ? "" : "(tous)"}</span>` : ""}
         </div>
         <button type="button" class="ps-lienbtn discret" data-act="libre" data-cle-libre="${cle}">${libre ? "Assistant" : "Saisie libre"}</button></div></div>`;
   }
 
   function htmlTri(tri, i) {
-    const vals = String(tri.Valeurs || "")
+    const valeurs = String(tri.Valeurs || "")
       .split(/\n|;/)
       .map((morceau) => morceau.trim())
       .filter(Boolean);
     const dispo =
       tri.Sens === "Liste"
         ? valeursDe(tri.Champ).filter(
-            (valeur) => !vals.some((valeurExistante) => norm(valeurExistante) === norm(valeur)),
+            (valeur) => !valeurs.some((valeurExistante) => norm(valeurExistante) === norm(valeur)),
           )
         : [];
     return `<div class="ps-bloc${tri.Actif === false ? " inactif" : ""}">
@@ -678,7 +690,7 @@
       ${
         tri.Sens === "Liste"
           ? `<div class="ps-bloc-corps"><span class="ps-petit">Ordre imposé (les autres valeurs suivent par ordre alphabétique) :</span>
-        <div class="puces-ps">${vals
+        <div class="puces-ps">${valeurs
           .map(
             (valeur, k) => `<span class="puce-ps on">${k + 1}. ${esc(valeur)}
           <button type="button" data-act="val-haut" data-i="${i}" data-k="${k}" title="Avancer" ${k === 0 ? "disabled" : ""}>‹</button><button type="button" data-act="val-retirer" data-i="${i}" data-k="${k}" title="Retirer">×</button></span>`,
@@ -703,13 +715,13 @@
   function dessinerEtat() {
     const element = $("ps-etat");
     if (!element) return;
-    const pub = pointEnregistre.publie_le ? Outils.dates.dateHeure(pointEnregistre.publie_le) : null;
+    const datePublication = pointEnregistre.publie_le ? Outils.dates.dateHeure(pointEnregistre.publie_le) : null;
     element.className = `pastille ${!pointEnregistre.publie ? "manque" : egalPublie() ? "ok" : "reco"}`;
     element.textContent = !pointEnregistre.publie
       ? "Jamais publié"
       : egalPublie()
-        ? `Publié le ${pub}`
-        : `Brouillon modifié (publié le ${pub})`;
+        ? `Publié le ${datePublication}`
+        : `Brouillon modifié (publié le ${datePublication})`;
     const boutonAnnuler = $("ps-annuler");
     if (boutonAnnuler) boutonAnnuler.hidden = !(pointEnregistre.publie && !egalPublie());
   }
@@ -794,14 +806,14 @@
         : apercuReglages.periode === "7j"
           ? new Date(jour.getTime() - 6 * 864e5)
           : null;
-    const cfg = {
+    const parametresPoint = {
       reglages: { ...reglages, depuis, dernierPoint: jour, academie: apercuReglages.academie },
       colonnes: brouillon.colonnes.map((colonne, i) => ({ ...colonne, Ordre: i + 1 })),
       sections: brouillon.sections.map((section, i) => ({ ...section, Ordre: i + 1 })),
       tri: brouillon.tri.map((critere, i) => ({ ...critere, Ordre: i + 1 })),
     };
     try {
-      const point = await assemblerPoint(donnees.source, cfg);
+      const point = await assemblerPoint(donnees.source, parametresPoint);
       // nombre de signalements par tableau, dans l'ordre de l'éditeur (tableaux inactifs : pas de nombre)
       const parTitre = new Map(point.sections.map((section) => [section, section.rows.length]));
       const actives = brouillon.sections
@@ -809,13 +821,13 @@
         .filter((entree) => entree.s.Actif !== false);
       dernierPoint = { horsSection: point.horsSection, parSection: {} };
       actives.forEach((entree, k) => {
-        const sec = point.sections[k];
-        dernierPoint.parSection[entree.i] = sec ? parTitre.get(sec) : 0;
+        const section = point.sections[k];
+        dernierPoint.parSection[entree.i] = section ? parTitre.get(section) : 0;
       });
       document.querySelectorAll("#ps-editeur .ps-bloc-tete .pastille").forEach((pastille) => pastille.remove());
       brouillon.sections.forEach((section, i) => {
-        const tete = document.querySelector(`#ps-editeur input.ps-titre[data-liste="sections"][data-i="${i}"]`);
-        if (tete && dernierPoint.parSection[i] != null) tete.insertAdjacentHTML("afterend", compte(i));
+        const champTitre = document.querySelector(`#ps-editeur input.ps-titre[data-liste="sections"][data-i="${i}"]`);
+        if (champTitre && dernierPoint.parSection[i] != null) champTitre.insertAdjacentHTML("afterend", compte(i));
       });
       const maintenant = new Date(),
         aca = apercuReglages.academie;
@@ -829,12 +841,12 @@
       info.textContent = msgs.join(" ");
       info.className = `ps-note ${point.horsSection || point.manquants.length ? "err" : ""}`;
       // académies proposées au filtre de l'aperçu
-      const sel = $("ps-ap-academie");
-      if (sel && sel.options.length <= 1) {
+      const selecteurAcademie = $("ps-ap-academie");
+      if (selecteurAcademie && selecteurAcademie.options.length <= 1) {
         const acas = valeursDe(reglages.champAcademie).sort((academieA, academieB) =>
           academieA.localeCompare(academieB, "fr"),
         );
-        sel.innerHTML =
+        selecteurAcademie.innerHTML =
           `<option value="">Toutes les académies</option>` +
           acas.map((academie) => `<option>${esc(academie)}</option>`).join("");
       }
@@ -932,7 +944,7 @@
     editeur.addEventListener("click", (evenement) => {
       const bouton = evenement.target.closest("[data-act]");
       if (!bouton || bouton.tagName === "SELECT") return;
-      const act = bouton.dataset.act,
+      const action = bouton.dataset.act,
         liste = bouton.dataset.liste,
         i = +bouton.dataset.i,
         k = +bouton.dataset.k;
@@ -941,7 +953,7 @@
           brouillon.colonnes[i].Contenu = versContenu(nouvellesLignes);
         };
       const clauses = () => versClauses(brouillon.sections[i].Condition) || [];
-      switch (act) {
+      switch (action) {
         case "ajouter":
           brouillon[liste].push(
             liste === "sections"
@@ -966,7 +978,7 @@
           break;
         case "haut":
         case "bas": {
-          const j = act === "haut" ? i - 1 : i + 1,
+          const j = action === "haut" ? i - 1 : i + 1,
             elements = brouillon[liste];
           [elements[i], elements[j]] = [elements[j], elements[i]];
           modeLibre.clear();
@@ -996,7 +1008,7 @@
         case "ligne-haut":
         case "ligne-bas": {
           const lignesColonne = lignes(),
-            j = act === "ligne-haut" ? k - 1 : k + 1;
+            j = action === "ligne-haut" ? k - 1 : k + 1;
           [lignesColonne[k], lignesColonne[j]] = [lignesColonne[j], lignesColonne[k]];
           poser(lignesColonne);
           break;
@@ -1022,8 +1034,10 @@
         case "tableau": {
           const colonne = brouillon.colonnes[i],
             titre = bouton.dataset.titre,
-            tabs = listeTableaux(colonne);
-          colonne.Tableaux = (tabs.includes(titre) ? tabs.filter((nom) => nom !== titre) : [...tabs, titre]).join(", ");
+            tableaux = listeTableaux(colonne);
+          colonne.Tableaux = (
+            tableaux.includes(titre) ? tableaux.filter((nom) => nom !== titre) : [...tableaux, titre]
+          ).join(", ");
           break;
         }
         case "val-ajouter":
@@ -1034,8 +1048,8 @@
               .split(/\n|;/)
               .map((morceau) => morceau.trim())
               .filter(Boolean);
-          if (act === "val-ajouter") valeurs.push(bouton.dataset.val);
-          else if (act === "val-retirer") valeurs.splice(k, 1);
+          if (action === "val-ajouter") valeurs.push(bouton.dataset.val);
+          else if (action === "val-retirer") valeurs.splice(k, 1);
           else [valeurs[k - 1], valeurs[k]] = [valeurs[k], valeurs[k - 1]];
           tri.Valeurs = valeurs.join("\n");
           break;
