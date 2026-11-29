@@ -85,4 +85,4 @@ RÉPONSES :
 
 RÉIMPORT : Rien à importer | bouton actif : false
 HISTORIQUE (Config) : fermetures-20-21.csv : 2 créé(s), 0 version(s), 1 écart(s), 1 inconnu(s), jours 2026-11-20 2026-11-21 || fermetures-20-22.xlsx : 1 créé(s), 1 version(s), 1 écart(s), 0 inconnu(s), jours 2026-11-20 2026-11-21 2026-11-22
-CSV DES ÉCARTS : "Jour;UAI;Établissement;Commune;Base des fermetures;Dossier de l'agent;Dossier\r\n21/11/2026;0913333C;Collège Paul Éluard;Évry;Partiellement ouvert;Perturbé;3"
+CSV DES ÉCARTS : "Jour;UAI;Établissement;Commune;Base des fermetures;Dossier de l'agent;Dossier\r\n<JJ/MM>/2026;0913333C;Collège Paul Éluard;Évry;Partiellement ouvert;Perturbé;3"

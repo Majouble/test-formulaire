@@ -6,10 +6,10 @@ OK     changements : Motifs = "Réforme\nRéforme, Budget\nRéforme"
 OK     aide du réglage mise à jour
 OK     toutes : Description = "A\nA\nB\nA" (vide ignoré)
 OK     toutes : Motifs = "Réforme\nRéforme\nRéforme, Budget\nRéforme"
-OK     toutes + dates : "<JJ/MM> : A\n28/11 : A\n29/11 : B\n01/12 : A"
+OK     toutes + dates : "<JJ/MM> : A\n<JJ/MM> : A\n<JJ/MM> : B\n<JJ/MM> : A"
 OK     toutes + dates : quatre dates différentes
-OK     distinct + dates : "<JJ/MM> : A\n29/11 : B"
-OK     changements + dates : "<JJ/MM> : A\n29/11 : B\n01/12 : A"
+OK     distinct + dates : "<JJ/MM> : A\n<JJ/MM> : B"
+OK     changements + dates : "<JJ/MM> : A\n<JJ/MM> : B\n<JJ/MM> : A"
 OK     réglage enregistré dans les options de la page
 OK     réglage gardé au changement de table
 OK     réglage repris dans la configuration des modèles

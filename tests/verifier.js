@@ -52,6 +52,7 @@ const REMPLACEMENTS = [
   [/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?/g, "<ISO>"],
   [/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g, "<DATE>"],
   [/\b\d{2}\/\d{2}\b/g, "<JJ/MM>"],
+  [/(\\n)\d{2}\/\d{2}\b/g, "$1<JJ/MM>"], // même chose après un « \n » écrit dans une chaîne affichée
   [/\b(lun|mar|mer|jeu|ven|sam|dim)\.(?= <JJ\/MM>)/g, "<JOUR>"],
   [/\b\d{1,2}[:h]\d{2}(:\d{2})?\b/g, "<HEURE>"],
   [/\b1\d{12}\b/g, "<N13>"], // horodatage en millisecondes, ou numéro de ligne créée en mode secours
