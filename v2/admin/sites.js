@@ -75,38 +75,40 @@
   const TABLE_ALIAS = "Sites_correspondances";
   /* ---------- contexte des saisies : date des faits, qualification, description du signalement de chaque occurrence ----------
      Aide à décider du site : affiché sous chaque libellé (le plus récent, les autres repliés). Aussi utilisé par le widget. */
-  const colDe = (metaTable, ...res) => {
+  const colonneDe = (metaTable, ...motifs) => {
     const colonnes = Object.values((metaTable && metaTable.colonnes) || {});
-    for (const motif of res) {
+    for (const motif of motifs) {
       const colonne = colonnes.find((colonneMeta) => motif.test(colonneMeta.colId));
       if (colonne) return colonne.colId;
     }
     return null;
   };
-  function colsContexte(tmRep, tmSource) {
+  function lireColonnesContexte(metaReponses, tmSource) {
     return {
-      date: colDe(tmRep, /^date_faits$/i, /^date.*fait/i, /^date$/i),
-      cree: colDe(tmRep, /^cree_le$/i, /^date_saisie$/i),
-      desc: colDe(tmRep, /^description$/i, /descri/i, /^commentaire/i),
-      qualif: colDe(tmRep, /^qualification$/i, /^qualif/i),
-      nature: colDe(tmRep, /^nature$/i),
-      qualifSite: tmSource && tmSource !== tmRep ? colDe(tmSource, /^qualification/i, /qualif/i) : null,
+      date: colonneDe(metaReponses, /^date_faits$/i, /^date.*fait/i, /^date$/i),
+      cree: colonneDe(metaReponses, /^cree_le$/i, /^date_saisie$/i),
+      desc: colonneDe(metaReponses, /^description$/i, /descri/i, /^commentaire/i),
+      qualif: colonneDe(metaReponses, /^qualification$/i, /^qualif/i),
+      nature: colonneDe(metaReponses, /^nature$/i),
+      qualifSite: tmSource && tmSource !== metaReponses ? colonneDe(tmSource, /^qualification/i, /qualif/i) : null,
     };
   }
-  const valTexte = (valeur) =>
+  const valeurEnTexte = (valeur) =>
     Array.isArray(valeur) ? valeur.slice(1).join(", ") : valeur == null ? "" : String(valeur);
   // une occurrence : ligne k de la table des réponses (trep), ligne i de la table des saisies (ts)
-  function occurrence(cols, trep, k, tableSaisies, i) {
+  function occurrence(colonnesContexte, trep, k, tableSaisies, i) {
     const lireCellule = (table, colonne, j) =>
       colonne && table && table[colonne] && j !== undefined && j !== null ? table[colonne][j] : null;
-    const dateFaits = lireCellule(trep, cols.date, k),
-      dateCreation = lireCellule(trep, cols.cree, k);
+    const dateFaits = lireCellule(trep, colonnesContexte.date, k),
+      dateCreation = lireCellule(trep, colonnesContexte.cree, k);
     return {
       quand: typeof dateFaits === "number" ? dateFaits : typeof dateCreation === "number" ? dateCreation : 0,
       date: typeof dateFaits === "number" ? dateFaits : null,
-      qualif: valTexte(lireCellule(tableSaisies, cols.qualifSite, i)) || valTexte(lireCellule(trep, cols.qualif, k)),
-      desc: valTexte(lireCellule(trep, cols.desc, k)).trim(),
-      nature: valTexte(lireCellule(trep, cols.nature, k)),
+      qualif:
+        valeurEnTexte(lireCellule(tableSaisies, colonnesContexte.qualifSite, i)) ||
+        valeurEnTexte(lireCellule(trep, colonnesContexte.qualif, k)),
+      desc: valeurEnTexte(lireCellule(trep, colonnesContexte.desc, k)).trim(),
+      nature: valeurEnTexte(lireCellule(trep, colonnesContexte.nature, k)),
     };
   }
   // date des faits : colonne Date (minuit UTC, lue en UTC) ou Date et heure (jour à Paris)
@@ -142,13 +144,13 @@
         : "";
 
   let racine = null,
-    opts = {},
+    optionsWidget = {},
     meta = null,
     etat = null,
     filtre = "a_traiter",
     choixSource = "",
     choixRef = "",
-    choixEtabMc = "";
+    choixEtabMotsCles = "";
   {
     const choixMemorises = Outils.stockage.lireJSON("socle-v2-sites", {});
     choixSource = choixMemorises.source || "";
@@ -164,9 +166,9 @@
       reps = Socle.espaces(general)
         .map((espace) => espace.reponses)
         .filter((table) => meta[table]);
-    const etabDe = (rep) => {
+    const etabDe = (tableReponses) => {
       const colonneEtablissement =
-        Object.values(meta[rep].colonnes).find((colonne) => colonne.colId === "Etablissement") || null;
+        Object.values(meta[tableReponses].colonnes).find((colonne) => colonne.colId === "Etablissement") || null;
       return colonneEtablissement
         ? { col: colonneEtablissement.colId, table: Socle.cibleRef(colonneEtablissement.type) }
         : null;
@@ -177,7 +179,7 @@
         .filter(Boolean)
         .map((liaison) => liaison.table),
     );
-    const refs = Object.entries(meta)
+    const listeReferentiels = Object.entries(meta)
       .filter(
         ([table, metaTable]) =>
           !table.startsWith("_grist") &&
@@ -219,26 +221,26 @@
       .filter((referentiel) => referentiel.nomCol)
       .sort((premier, second) => (/site/i.test(second.table) ? 1 : 0) - (/site/i.test(premier.table) ? 1 : 0));
     // colonnes de sites saisis : texte, ou référence vers un référentiel des sites (anciens noms restés en texte)
-    const tRefs = new Set(refs.map((referentiel) => referentiel.table)),
-      versSites = (colonne) => /^Ref:/.test(colonne.type) && tRefs.has(Socle.cibleRef(colonne.type));
+    const tablesReferentiels = new Set(listeReferentiels.map((referentiel) => referentiel.table)),
+      versSites = (colonne) => /^Ref:/.test(colonne.type) && tablesReferentiels.has(Socle.cibleRef(colonne.type));
     const sources = [];
-    const ajouter = (table, colonne, rep, viaDossier, etablissement) =>
+    const ajouter = (table, colonne, tableReponses, viaDossier, etablissement) =>
       sources.push({
         cle: `${table}.${colonne.colId}`,
         libelle: `${table} › ${colonne.label || colonne.colId}${versSites(colonne) ? " (référence aux sites)" : ""}`,
         table: table,
         col: colonne.colId,
-        rep,
+        rep: tableReponses,
         viaDossier,
         etab: etablissement,
         estRef: versSites(colonne),
         cible: versSites(colonne) ? Socle.cibleRef(colonne.type) : null,
       });
-    for (const rep of reps) {
-      const etablissement = etabDe(rep);
+    for (const tableReponses of reps) {
+      const etablissement = etabDe(tableReponses);
       if (!etablissement) continue;
       // colonnes de sites dans la table des réponses
-      Object.values(meta[rep].colonnes)
+      Object.values(meta[tableReponses].colonnes)
         .filter(
           (colonne) =>
             (/^Text/.test(colonne.type) || versSites(colonne)) &&
@@ -246,16 +248,16 @@
             /site|batiment|campus/i.test(`${colonne.colId} ${colonne.label || ""}`) &&
             !/detail|json/i.test(colonne.colId),
         )
-        .forEach((colonne) => ajouter(rep, colonne, rep, null, etablissement));
+        .forEach((colonne) => ajouter(tableReponses, colonne, tableReponses, null, etablissement));
       // sous-tables rattachées aux réponses (question tableau) : colonnes de nom de site
       for (const [table, metaTable] of Object.entries(meta)) {
-        if (table === rep || table.startsWith("_grist")) continue;
+        if (table === tableReponses || table.startsWith("_grist")) continue;
         const colonneDossier =
           Object.values(metaTable.colonnes).find(
-            (colonne) => colonne.type === `Ref:${rep}` && colonne.colId === "Dossier",
+            (colonne) => colonne.type === `Ref:${tableReponses}` && colonne.colId === "Dossier",
           ) ||
           Object.values(metaTable.colonnes).find(
-            (colonne) => colonne.type === `Ref:${rep}` && colonne.colId !== "Version",
+            (colonne) => colonne.type === `Ref:${tableReponses}` && colonne.colId !== "Version",
           );
         if (!colonneDossier) continue;
         Object.values(metaTable.colonnes)
@@ -266,21 +268,21 @@
               /site|nom|libre|batiment/i.test(`${colonne.colId} ${colonne.label || ""}`) &&
               !/^Dossier_|Ligne_id/.test(colonne.colId),
           )
-          .forEach((colonne) => ajouter(table, colonne, rep, colonneDossier.colId, etablissement));
+          .forEach((colonne) => ajouter(table, colonne, tableReponses, colonneDossier.colId, etablissement));
       }
     }
     // colonne référence aux sites d'abord : elle garde les anciens noms tant qu'ils ne sont pas rattachés
     sources.sort((premier, second) => (second.estRef ? 1 : 0) - (premier.estRef ? 1 : 0));
-    return { sources, refs };
+    return { sources, refs: listeReferentiels };
   }
 
   async function analyser(config) {
     meta = await Socle.lireMeta();
-    const ctx = contexte(config);
+    const contexteSites = contexte(config);
     // nombre de lignes à rattacher par colonne (texte saisi ; ancien nom dans une colonne référence) : affiché dans la liste,
     // et première colonne qui en a, par défaut
     const tables = new Map();
-    for (const colonneSource of ctx.sources) {
+    for (const colonneSource of contexteSites.sources) {
       try {
         if (!tables.has(colonneSource.table)) tables.set(colonneSource.table, await Donnees.lire(colonneSource.table));
         colonneSource.nb = (tables.get(colonneSource.table)[colonneSource.col] || []).filter((valeur) =>
@@ -294,41 +296,42 @@
         (colonneSource.nb ? ` — ${colonneSource.nb} à rattacher` : "");
     }
     const source =
-      ctx.sources.find((colonneSource) => colonneSource.cle === choixSource) ||
-      ctx.sources.find((colonneSource) => colonneSource.nb && colonneSource.estRef) ||
-      ctx.sources.find((colonneSource) => colonneSource.nb && /libre|nom_du_site/i.test(colonneSource.col)) ||
-      ctx.sources.find((colonneSource) => colonneSource.nb) ||
-      ctx.sources[0] ||
+      contexteSites.sources.find((colonneSource) => colonneSource.cle === choixSource) ||
+      contexteSites.sources.find((colonneSource) => colonneSource.nb && colonneSource.estRef) ||
+      contexteSites.sources.find((colonneSource) => colonneSource.nb && /libre|nom_du_site/i.test(colonneSource.col)) ||
+      contexteSites.sources.find((colonneSource) => colonneSource.nb) ||
+      contexteSites.sources[0] ||
       null;
     // colonne référence : son référentiel des sites, d'office
-    const ref =
-      (source && source.estRef && ctx.refs.find((referentiel) => referentiel.table === source.cible)) ||
-      ctx.refs.find((referentiel) => referentiel.table === choixRef) ||
-      ctx.refs[0] ||
+    const referentielSites =
+      (source && source.estRef && contexteSites.refs.find((referentiel) => referentiel.table === source.cible)) ||
+      contexteSites.refs.find((referentiel) => referentiel.table === choixRef) ||
+      contexteSites.refs[0] ||
       null;
-    const motsCles = ref ? await chargerMotsCles(ref) : null;
+    const motsCles = referentielSites ? await chargerMotsCles(referentielSites) : null;
     // référentiel des établissements : celui du référentiel des sites, sinon celui du champ ESR, sinon le premier
     const general = Socle.general(config),
       esp = Socle.espaces(general);
-    const tEtab =
-      (ref && Socle.cibleRef(meta[ref.table].colonnes[ref.etabCol].type)) ||
+    const identifiantTableEtab =
+      (referentielSites && Socle.cibleRef(meta[referentielSites.table].colonnes[referentielSites.etabCol].type)) ||
       (
         esp.find((espace) => espace.champ === "ESR" && meta[espace.referentiel]) ||
         esp.find((espace) => meta[espace.referentiel]) ||
         {}
       ).referentiel ||
       null;
-    const fiche = tEtab && !opts.compact ? await chargerFiche(tEtab) : null;
-    if (!source || !ref) return { ctx, source, ref, groupes: [], mc: motsCles, fe: fiche };
+    const fiche = identifiantTableEtab && !optionsWidget.compact ? await chargerFiche(identifiantTableEtab) : null;
+    if (!source || !referentielSites)
+      return { ctx: contexteSites, source, ref: referentielSites, groupes: [], mc: motsCles, fe: fiche };
     const [tableSaisies, trep, tref, talias] = await Promise.all([
       Donnees.lire(source.table),
       Donnees.lire(source.rep),
-      Donnees.lire(ref.table),
+      Donnees.lire(referentielSites.table),
       meta[TABLE_ALIAS] ? Donnees.lire(TABLE_ALIAS) : null,
     ]);
-    const idxRep = Donnees.positions(trep),
-      etabRep = (id) => {
-        const i = idxRep.get(id);
+    const positionsReponses = Donnees.positions(trep),
+      etablissementDeReponse = (id) => {
+        const i = positionsReponses.get(id);
         return i === undefined ? null : refId(trep[source.etab.col][i]);
       };
     // établissements : nom lisible
@@ -349,13 +352,17 @@
     // les autres noms du site (référentiel ESR : noms OAD, noms saisis par les opérateurs) comptent pour la proposition
     // sites désactivés (fermés, fusionnés) : ni proposés ni dans la liste
     tref.id.forEach((id, i) => {
-      const etablissement = refId(tref[ref.etabCol][i]);
-      if (!etablissement || (ref.actifCol && tref[ref.actifCol] && tref[ref.actifCol][i] === false)) return;
+      const etablissement = refId(tref[referentielSites.etabCol][i]);
+      if (
+        !etablissement ||
+        (referentielSites.actifCol && tref[referentielSites.actifCol] && tref[referentielSites.actifCol][i] === false)
+      )
+        return;
       if (!sitesDe.has(etablissement)) sitesDe.set(etablissement, []);
       sitesDe.get(etablissement).push({
         id,
-        nom: String(tref[ref.nomCol][i] ?? ""),
-        autres: [ref.autresCol, ref.motsCol]
+        nom: String(tref[referentielSites.nomCol][i] ?? ""),
+        autres: [referentielSites.autresCol, referentielSites.motsCol]
           .filter((colonne) => colonne && tref[colonne])
           .map((colonne) => String(tref[colonne][i] ?? ""))
           .filter(Boolean)
@@ -373,23 +380,25 @@
         }),
       );
     // libellés saisis, regroupés par établissement, avec le contexte de chaque occurrence
-    const cols = colsContexte(meta[source.rep], meta[source.table]);
+    const colonnesContexte = lireColonnesContexte(meta[source.rep], meta[source.table]);
     const groupes = new Map();
     tableSaisies.id.forEach((id, i) => {
       const valeur = tableSaisies[source.col][i];
       if (source.estRef && typeof valeur === "number") return; // déjà rattaché à un site du référentiel
-      const lib = String(source.estRef ? texteDe(valeur) : (valeur ?? "")).trim();
-      if (!lib) return;
-      const kRep = source.viaDossier ? idxRep.get(refId(tableSaisies[source.viaDossier][i])) : i;
+      const libelle = String(source.estRef ? texteDe(valeur) : (valeur ?? "")).trim();
+      if (!libelle) return;
+      const positionReponse = source.viaDossier ? positionsReponses.get(refId(tableSaisies[source.viaDossier][i])) : i;
       const etablissement = source.viaDossier
-        ? etabRep(refId(tableSaisies[source.viaDossier][i]))
+        ? etablissementDeReponse(refId(tableSaisies[source.viaDossier][i]))
         : refId(tableSaisies[source.etab.col][i]);
       if (!etablissement) return;
-      const k = `${etablissement}|${norm(lib)}`;
-      if (!groupes.has(k)) groupes.set(k, { cle: k, etab: etablissement, libelle: lib, n: 0, occs: [] });
+      const k = `${etablissement}|${norm(libelle)}`;
+      if (!groupes.has(k)) groupes.set(k, { cle: k, etab: etablissement, libelle: libelle, n: 0, occs: [] });
       const groupe = groupes.get(k);
       groupe.n++;
-      groupe.occs.push(occurrence(cols, source.viaDossier ? trep : tableSaisies, kRep, tableSaisies, i));
+      groupe.occs.push(
+        occurrence(colonnesContexte, source.viaDossier ? trep : tableSaisies, positionReponse, tableSaisies, i),
+      );
     });
     const liste = [...groupes.values()]
       .map((groupe) => {
@@ -430,23 +439,23 @@
         };
       })
       .sort((premier, second) => premier.nomEtab.localeCompare(second.nomEtab, "fr") || second.n - premier.n);
-    return { ctx, source, ref, groupes: liste, mc: motsCles, fe: fiche };
+    return { ctx: contexteSites, source, ref: referentielSites, groupes: liste, mc: motsCles, fe: fiche };
   }
 
   /* ---------- mots-clés des sites : autres noms sous lesquels un site est désigné (bâtiment, ancien nom, sigle…) ----------
      Colonne Mots_cles du référentiel des sites (créée à la demande), lue par le formulaire : taper un mot-clé propose le site. */
-  async function chargerMotsCles(ref) {
-    const metaTable = meta[ref.table],
-      colMots =
+  async function chargerMotsCles(referentielSites) {
+    const metaTable = meta[referentielSites.table],
+      colonneMotsCles =
         (
           Object.values(metaTable.colonnes).find(
             (colonne) => /^mots?_?cles?$/i.test(colonne.colId) && /^Text/.test(colonne.type) && !colonne.isFormula,
           ) || {}
         ).colId || null;
-    const tEtab = Socle.cibleRef(metaTable.colonnes[ref.etabCol].type);
+    const identifiantTableEtab = Socle.cibleRef(metaTable.colonnes[referentielSites.etabCol].type);
     const [table, tableEtab] = await Promise.all([
-      Donnees.lire(ref.table),
-      tEtab ? Donnees.lireSiPresente(tEtab) : null,
+      Donnees.lire(referentielSites.table),
+      identifiantTableEtab ? Donnees.lireSiPresente(identifiantTableEtab) : null,
     ]);
     let noms = new Map();
     if (tableEtab) {
@@ -460,11 +469,18 @@
     const sites = table.id
       .map((id, i) => ({
         id,
-        nom: String(table[ref.nomCol][i] ?? ""),
-        etab: refId(table[ref.etabCol][i]),
-        autres: ref.autresCol && table[ref.autresCol] ? String(table[ref.autresCol][i] ?? "") : "",
-        mots: colMots && table[colMots] ? String(table[colMots][i] ?? "") : "",
-        actif: !(ref.actifCol && table[ref.actifCol] && table[ref.actifCol][i] === false),
+        nom: String(table[referentielSites.nomCol][i] ?? ""),
+        etab: refId(table[referentielSites.etabCol][i]),
+        autres:
+          referentielSites.autresCol && table[referentielSites.autresCol]
+            ? String(table[referentielSites.autresCol][i] ?? "")
+            : "",
+        mots: colonneMotsCles && table[colonneMotsCles] ? String(table[colonneMotsCles][i] ?? "") : "",
+        actif: !(
+          referentielSites.actifCol &&
+          table[referentielSites.actifCol] &&
+          table[referentielSites.actifCol][i] === false
+        ),
       }))
       .filter((site) => site.etab && site.actif); // sites désactivés écartés
     const etabs = [...new Set(sites.map((site) => site.etab))]
@@ -474,20 +490,20 @@
         n: sites.filter((site) => site.etab === id).length,
       }))
       .sort((premier, second) => premier.nom.localeCompare(second.nom, "fr"));
-    return { table: ref.table, colMots, sites, etabs };
+    return { table: referentielSites.table, colMots: colonneMotsCles, sites, etabs };
   }
   /* ---------- fiche de l'établissement : informations du référentiel modifiables (commun/fiche-etab.js) ---------- */
-  const chargerFiche = (tEtab) => window.FicheEtab.charger(meta, tEtab);
+  const chargerFiche = (identifiantTableEtab) => window.FicheEtab.charger(meta, identifiantTableEtab);
   function ficheHtml(fiche) {
     if (!fiche) return "";
-    const i = choixEtabMc ? fiche.pos.get(+choixEtabMc) : undefined,
+    const i = choixEtabMotsCles ? fiche.pos.get(+choixEtabMotsCles) : undefined,
       nom = i !== undefined ? String(fiche.t[fiche.nomCol][i] ?? "") : "";
     return `<h3 style="font-size:14px;margin:20px 0 4px">Fiche de l'établissement</h3>
       <p class="aide">Informations du référentiel « ${esc(fiche.table)} » (effectif, tutelle, type, rattachement…) et mots-clés de ses sites. Chaque modification est enregistrée aussitôt.</p>
       <div class="fe-recherche"><input type="search" id="si-fe-q" placeholder="Établissement : nom, sigle, ville, UAI…" value="${esc(nom)}" autocomplete="off" aria-label="Rechercher un établissement">
         <ul class="fe-res" id="si-fe-res" role="listbox" hidden></ul></div>
       <span class="statut" id="si-fe-statut" role="status"></span>
-      ${i === undefined ? "" : window.FicheEtab.html(fiche, +choixEtabMc, "si-fe-")}`;
+      ${i === undefined ? "" : window.FicheEtab.html(fiche, +choixEtabMotsCles, "si-fe-")}`;
   }
   function lierFiche() {
     const fiche = etat && etat.fe,
@@ -495,9 +511,9 @@
     if (!fiche || !champRecherche) return;
     const listeResultats = $("si-fe-res"),
       zoneStatut = $("si-fe-statut");
-    const dire2 = (message, err) => {
+    const dire2 = (message, erreur) => {
       zoneStatut.textContent = message;
-      zoneStatut.className = `statut${err ? " err" : " ok"}`;
+      zoneStatut.className = `statut${erreur ? " err" : " ok"}`;
     };
     const texte = fiche.t.id.map((id, i) => [
       id,
@@ -518,14 +534,16 @@
         listeResultats.hidden = true;
         return;
       }
-      const res = texte.filter(([, texteEtab]) => mots.every((mot) => texteEtab.includes(mot))).slice(0, 20);
-      listeResultats.innerHTML = res.length
-        ? res
+      const etablissementsTrouves = texte
+        .filter(([, texteEtab]) => mots.every((mot) => texteEtab.includes(mot)))
+        .slice(0, 20);
+      listeResultats.innerHTML = etablissementsTrouves.length
+        ? etablissementsTrouves
             .map(([id]) => {
               const i = fiche.pos.get(id),
-                lib = String(fiche.t[fiche.nomCol][i] ?? ""),
+                libelle = String(fiche.t[fiche.nomCol][i] ?? ""),
                 nombreSites = etat.mc ? etat.mc.sites.filter((site) => site.etab === id).length : 0;
-              return `<li role="option" data-id="${id}">${esc(lib)}${etat.mc ? ` <span class="aide">· ${nombreSites} site${nombreSites > 1 ? "s" : ""}</span>` : ""}</li>`;
+              return `<li role="option" data-id="${id}">${esc(libelle)}${etat.mc ? ` <span class="aide">· ${nombreSites} site${nombreSites > 1 ? "s" : ""}</span>` : ""}</li>`;
             })
             .join("")
         : `<li class="aide">Aucun établissement trouvé.</li>`;
@@ -542,7 +560,7 @@
         const elementListe = listeResultats.querySelector("li[data-id]");
         if (elementListe) {
           evenement.preventDefault();
-          choixEtabMc = elementListe.dataset.id;
+          choixEtabMotsCles = elementListe.dataset.id;
           dessiner();
         }
       }
@@ -551,20 +569,20 @@
       const elementListe = evenement.target.closest("li[data-id]");
       if (elementListe) {
         evenement.preventDefault();
-        choixEtabMc = elementListe.dataset.id;
+        choixEtabMotsCles = elementListe.dataset.id;
         dessiner();
         const champ = $("si-fe-q");
         if (champ) champ.scrollIntoView({ block: "nearest" });
       }
     });
-    window.FicheEtab.lier(racine, fiche, +choixEtabMc, {
+    window.FicheEtab.lier(racine, fiche, +choixEtabMotsCles, {
       prefixe: "si-fe-",
       dire: dire2,
-      apresAjout: async (cid, lib) => {
+      apresAjout: async (identifiantColonne, libelle) => {
         await relancer();
         const zoneStatutApres = $("si-fe-statut");
         if (zoneStatutApres) {
-          zoneStatutApres.textContent = `Information « ${lib} » ajoutée (colonne ${cid}).`;
+          zoneStatutApres.textContent = `Information « ${libelle} » ajoutée (colonne ${identifiantColonne}).`;
           zoneStatutApres.className = "statut ok";
         }
       },
@@ -572,7 +590,7 @@
   }
   function motsClesHtml(motsCles) {
     if (!motsCles) return "";
-    const etablissement = choixEtabMc ? { id: +choixEtabMc } : null,
+    const etablissement = choixEtabMotsCles ? { id: +choixEtabMotsCles } : null,
       liste = etablissement
         ? motsCles.sites
             .filter((site) => site.etab === etablissement.id)
@@ -657,10 +675,10 @@
   function dessiner() {
     if (!racine) return;
     if (!etat) {
-      racine.innerHTML = `${opts.compact ? "" : "<h2>Sites de l'enseignement supérieur</h2>"}<p class="aide">Analyse des sites saisis…</p>`;
+      racine.innerHTML = `${optionsWidget.compact ? "" : "<h2>Sites de l'enseignement supérieur</h2>"}<p class="aide">Analyse des sites saisis…</p>`;
       return;
     }
-    const { ctx, source, ref } = etat;
+    const { ctx: contexteSites, source, ref: referentielSites } = etat;
     const statutDe = (groupe) =>
       groupe.alias && !groupe.versInactif
         ? /cart/i.test(groupe.alias.statut)
@@ -671,20 +689,20 @@
         : "a_traiter";
     const visibles = etat.groupes.filter((groupe) => filtre === "tous" || statutDe(groupe) === filtre);
     const compter = (k) => etat.groupes.filter((groupe) => statutDe(groupe) === k).length;
-    racine.innerHTML = `${opts.compact ? "" : "<h2>Sites de l'enseignement supérieur : rapprochement des libellés saisis</h2>"}
-      ${opts.compact ? `<details class="aide"><summary>Comment ça marche</summary>` : ""}<p class="aide">Les sites saisis en texte libre (anciens formulaires, « site hors référentiel ») ou restés en ancien nom dans une colonne référence aux sites (cellule rouge dans Grist) sont rattachés à un site du référentiel stabilisé. Les correspondances validées
+    racine.innerHTML = `${optionsWidget.compact ? "" : "<h2>Sites de l'enseignement supérieur : rapprochement des libellés saisis</h2>"}
+      ${optionsWidget.compact ? `<details class="aide"><summary>Comment ça marche</summary>` : ""}<p class="aide">Les sites saisis en texte libre (anciens formulaires, « site hors référentiel ») ou restés en ancien nom dans une colonne référence aux sites (cellule rouge dans Grist) sont rattachés à un site du référentiel stabilisé. Les correspondances validées
         (table ${TABLE_ALIAS}) servent à la reprise du dernier état connu de chaque site dans le formulaire par site, et à compléter les saisies (dans une colonne référence, l'ancien nom est remplacé par le site).
         Un site saisi qui manque au référentiel y entre par « + Nouveau site du référentiel » (nom modifiable), ou en cochant les lignes puis « Créer les sites cochés dans le référentiel » :
-        le site est créé pour l'établissement, la correspondance validée et les saisies complétées.</p>${opts.compact ? "</details>" : ""}
+        le site est créé pour l'établissement, la correspondance validée et les saisies complétées.</p>${optionsWidget.compact ? "</details>" : ""}
       ${
-        !ctx.sources.length
+        !contexteSites.sources.length
           ? `<p class="vide">Aucune colonne de sites saisis n'a été trouvée (colonne texte ou référence aux sites, dans une sous-table d'une question tableau ou dans la table des réponses).</p>`
-          : !ctx.refs.length
+          : !contexteSites.refs.length
             ? `<p class="vide">Aucun référentiel des sites : une table dont une colonne renvoie vers le référentiel des établissements (le modèle de formulaire « Enseignement supérieur par site » la crée).</p>`
             : `
       <div class="sites-outils">
-        <label>Libellés saisis <select id="si-source">${ctx.sources.map((colonneSource) => `<option value="${esc(colonneSource.cle)}"${source && colonneSource.cle === source.cle ? " selected" : ""}>${esc(colonneSource.libelle)}</option>`).join("")}</select></label>
-        <label>Référentiel des sites <select id="si-ref">${ctx.refs.map((referentiel) => `<option value="${esc(referentiel.table)}"${ref && referentiel.table === ref.table ? " selected" : ""}>${esc(referentiel.table)} (${esc(referentiel.nomCol)})</option>`).join("")}</select></label>
+        <label>Libellés saisis <select id="si-source">${contexteSites.sources.map((colonneSource) => `<option value="${esc(colonneSource.cle)}"${source && colonneSource.cle === source.cle ? " selected" : ""}>${esc(colonneSource.libelle)}</option>`).join("")}</select></label>
+        <label>Référentiel des sites <select id="si-ref">${contexteSites.refs.map((referentiel) => `<option value="${esc(referentiel.table)}"${referentielSites && referentiel.table === referentielSites.table ? " selected" : ""}>${esc(referentiel.table)} (${esc(referentiel.nomCol)})</option>`).join("")}</select></label>
         <label>Afficher <select id="si-filtre">${[
           ["a_traiter", `à traiter (${compter("a_traiter")})`],
           ["valide", `validés (${compter("valide")})`],
@@ -705,57 +723,57 @@
         <span class="statut" id="si-statut" role="status"></span></div>
       ${
         visibles.length
-          ? `<div class="sites-defile"><table class="sites-table"><thead><tr><th><input type="checkbox" id="si-tout" aria-label="Tout sélectionner"></th>${opts.compact ? "" : "<th>Établissement</th>"}<th>Libellé saisi</th><th>Site du référentiel</th>${opts.compact ? "" : "<th>Statut</th>"}</tr></thead><tbody>
+          ? `<div class="sites-defile"><table class="sites-table"><thead><tr><th><input type="checkbox" id="si-tout" aria-label="Tout sélectionner"></th>${optionsWidget.compact ? "" : "<th>Établissement</th>"}<th>Libellé saisi</th><th>Site du référentiel</th>${optionsWidget.compact ? "" : "<th>Statut</th>"}</tr></thead><tbody>
         ${visibles
           .map(
             (
               groupe,
             ) => `<tr data-cle="${esc(groupe.cle)}"><td><input type="checkbox" class="si-coche"${statutDe(groupe) === "a_traiter" && groupe.propose ? " checked" : ""}></td>
-          ${opts.compact ? "" : `<td>${esc(groupe.nomEtab)}</td>`}<td>${opts.compact ? `<div class="aide">${esc(groupe.nomEtab)}</div>` : ""}<strong>${esc(groupe.libelle)}</strong> <span class="aide">× ${groupe.n}</span>${source.estRef ? ` <span class="pastille manque" title="Référence non résolue : ancien nom gardé en texte dans la cellule">ancien nom</span>` : ""}${contexteHtml(groupe.occs)}</td>
+          ${optionsWidget.compact ? "" : `<td>${esc(groupe.nomEtab)}</td>`}<td>${optionsWidget.compact ? `<div class="aide">${esc(groupe.nomEtab)}</div>` : ""}<strong>${esc(groupe.libelle)}</strong> <span class="aide">× ${groupe.n}</span>${source.estRef ? ` <span class="pastille manque" title="Référence non résolue : ancien nom gardé en texte dans la cellule">ancien nom</span>` : ""}${contexteHtml(groupe.occs)}</td>
           <td><select class="si-site"><option value="">— aucun (hors référentiel)</option>${groupe.sites.map((site) => `<option value="${site.id}"${site.id === groupe.propose ? " selected" : ""}>${esc(site.nom)}</option>`).join("")}<option value="nouveau">+ Nouveau site du référentiel</option></select>
             <input type="text" class="si-nouveau" value="${esc(groupe.libelle)}" aria-label="Nom du nouveau site" title="Nom du site créé dans le référentiel" hidden style="width:220px">
             ${(!groupe.alias || groupe.versInactif) && groupe.propose ? ` <span class="pastille reco">proposé</span>` : ""}${groupe.versInactif ? ` <span class="aide">(la correspondance validée renvoyait vers un site désactivé)</span>` : ""}${!groupe.sites.length ? ` <span class="aide">aucun site de cet établissement au référentiel</span>` : ""}
-          ${opts.compact ? "" : "</td><td>"}${statutDe(groupe) === "valide" ? ` <span class="pastille ok">validé</span>` : statutDe(groupe) === "ecarte" ? ` <span class="pastille">écarté</span>` : opts.compact ? "" : `<span class="pastille manque">à traiter</span>`}</td></tr>`,
+          ${optionsWidget.compact ? "" : "</td><td>"}${statutDe(groupe) === "valide" ? ` <span class="pastille ok">validé</span>` : statutDe(groupe) === "ecarte" ? ` <span class="pastille">écarté</span>` : optionsWidget.compact ? "" : `<span class="pastille manque">à traiter</span>`}</td></tr>`,
           )
           .join("")}
       </tbody></table></div>`
           : `<p class="vide">Rien ${filtre === "a_traiter" ? "à traiter" : "à afficher"}.</p>`
       }`
       }
-      ${opts.compact ? "" : ficheHtml(etat.fe) + motsClesHtml(etat.mc)}`;
+      ${optionsWidget.compact ? "" : ficheHtml(etat.fe) + motsClesHtml(etat.mc)}`;
     lier();
-    if (!opts.compact) {
+    if (!optionsWidget.compact) {
       lierFiche();
       lierMotsCles();
     }
   }
-  const dire = (texte, err) => {
+  const dire = (texte, erreur) => {
     const zoneStatut = $("si-statut");
     if (zoneStatut) {
       zoneStatut.textContent = texte;
-      zoneStatut.className = `statut${err ? " err" : " ok"}`;
+      zoneStatut.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
   function lier() {
-    const sel = (id, ecouteur) => {
+    const ecouterChangement = (id, ecouteur) => {
       const element = $(id);
       if (element) element.addEventListener("change", ecouteur);
     };
-    sel("si-source", (evenement) => {
+    ecouterChangement("si-source", (evenement) => {
       choixSource = evenement.target.value;
       memoriser();
       relancer();
     });
-    sel("si-ref", (evenement) => {
+    ecouterChangement("si-ref", (evenement) => {
       choixRef = evenement.target.value;
       memoriser();
       relancer();
     });
-    sel("si-filtre", (evenement) => {
+    ecouterChangement("si-filtre", (evenement) => {
       filtre = evenement.target.value;
       dessiner();
     });
-    sel("si-tout", (evenement) =>
+    ecouterChangement("si-tout", (evenement) =>
       racine.querySelectorAll(".si-coche").forEach((caseACocher) => {
         caseACocher.checked = evenement.target.checked;
       }),
@@ -780,7 +798,7 @@
       if (nombre) {
         await relancer();
         dire(`${nombre} ligne(s) de saisie complétée(s) avec le site du référentiel.`);
-        if (opts.apresEcriture) await opts.apresEcriture();
+        if (optionsWidget.apresEcriture) await optionsWidget.apresEcriture();
       }
     });
     lierBouton("si-creer", () => {
@@ -843,8 +861,9 @@
     if (deja.has(k)) return deja.get(k);
     const referentiel = etat.ref,
       metaTable = meta[referentiel.table],
-      cols = Object.values(metaTable.colonnes).filter((colonne) => !colonne.isFormula),
-      trouverColonne = (motif) => (cols.find((colonne) => motif.test(colonne.colId)) || {}).colId || null;
+      colonnesNonFormules = Object.values(metaTable.colonnes).filter((colonne) => !colonne.isFormula),
+      trouverColonne = (motif) =>
+        (colonnesNonFormules.find((colonne) => motif.test(colonne.colId)) || {}).colId || null;
     const existant = ((etat.mc && etat.mc.sites) || []).find(
       (site) => site.etab === etab && norm(site.nom) === norm(nom),
     );
@@ -855,7 +874,8 @@
     const cId = trouverColonne(/^site_?id$/i),
       cStatut = trouverColonne(/^statut$/i),
       cSource = trouverColonne(/^source$/i),
-      cActif = (cols.find((colonne) => /^actif$/i.test(colonne.colId) && colonne.type === "Bool") || {}).colId;
+      cActif = (colonnesNonFormules.find((colonne) => /^actif$/i.test(colonne.colId) && colonne.type === "Bool") || {})
+        .colId;
     const valeurs = { [referentiel.nomCol]: nom, [referentiel.etabCol]: etab };
     if (cId) {
       const table = await Donnees.lire(referentiel.table),
@@ -865,14 +885,14 @@
           .map(Number);
       valeurs[cId] = `SITE-M${String(Math.max(0, ...numeros) + 1).padStart(4, "0")}`;
     } // table relue : les sites créés juste avant comptent
-    const acts = [];
-    for (const [col, valeur] of [
+    const actions = [];
+    for (const [identifiantColonne, valeur] of [
       [cStatut, "Validé"],
       [cSource, "Saisie"],
     ]) {
-      if (!col) continue;
-      valeurs[col] = valeur;
-      const metaColonne = metaTable.colonnes[col];
+      if (!identifiantColonne) continue;
+      valeurs[identifiantColonne] = valeur;
+      const metaColonne = metaTable.colonnes[identifiantColonne];
       if (!/^Choice/.test(metaColonne.type)) continue;
       let options = {};
       try {
@@ -884,13 +904,18 @@
       if (!choix.includes(valeur)) {
         options.choices = choix.concat([valeur]);
         metaColonne.widgetOptions = JSON.stringify(options);
-        acts.push(["ModifyColumn", referentiel.table, col, { widgetOptions: metaColonne.widgetOptions }]);
+        actions.push([
+          "ModifyColumn",
+          referentiel.table,
+          identifiantColonne,
+          { widgetOptions: metaColonne.widgetOptions },
+        ]);
       }
     }
     if (cActif) valeurs[cActif] = true;
-    if (acts.length) await Donnees.ecrire(acts);
-    const res = await Donnees.ecrire([["AddRecord", referentiel.table, null, valeurs]]);
-    const id = res && res.retValues ? res.retValues[0] : null;
+    if (actions.length) await Donnees.ecrire(actions);
+    const resultat = await Donnees.ecrire([["AddRecord", referentiel.table, null, valeurs]]);
+    const id = resultat && resultat.retValues ? resultat.retValues[0] : null;
     deja.set(k, id);
     return id;
   }
@@ -904,7 +929,7 @@
     }
     try {
       await tableAlias();
-      const acts = [],
+      const actions = [],
         crees = new Map();
       let sansSite = 0;
       for (const ligneTableau of lignes) {
@@ -926,20 +951,20 @@
           Occurrences: groupe.n,
           Statut: statut,
         };
-        acts.push(
+        actions.push(
           groupe.alias
             ? ["UpdateRecord", TABLE_ALIAS, groupe.alias.id, valeurs]
             : ["AddRecord", TABLE_ALIAS, null, valeurs],
         );
       }
-      for (let k = 0; k < acts.length; k += 400) await Donnees.ecrire(acts.slice(k, k + 400));
+      for (let k = 0; k < actions.length; k += 400) await Donnees.ecrire(actions.slice(k, k + 400));
       // correspondances validées : les lignes qui portent ces libellés renvoient aussitôt vers leur site
       // (tableaux de sites ; colonne référence aux sites : l'ancien nom est remplacé par le site)
       const nCompletees = statut === "Validé" ? await completer(true) : 0;
       await relancer();
-      if (opts.apresEcriture) await opts.apresEcriture();
+      if (optionsWidget.apresEcriture) await optionsWidget.apresEcriture();
       dire(
-        `${acts.length} correspondance(s) ${statut === "Validé" ? "validée(s)" : "écartée(s)"}${crees.size ? `, ${crees.size} site(s) créé(s) dans le référentiel` : ""}${statut === "Validé" ? `, ${nCompletees} ligne(s) de saisie complétée(s)` : ""}.${sansSite ? ` ${sansSite} ligne(s) sans site choisi, laissée(s) de côté.` : ""}`,
+        `${actions.length} correspondance(s) ${statut === "Validé" ? "validée(s)" : "écartée(s)"}${crees.size ? `, ${crees.size} site(s) créé(s) dans le référentiel` : ""}${statut === "Validé" ? `, ${nCompletees} ligne(s) de saisie complétée(s)` : ""}.${sansSite ? ` ${sansSite} ligne(s) sans site choisi, laissée(s) de côté.` : ""}`,
       );
     } catch (erreur) {
       dire(`Écriture refusée par Grist (${erreur.message || erreur}).`, true);
@@ -948,8 +973,8 @@
   // lignes des tableaux de sites (formulaires publiés) : site vide, libellé validé → site du référentiel
   async function completer(silencieux) {
     try {
-      const cfg = await Socle.lireConfig(),
-        general = Socle.general(cfg),
+      const configuration = await Socle.lireConfig(),
+        general = Socle.general(configuration),
         tableFormulaires = await Donnees.lire(general.formulaires || "Formulaires");
       const reglages = [];
       tableFormulaires.id.forEach((_, i) => {
@@ -970,7 +995,7 @@
         meta[TABLE_ALIAS] && meta[TABLE_ALIAS].colonnes.Site
           ? Socle.cibleRef(meta[TABLE_ALIAS].colonnes.Site.type)
           : null;
-      const sourcesRef = contexte(cfg).sources.filter(
+      const sourcesRef = contexte(configuration).sources.filter(
         (colonneSource) => colonneSource.estRef && colonneSource.cible === tSitesAlias,
       );
       if (!reglages.length && !sourcesRef.length) {
@@ -1009,43 +1034,45 @@
       for (const reglage of reglages) {
         const tableSaisies = await Donnees.lire(reglage.table),
           trep = await Donnees.lire(reglage.rep),
-          idx = Donnees.positions(trep);
+          positionsReponses = Donnees.positions(trep);
         const colonneDossier = Object.values(meta[reglage.table].colonnes).find(
           (colonne) => colonne.colId === "Dossier",
         )
           ? "Dossier"
           : null;
         if (!colonneDossier || !trep.Etablissement) continue;
-        const acts = [];
+        const actions = [];
         tableSaisies.id.forEach((id, i) => {
           if (refId(tableSaisies[reglage.sites.site][i])) return;
-          const lib = String(tableSaisies[reglage.sites.libre][i] ?? "").trim();
-          if (!lib) return;
-          const k = idx.get(refId(tableSaisies[colonneDossier][i])),
+          const libelle = String(tableSaisies[reglage.sites.libre][i] ?? "").trim();
+          if (!libelle) return;
+          const k = positionsReponses.get(refId(tableSaisies[colonneDossier][i])),
             etablissement = k === undefined ? null : refId(trep.Etablissement[k]);
-          const site = alias.get(`${etablissement || 0}|${norm(lib)}`);
-          if (site) acts.push(["UpdateRecord", reglage.table, id, { [reglage.sites.site]: site }]);
+          const site = alias.get(`${etablissement || 0}|${norm(libelle)}`);
+          if (site) actions.push(["UpdateRecord", reglage.table, id, { [reglage.sites.site]: site }]);
         });
-        for (let k = 0; k < acts.length; k += 400) await Donnees.ecrire(acts.slice(k, k + 400));
-        nombre += acts.length;
+        for (let k = 0; k < actions.length; k += 400) await Donnees.ecrire(actions.slice(k, k + 400));
+        nombre += actions.length;
       }
-      for (const src of sourcesRef) {
-        const tableSaisies = await Donnees.lire(src.table),
-          trep = src.viaDossier ? await Donnees.lire(src.rep) : tableSaisies,
-          idx = Donnees.positions(trep);
-        const acts = [];
+      for (const colonneSource of sourcesRef) {
+        const tableSaisies = await Donnees.lire(colonneSource.table),
+          trep = colonneSource.viaDossier ? await Donnees.lire(colonneSource.rep) : tableSaisies,
+          positionsReponses = Donnees.positions(trep);
+        const actions = [];
         tableSaisies.id.forEach((id, i) => {
-          const valeur = tableSaisies[src.col][i];
+          const valeur = tableSaisies[colonneSource.col][i];
           if (typeof valeur === "number") return;
-          const lib = texteDe(valeur).trim();
-          if (!lib) return;
-          const k = src.viaDossier ? idx.get(refId(tableSaisies[src.viaDossier][i])) : i,
-            etablissement = k === undefined ? null : refId(trep[src.etab.col][k]);
-          const site = alias.get(`${etablissement || 0}|${norm(lib)}`);
-          if (site) acts.push(["UpdateRecord", src.table, id, { [src.col]: site }]);
+          const libelle = texteDe(valeur).trim();
+          if (!libelle) return;
+          const k = colonneSource.viaDossier
+              ? positionsReponses.get(refId(tableSaisies[colonneSource.viaDossier][i]))
+              : i,
+            etablissement = k === undefined ? null : refId(trep[colonneSource.etab.col][k]);
+          const site = alias.get(`${etablissement || 0}|${norm(libelle)}`);
+          if (site) actions.push(["UpdateRecord", colonneSource.table, id, { [colonneSource.col]: site }]);
         });
-        for (let k = 0; k < acts.length; k += 400) await Donnees.ecrire(acts.slice(k, k + 400));
-        nombre += acts.length;
+        for (let k = 0; k < actions.length; k += 400) await Donnees.ecrire(actions.slice(k, k + 400));
+        nombre += actions.length;
       }
       if (!silencieux) dire(`${nombre} ligne(s) de saisie complétée(s) avec le site du référentiel.`);
       return nombre;
@@ -1057,22 +1084,22 @@
 
   async function relancer() {
     try {
-      const cfg = await Socle.lireConfig();
-      etat = cfg ? await analyser(cfg) : null;
+      const configuration = await Socle.lireConfig();
+      etat = configuration ? await analyser(configuration) : null;
     } catch (erreur) {
       etat = null;
-      racine.innerHTML = `${opts.compact ? "" : "<h2>Sites de l'enseignement supérieur</h2>"}<p class="statut err">Analyse impossible : ${esc(erreur.message || erreur)}</p>`;
+      racine.innerHTML = `${optionsWidget.compact ? "" : "<h2>Sites de l'enseignement supérieur</h2>"}<p class="statut err">Analyse impossible : ${esc(erreur.message || erreur)}</p>`;
       return;
     }
     dessiner();
   }
   async function afficher(options) {
-    opts = options || {};
-    racine = opts.racine || $("ref-sites");
+    optionsWidget = options || {};
+    racine = optionsWidget.racine || $("ref-sites");
     if (!racine) return;
     etat = null;
     dessiner();
     await relancer();
   }
-  window.OngletSitesESR = { afficher, colsContexte, occurrence, contexteHtml };
+  window.OngletSitesESR = { afficher, colsContexte: lireColonnesContexte, occurrence, contexteHtml };
 })();
