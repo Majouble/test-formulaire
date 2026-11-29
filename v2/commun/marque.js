@@ -97,22 +97,22 @@
     centre: () => SVG + mot + FILET + dev(true),
   };
 
-  function remplir(el) {
-    if (!el || el.dataset.prismeOk) return;
-    el.dataset.prismeOk = "1";
-    const variante = VARIANTES.includes(el.dataset.variante) ? el.dataset.variante : "bloc";
-    el.dataset.variante = variante;
-    el.innerHTML = GABARITS[variante]();
-    el.setAttribute("role", "img");
-    el.setAttribute("aria-label", `${NOM} — ${DEVELOPPE}`);
-    const v = window.Socle && window.Socle.VERSION;
-    el.title = `${NOM} — ${DEVELOPPE}` + (v ? `\nversion ${v}` : "");
+  function remplir(logo) {
+    if (!logo || logo.dataset.prismeOk) return;
+    logo.dataset.prismeOk = "1";
+    const variante = VARIANTES.includes(logo.dataset.variante) ? logo.dataset.variante : "bloc";
+    logo.dataset.variante = variante;
+    logo.innerHTML = GABARITS[variante]();
+    logo.setAttribute("role", "img");
+    logo.setAttribute("aria-label", `${NOM} — ${DEVELOPPE}`);
+    const version = window.Socle && window.Socle.VERSION;
+    logo.title = `${NOM} — ${DEVELOPPE}` + (version ? `\nversion ${version}` : "");
   }
   const nouveau = (variante) => {
-    const s = document.createElement("span");
-    s.className = "prisme-logo";
-    if (variante) s.dataset.variante = variante;
-    return s;
+    const logo = document.createElement("span");
+    logo.className = "prisme-logo";
+    if (variante) logo.dataset.variante = variante;
+    return logo;
   };
   function toutRemplir(racine) {
     (racine || document).querySelectorAll(".prisme-logo:not([data-prisme-ok])").forEach(remplir);
@@ -124,9 +124,9 @@
     const essayer = () => {
       const cible = document.querySelector(selecteur);
       if (!cible || cible.querySelector(":scope > .prisme-logo")) return;
-      const s = nouveau(variante);
-      cible.insertBefore(s, cible.firstChild);
-      remplir(s);
+      const logo = nouveau(variante);
+      cible.insertBefore(logo, cible.firstChild);
+      remplir(logo);
     };
     attentes.push(essayer);
     essayer();
@@ -141,7 +141,7 @@
     toutRemplir();
     new MutationObserver(() => {
       toutRemplir();
-      attentes.forEach((f) => f());
+      attentes.forEach((attente) => attente());
     }).observe(document.body, { childList: true, subtree: true });
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", demarrer);
