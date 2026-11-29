@@ -73,7 +73,7 @@
       );
       const donneesTable = await Donnees.lire(table),
         valeurs = {},
-        cols = {};
+        colonnes = {};
       for (const colonne of Object.values(tMeta.colonnes)) {
         if (!/^(Text|Choice|Ref)$/.test(colonne.type.split(":")[0]) || !donneesTable[colonne.colId]) continue;
         let affiche = (valeur) => valeur;
@@ -88,8 +88,10 @@
                   k !== "manualSort" &&
                   (donneesCible[k] || []).some((valeur) => typeof valeur === "string"),
               );
-            const lib = new Map(donneesCible.id.map((id, i) => [id, cTexte ? donneesCible[cTexte][i] : String(id)]));
-            affiche = (identifiant) => lib.get(identifiant);
+            const libelles = new Map(
+              donneesCible.id.map((id, i) => [id, cTexte ? donneesCible[cTexte][i] : String(id)]),
+            );
+            affiche = (identifiant) => libelles.get(identifiant);
           } catch (_) {
             continue;
           }
@@ -101,7 +103,7 @@
             compte.set(valeur.trim(), (compte.get(valeur.trim()) || 0) + 1);
         }
         if (!compte.size || compte.size > MAX_VALEURS_CRITERE) continue;
-        cols[colonne.colId] = { label: colonne.label || colonne.colId, ref: !!cible };
+        colonnes[colonne.colId] = { label: colonne.label || colonne.colId, ref: !!cible };
         valeurs[colonne.colId] = [...compte.entries()]
           .map(([valeur, nombre]) => ({ v: valeur, n: nombre }))
           .sort((entreeA, entreeB) => entreeA.v.localeCompare(entreeB.v, "fr"));
@@ -114,7 +116,7 @@
       }
       return {
         table,
-        cols,
+        cols: colonnes,
         valeurs,
         roles: Object.fromEntries(
           Object.entries(roles)
@@ -126,25 +128,34 @@
       return { table, erreur: erreur.message || String(erreur) };
     }
   }
-  function libelleCritere(ref, colId) {
-    const role = ref && Object.entries(ref.roles || {}).find(([, identifiantColonne]) => identifiantColonne === colId);
+  function libelleCritere(donneesReferentiel, identifiantCritere) {
+    const role =
+      donneesReferentiel &&
+      Object.entries(donneesReferentiel.roles || {}).find(
+        ([, identifiantColonne]) => identifiantColonne === identifiantCritere,
+      );
     return role && NOMS_CRITERES[role[0]]
       ? NOMS_CRITERES[role[0]]
-      : (ref && ref.cols && ref.cols[colId] && ref.cols[colId].label) || colId;
+      : (donneesReferentiel &&
+          donneesReferentiel.cols &&
+          donneesReferentiel.cols[identifiantCritere] &&
+          donneesReferentiel.cols[identifiantCritere].label) ||
+          identifiantCritere;
   }
   // Critères retenus pour le document (par défaut : l'académie)
-  function criteres(ref, config) {
+  function criteres(donneesReferentiel, config) {
     const enr = config && config.valeurs.repartition && config.valeurs.repartition.criteres;
-    const dispo = (identifiantColonne) => ref && ref.valeurs && ref.valeurs[identifiantColonne];
+    const dispo = (identifiantColonne) =>
+      donneesReferentiel && donneesReferentiel.valeurs && donneesReferentiel.valeurs[identifiantColonne];
     if (Array.isArray(enr) && enr.length) return enr.filter(dispo);
-    const aca = ref && ref.roles && ref.roles.Academie;
+    const aca = donneesReferentiel && donneesReferentiel.roles && donneesReferentiel.roles.Academie;
     return aca && dispo(aca) ? [aca] : [];
   }
   // Critères que l'on peut ajouter : rôles connus d'abord, puis les autres colonnes
-  function criteresAjoutables(ref, config) {
-    const dispo = Object.keys((ref && ref.valeurs) || {}),
-      deja = criteres(ref, config),
-      roles = (ref && ref.roles) || {};
+  function criteresAjoutables(donneesReferentiel, config) {
+    const dispo = Object.keys((donneesReferentiel && donneesReferentiel.valeurs) || {}),
+      deja = criteres(donneesReferentiel, config),
+      roles = (donneesReferentiel && donneesReferentiel.roles) || {};
     const ordre = [
       ...ROLES_CRITERES.map((role) => roles[role]).filter(
         (identifiantColonne) => identifiantColonne && dispo.includes(identifiantColonne),
@@ -160,7 +171,7 @@
 
   /* ---------- Périmètres ---------- */
   // Ancien format (liste d'académies) → { colonne académie: liste } ; texte JSON accepté
-  function perimetreObjet(ref, perimetre) {
+  function perimetreObjet(donneesReferentiel, perimetre) {
     if (typeof perimetre === "string") {
       try {
         perimetre = perimetre.trim() ? JSON.parse(perimetre) : {};
@@ -169,7 +180,7 @@
       }
     }
     if (Array.isArray(perimetre)) {
-      const aca = (ref && ref.roles && ref.roles.Academie) || "Academie";
+      const aca = (donneesReferentiel && donneesReferentiel.roles && donneesReferentiel.roles.Academie) || "Academie";
       return perimetre.length ? { [aca]: [...perimetre] } : {};
     }
     return perimetre && typeof perimetre === "object" ? JSON.parse(JSON.stringify(perimetre)) : {};
@@ -200,29 +211,31 @@
   // null si la table n'existe pas ; sinon [{ id, nom, email, fonction, telephone, actif }]
   // Ancienne colonne Role (alpha.10) : Saisie → Opérateur, Coordination → Coordinateur, si Fonction est vide.
   const FONCTION_ANCIEN_ROLE = { Saisie: "Opérateur", Coordination: "Coordinateur", Lecture: "" };
-  async function lireAgents(general, ref) {
+  async function lireAgents(general, donneesReferentiel) {
     const table = general.agents || "Agents";
     let donneesTable;
     donneesTable = await Donnees.lireSiPresente(table);
     if (!donneesTable) return null;
-    const col = (k, i) => (donneesTable[k] || [])[i];
+    const valeurColonne = (k, i) => (donneesTable[k] || [])[i];
     return (donneesTable.id || [])
       .map((id, i) => ({
         id,
-        nom: String(col("Nom", i) || "").trim(),
-        email: String(col("Email", i) || "").trim(),
+        nom: String(valeurColonne("Nom", i) || "").trim(),
+        email: String(valeurColonne("Email", i) || "").trim(),
         fonction:
-          String(col("Fonction", i) || "").trim() || FONCTION_ANCIEN_ROLE[String(col("Role", i) || "").trim()] || "",
-        telephone: String(col("Telephone", i) || "").trim(),
-        actif: col("Actif", i) !== false,
-        equipe: String(col("Equipe", i) || "").trim(), // équipe (groupe de travail) : filtre et tri dans Équipe et Planning
-        champsAcces: donneesTable.Champs_acces ? Socle.listeChoix(col("Champs_acces", i)) : null, // null : colonne absente
-        cle: String(col("Cle_acces", i) || "").trim(),
-        pageSaisie: col("Page_saisie", i) || null, // invité : accès par lien
-        lienAcces: typeof col("Lien_acces", i) === "string" ? col("Lien_acces", i) : "",
+          String(valeurColonne("Fonction", i) || "").trim() ||
+          FONCTION_ANCIEN_ROLE[String(valeurColonne("Role", i) || "").trim()] ||
+          "",
+        telephone: String(valeurColonne("Telephone", i) || "").trim(),
+        actif: valeurColonne("Actif", i) !== false,
+        equipe: String(valeurColonne("Equipe", i) || "").trim(), // équipe (groupe de travail) : filtre et tri dans Équipe et Planning
+        champsAcces: donneesTable.Champs_acces ? Socle.listeChoix(valeurColonne("Champs_acces", i)) : null, // null : colonne absente
+        cle: String(valeurColonne("Cle_acces", i) || "").trim(),
+        pageSaisie: valeurColonne("Page_saisie", i) || null, // invité : accès par lien
+        lienAcces: typeof valeurColonne("Lien_acces", i) === "string" ? valeurColonne("Lien_acces", i) : "",
         invitesPossibles: !!donneesTable.Cle_acces,
-        lienExpire: col("Lien_expire_le", i) || null,
-        lienValide: donneesTable.Lien_valide ? col("Lien_valide", i) === true : null,
+        lienExpire: valeurColonne("Lien_expire_le", i) || null,
+        lienValide: donneesTable.Lien_valide ? valeurColonne("Lien_valide", i) === true : null,
       }))
       .sort((agentA, agentB) => agentA.nom.localeCompare(agentB.nom, "fr"));
   }
@@ -306,13 +319,13 @@
     }
     return (donneesFormulaires.id || [])
       .map((id, i) => {
-        let conf = null,
+        let configFormulaire = null,
           brouillon = null;
         try {
-          conf =
+          configFormulaire =
             donneesFormulaires.Publie && donneesFormulaires.Publie[i] ? JSON.parse(donneesFormulaires.Publie[i]) : null;
         } catch (_) {
-          conf = null;
+          configFormulaire = null;
         }
         try {
           brouillon =
@@ -324,14 +337,15 @@
         }
         // blocs du formulaire publié et du brouillon : une question tableau ajoutée (et sa table) est couverte
         // par les règles d'accès dès sa création, sans attendre la publication
-        const blocsTableaux = [...((conf && conf.blocs) || []), ...((brouillon && brouillon.blocs) || [])].filter(
-          (bloc) => bloc && bloc.reglages && bloc.reglages.tableau && bloc.reglages.tableau.table,
-        );
+        const blocsTableaux = [
+          ...((configFormulaire && configFormulaire.blocs) || []),
+          ...((brouillon && brouillon.blocs) || []),
+        ].filter((bloc) => bloc && bloc.reglages && bloc.reglages.tableau && bloc.reglages.tableau.table);
         return {
           id,
           nom: String((donneesFormulaires.Nom || [])[i] || ""),
           table: String((donneesFormulaires.Table || [])[i] || ""),
-          conf,
+          conf: configFormulaire,
           blocsTableaux,
           type: String((donneesFormulaires.Type || [])[i] || "etablissement"),
         };
@@ -354,11 +368,11 @@
         formulaire.table === general.reponses ? assoc : {},
         {},
       );
-      const col = associations.Etablissement && associations.Etablissement.col,
-        cible = col ? Socle.cibleRef(meta[formulaire.table].colonnes[col].type) : null;
+      const colonne = associations.Etablissement && associations.Etablissement.col,
+        cible = colonne ? Socle.cibleRef(meta[formulaire.table].colonnes[colonne].type) : null;
       if (!cible || !meta[cible]) continue;
       if (!parTable.has(cible)) parTable.set(cible, { table: cible, formulaires: [] });
-      parTable.get(cible).formulaires.push({ ...formulaire, colEtab: col });
+      parTable.get(cible).formulaires.push({ ...formulaire, colEtab: colonne });
     }
     const liste = [...parTable.values()].sort(
       (groupeA, groupeB) =>
@@ -367,10 +381,10 @@
     );
     liste.forEach((groupe, k) => {
       groupe.attribut = k === 0 ? "Etab" : `Etab_${groupe.table}`;
-      const cols = meta[groupe.table].colonnes;
-      groupe.cle = cols[LIEN.cle] ? LIEN.cle : null;
-      groupe.lien = cols[LIEN.lien] ? LIEN.lien : null;
-      groupe.formuleLien = groupe.lien ? cols[LIEN.lien].formula : "";
+      const colonnes = meta[groupe.table].colonnes;
+      groupe.cle = colonnes[LIEN.cle] ? LIEN.cle : null;
+      groupe.lien = colonnes[LIEN.lien] ? LIEN.lien : null;
+      groupe.formuleLien = groupe.lien ? colonnes[LIEN.lien].formula : "";
     });
     return liste;
   }
