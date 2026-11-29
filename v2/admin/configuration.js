@@ -201,11 +201,11 @@
               : "remplace",
         };
       });
-    const tables = Object.entries((fichier.structure && fichier.structure.tables) || {}).map(([nomTable, cols]) => {
+    const tables = Object.entries((fichier.structure && fichier.structure.tables) || {}).map(([nomTable, colonnes]) => {
       const metaTable = meta[nomTable];
-      if (!metaTable) return { table: nomTable, creer: true, cols, manquantes: cols, conflits: [] };
-      const manquantes = cols.filter((colonne) => !metaTable.colonnes[colonne.colId]);
-      const conflits = cols
+      if (!metaTable) return { table: nomTable, creer: true, cols: colonnes, manquantes: colonnes, conflits: [] };
+      const manquantes = colonnes.filter((colonne) => !metaTable.colonnes[colonne.colId]);
+      const conflits = colonnes
         .filter(
           (colonne) => metaTable.colonnes[colonne.colId] && metaTable.colonnes[colonne.colId].type !== colonne.type,
         )
@@ -213,7 +213,7 @@
           (colonne) =>
             `${colonne.colId} (${metaTable.colonnes[colonne.colId].type} ici, ${colonne.type} dans le fichier)`,
         );
-      return { table: nomTable, creer: false, cols, manquantes, conflits };
+      return { table: nomTable, creer: false, cols: colonnes, manquantes, conflits };
     });
     let equipe = null;
     if (Array.isArray(fichier.equipe)) {
@@ -328,7 +328,7 @@
     return !!(caseACocher && caseACocher.checked);
   };
   const estRef = (colonne) => /^Ref(List)?:/.test(colonne.type || "");
-  const infoCol = (colonne) => {
+  const informationsColonne = (colonne) => {
     const options = {
       type: colonne.type || "Any",
       isFormula: !!colonne.isFormula,
@@ -365,7 +365,7 @@
             table.table,
             (simples.length ? simples : [{ colId: "A", type: "Text" }]).map((colonne) => ({
               id: colonne.colId,
-              ...infoCol(colonne),
+              ...informationsColonne(colonne),
             })),
           ],
         ]),
@@ -379,39 +379,39 @@
       const ordre = [...reste.filter((colonne) => !colonne.isFormula), ...reste.filter((colonne) => colonne.isFormula)];
       for (const colonne of ordre)
         await essayer(`${table.table}.${colonne.colId}`, () =>
-          Donnees.ecrire([["AddColumn", table.table, colonne.colId, infoCol(colonne)]]),
+          Donnees.ecrire([["AddColumn", table.table, colonne.colId, informationsColonne(colonne)]]),
         );
     }
     // colonne affichée des références (ex. le nom de l'établissement plutôt que son numéro de ligne)
     try {
-      const refs = tables.flatMap((table) =>
+      const colonnesReference = tables.flatMap((table) =>
         table.cols
           .filter(
             (colonne) => estRef(colonne) && colonne.visibleCol && (table.creer || table.manquantes.includes(colonne)),
           )
           .map((colonne) => ({ t: table.table, c: colonne })),
       );
-      if (refs.length) {
+      if (colonnesReference.length) {
         const [tablesGrist, colonnesGrist] = await Promise.all([
           Donnees.lire("_grist_Tables"),
           Donnees.lire("_grist_Tables_column"),
         ]);
-        const idCol = (tid, col) => {
-          const refTable = tablesGrist.id[tablesGrist.tableId.indexOf(tid)];
+        const identifiantColonneGrist = (identifiantTable, identifiantColonne) => {
+          const refTable = tablesGrist.id[tablesGrist.tableId.indexOf(identifiantTable)];
           const i = colonnesGrist.id.findIndex(
-            (_, k) => colonnesGrist.parentId[k] === refTable && colonnesGrist.colId[k] === col,
+            (_, k) => colonnesGrist.parentId[k] === refTable && colonnesGrist.colId[k] === identifiantColonne,
           );
           return i >= 0 ? colonnesGrist.id[i] : null;
         };
-        for (const { t: table, c: colonne } of refs) {
+        for (const { t: table, c: colonne } of colonnesReference) {
           const cible = colonne.type.replace(/^Ref(List)?:/, ""),
-            ref = idCol(table, colonne.colId),
-            vis = idCol(cible, colonne.visibleCol);
-          if (ref && vis)
+            ref = identifiantColonneGrist(table, colonne.colId),
+            colonneAffichee = identifiantColonneGrist(cible, colonne.visibleCol);
+          if (ref && colonneAffichee)
             await essayer(`affichage de ${table}.${colonne.colId}`, () =>
               Donnees.ecrire([
                 ["SetDisplayFormula", table, null, ref, `$${colonne.colId}.${colonne.visibleCol}`],
-                ["ModifyColumn", table, colonne.colId, { visibleCol: vis }],
+                ["ModifyColumn", table, colonne.colId, { visibleCol: colonneAffichee }],
               ]),
             );
         }
