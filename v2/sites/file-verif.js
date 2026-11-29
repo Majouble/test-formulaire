@@ -42,29 +42,29 @@
    ===================================================================== */
 (function () {
   "use strict";
-  const esc = (s) =>
-    String(s == null ? "" : s).replace(
+  const esc = (texte) =>
+    String(texte == null ? "" : texte).replace(
       /[&<>"']/g,
-      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+      (caractere) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[caractere],
     );
-  const norm = (s) =>
-    String(s ?? "")
+  const norm = (texte) =>
+    String(texte ?? "")
       .normalize("NFD")
       .replace(/[̀-ͯ]/g, "")
       .toLowerCase();
-  const cle = (s) =>
-    norm(s)
+  const cle = (texte) =>
+    norm(texte)
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_+|_+$/g, "");
-  const refId = (v) =>
-    typeof v === "number"
-      ? v
-      : v && typeof v === "object" && "rowId" in v
-        ? v.rowId
-        : Array.isArray(v) && v[0] === "R"
-          ? v[2]
+  const refId = (valeur) =>
+    typeof valeur === "number"
+      ? valeur
+      : valeur && typeof valeur === "object" && "rowId" in valeur
+        ? valeur.rowId
+        : Array.isArray(valeur) && valeur[0] === "R"
+          ? valeur[2]
           : null;
-  const nf = (n) => Number(n).toLocaleString("fr-FR");
+  const formaterNombre = (nombre) => Number(nombre).toLocaleString("fr-FR");
   const COLS = {
     vid: /^verif_?id$/,
     priorite: /^priorite$/,
@@ -115,8 +115,8 @@
     grouper: "1",
   };
 
-  let H = null,
-    fv = null,
+  let hoteActuel = null,
+    file = null,
     page = 0,
     enCours = false,
     chargement = null,
@@ -138,32 +138,41 @@
   };
 
   /* ---------- lecture ---------- */
-  const colsDe = (tm) => {
+  const colsDe = (metaTable) => {
     const out = {},
-      cs = Object.values(tm.colonnes);
-    for (const [k, re] of Object.entries(COLS)) {
-      const c = cs.find((x) => re.test(cle(x.colId))) || cs.find((x) => re.test(cle(x.label)));
-      out[k] = c ? c.colId : null;
+      colonnes = Object.values(metaTable.colonnes);
+    for (const [k, motif] of Object.entries(COLS)) {
+      const colonne =
+        colonnes.find((colonneTable) => motif.test(cle(colonneTable.colId))) ||
+        colonnes.find((colonneTable) => motif.test(cle(colonneTable.label)));
+      out[k] = colonne ? colonne.colId : null;
     }
     return out;
   };
   function trouverTable(meta) {
-    const l = Object.keys(meta)
-      .filter((t) => !t.startsWith("_grist"))
-      .map((t) => ({ t, c: colsDe(meta[t]) }))
-      .filter((x) => x.c.vid && x.c.objetId && x.c.statut);
-    return l.sort((a, b) => Number(/verif/i.test(b.t)) - Number(/verif/i.test(a.t)))[0] || null;
+    const tablesCandidates = Object.keys(meta)
+      .filter((identifiantTable) => !identifiantTable.startsWith("_grist"))
+      .map((identifiantTable) => ({ t: identifiantTable, c: colsDe(meta[identifiantTable]) }))
+      .filter((candidate) => candidate.c.vid && candidate.c.objetId && candidate.c.statut);
+    return (
+      tablesCandidates.sort(
+        (candidateA, candidateB) => Number(/verif/i.test(candidateB.t)) - Number(/verif/i.test(candidateA.t)),
+      )[0] || null
+    );
   }
-  const colCode = (t, re) => {
-    const l = Object.keys(t)
-      .filter((k) => k !== "id" && Array.isArray(t[k]))
-      .map((k) => [k, t[k].filter((x) => typeof x === "string" && re.test(x.trim())).length])
-      .filter((x) => x[1] > 0);
-    return l.length ? l.sort((a, b) => b[1] - a[1])[0][0] : null;
+  const colCode = (donneesTable, motif) => {
+    const colonnesCodes = Object.keys(donneesTable)
+      .filter((k) => k !== "id" && Array.isArray(donneesTable[k]))
+      .map((k) => [
+        k,
+        donneesTable[k].filter((valeur) => typeof valeur === "string" && motif.test(valeur.trim())).length,
+      ])
+      .filter((entree) => entree[1] > 0);
+    return colonnesCodes.length ? colonnesCodes.sort((entreeA, entreeB) => entreeB[1] - entreeA[1])[0][0] : null;
   };
   async function index(ctx, meta) {
-    const te = await grist.docApi.fetchTable(ctx.tEtab),
-      I = {
+    const donneesEtab = await grist.docApi.fetchTable(ctx.tEtab),
+      indexCodes = {
         etab: new Map(),
         codeEtab: new Map(),
         nomE: new Map(),
@@ -171,71 +180,77 @@
         site: new Map(),
         codeSite: new Map(),
       };
-    const kE = colCode(te, /^ETAB-[A-Z]{0,2}\d+$/);
-    if (kE)
-      te.id.forEach((rid, i) => {
-        const k = String(te[kE][i] ?? "").trim();
+    const colonneCodeEtab = colCode(donneesEtab, /^ETAB-[A-Z]{0,2}\d+$/);
+    if (colonneCodeEtab)
+      donneesEtab.id.forEach((rid, i) => {
+        const k = String(donneesEtab[colonneCodeEtab][i] ?? "").trim();
         if (k) {
-          if (!I.etab.has(k)) I.etab.set(k, rid);
-          I.codeEtab.set(rid, k);
+          if (!indexCodes.etab.has(k)) indexCodes.etab.set(k, rid);
+          indexCodes.codeEtab.set(rid, k);
         }
       });
-    if (ctx.ce.nom && te[ctx.ce.nom]) te.id.forEach((rid, i) => I.nomE.set(rid, String(te[ctx.ce.nom][i] ?? "")));
-    I.ratt = new Map();
-    if (ctx.ce.ratt && te[ctx.ce.ratt])
-      te.id.forEach((rid, i) => {
-        const r = refId(te[ctx.ce.ratt][i]);
-        if (r) I.ratt.set(rid, r);
+    if (ctx.ce.nom && donneesEtab[ctx.ce.nom])
+      donneesEtab.id.forEach((rid, i) => indexCodes.nomE.set(rid, String(donneesEtab[ctx.ce.nom][i] ?? "")));
+    indexCodes.ratt = new Map();
+    if (ctx.ce.ratt && donneesEtab[ctx.ce.ratt])
+      donneesEtab.id.forEach((rid, i) => {
+        const rattachement = refId(donneesEtab[ctx.ce.ratt][i]);
+        if (rattachement) indexCodes.ratt.set(rid, rattachement);
       });
-    const ca = ctx.ce.academie;
-    if (ca && te[ca]) {
-      let lib = (x) => (x == null ? "" : String(x));
-      const cible = H.S.cibleRef((meta[ctx.tEtab].colonnes[ca] || {}).type);
+    const colonneAcademie = ctx.ce.academie;
+    if (colonneAcademie && donneesEtab[colonneAcademie]) {
+      let lib = (valeur) => (valeur == null ? "" : String(valeur));
+      const cible = hoteActuel.S.cibleRef((meta[ctx.tEtab].colonnes[colonneAcademie] || {}).type);
       if (cible && meta[cible]) {
-        const ta = await grist.docApi.fetchTable(cible),
-          cn =
-            Object.keys(ta).find((k) => /^(nom|libelle|academie|intitule)/i.test(k)) ||
-            Object.keys(ta).find((k) => k !== "id");
-        const m = new Map(ta.id.map((r, i) => [r, String((ta[cn] || [])[i] ?? "")]));
-        lib = (x) => m.get(refId(x)) || "";
+        const donneesAcademie = await grist.docApi.fetchTable(cible),
+          colonneNom =
+            Object.keys(donneesAcademie).find((k) => /^(nom|libelle|academie|intitule)/i.test(k)) ||
+            Object.keys(donneesAcademie).find((k) => k !== "id");
+        const libelleParId = new Map(
+          donneesAcademie.id.map((identifiant, i) => [
+            identifiant,
+            String((donneesAcademie[colonneNom] || [])[i] ?? ""),
+          ]),
+        );
+        lib = (valeur) => libelleParId.get(refId(valeur)) || "";
       }
-      te.id.forEach((rid, i) => I.acadE.set(rid, lib(te[ca][i])));
+      donneesEtab.id.forEach((rid, i) => indexCodes.acadE.set(rid, lib(donneesEtab[colonneAcademie][i])));
     }
     if (ctx.tSites && ctx.cols && ctx.cols.id) {
-      const ts = await grist.docApi.fetchTable(ctx.tSites);
-      ts.id.forEach((rid, i) => {
-        const k = String((ts[ctx.cols.id] || [])[i] ?? "").trim();
+      const donneesSites = await grist.docApi.fetchTable(ctx.tSites);
+      donneesSites.id.forEach((rid, i) => {
+        const k = String((donneesSites[ctx.cols.id] || [])[i] ?? "").trim();
         if (k) {
-          if (!I.site.has(k)) I.site.set(k, rid);
-          I.codeSite.set(rid, k);
+          if (!indexCodes.site.has(k)) indexCodes.site.set(k, rid);
+          indexCodes.codeSite.set(rid, k);
         }
       });
     }
-    return I;
+    return indexCodes;
   }
   async function charger() {
-    const ctx = H.ctx();
+    const ctx = hoteActuel.ctx();
     if (!ctx) return;
-    const meta = await H.S.lireMeta(),
-      tv = trouverTable(meta);
-    if (!tv) {
-      fv = { absente: true };
+    const meta = await hoteActuel.S.lireMeta(),
+      tableVerif = trouverTable(meta);
+    if (!tableVerif) {
+      file = { absente: true };
       return;
     }
-    const d = await grist.docApi.fetchTable(tv.t),
-      c = tv.c;
-    const v = (k, i) => (c[k] && d[c[k]] ? d[c[k]][i] : null),
+    const donnees = await grist.docApi.fetchTable(tableVerif.t),
+      colonnes = tableVerif.c;
+    const lireValeur = (k, i) => (colonnes[k] && donnees[colonnes[k]] ? donnees[colonnes[k]][i] : null),
       txt = (k, i) => {
-        const x = v(k, i);
-        return x == null ? "" : String(x).trim();
+        const valeur = lireValeur(k, i);
+        return valeur == null ? "" : String(valeur).trim();
       };
-    const lignes = d.id.map((rid, i) => {
+    const lignes = donnees.id.map((rid, i) => {
       let action = null,
         erreur = null;
-      const a = txt("action", i);
-      if (a) {
+      const texteAction = txt("action", i);
+      if (texteAction) {
         try {
-          action = JSON.parse(a);
+          action = JSON.parse(texteAction);
           if (!action || !OPS[action.op]) {
             action = null;
             erreur = "Action inconnue";
@@ -260,245 +275,283 @@
         preuve: txt("preuve", i),
         source: txt("source", i),
         traitement: txt("traitement", i),
-        sensible: v("sensible", i),
+        sensible: lireValeur("sensible", i),
         statut: txt("statut", i),
         decision: txt("decision", i),
         valeur: txt("valeur", i),
         commentaire: txt("commentaire", i),
         par: txt("par", i),
-        date: v("date", i),
+        date: lireValeur("date", i),
         action,
         erreur,
       };
     });
-    const I = await index(ctx, meta),
-      siteE = new Map(H.sites().map((s) => [s.id, s.etab]));
+    const indexCodes = await index(ctx, meta),
+      siteE = new Map(hoteActuel.sites().map((site) => [site.id, site.etab]));
     // personne morale du point : composante → établissement de rattachement, ligne retirée → celle qui la remplace,
     // site ou campus → établissement du (premier) site, sinon l'établissement cité dans la proposition ou la preuve
-    const pm = (r) => {
-      let p = r;
+    const personneMorale = (etablissement) => {
+      let courant = etablissement;
       const vus = new Set();
-      while (p != null && I.ratt.get(p) && !vus.has(p)) {
-        vus.add(p);
-        p = I.ratt.get(p);
+      while (courant != null && indexCodes.ratt.get(courant) && !vus.has(courant)) {
+        vus.add(courant);
+        courant = indexCodes.ratt.get(courant);
       }
-      return p;
+      return courant;
     };
-    const etabDuPoint = (l) => {
-      const a = l.action || {};
-      let r =
-        a.op === "composante" || a.op === "rattachement"
-          ? I.etab.get(a.parent)
-          : a.op === "retirer"
-            ? I.etab.get(a.par)
+    const etabDuPoint = (ligne) => {
+      const action = ligne.action || {};
+      let etablissement =
+        action.op === "composante" || action.op === "rattachement"
+          ? indexCodes.etab.get(action.parent)
+          : action.op === "retirer"
+            ? indexCodes.etab.get(action.par)
             : null;
-      if (r == null && /^ETAB-/.test(l.objetId)) r = I.etab.get(l.objetId);
-      if (r == null) {
-        const sc =
-          a.op === "campus"
-            ? (a.sites || [])[0]
-            : (/SITE-[A-Z]{0,2}\d+/.exec(l.objetId) ||
-                /SITE-[A-Z]{0,2}\d+/.exec(`${l.proposition} ${l.preuve}`) ||
+      if (etablissement == null && /^ETAB-/.test(ligne.objetId)) etablissement = indexCodes.etab.get(ligne.objetId);
+      if (etablissement == null) {
+        const codeSite =
+          action.op === "campus"
+            ? (action.sites || [])[0]
+            : (/SITE-[A-Z]{0,2}\d+/.exec(ligne.objetId) ||
+                /SITE-[A-Z]{0,2}\d+/.exec(`${ligne.proposition} ${ligne.preuve}`) ||
                 [])[0];
-        if (sc) r = siteE.get(I.site.get(sc));
+        if (codeSite) etablissement = siteE.get(indexCodes.site.get(codeSite));
       }
-      if (r == null) {
-        const c = (/ETAB-[A-Z]{0,2}\d+/.exec(`${l.proposition} ${l.preuve}`) || [])[0];
-        if (c) r = I.etab.get(c);
+      if (etablissement == null) {
+        const codeEtab = (/ETAB-[A-Z]{0,2}\d+/.exec(`${ligne.proposition} ${ligne.preuve}`) || [])[0];
+        if (codeEtab) etablissement = indexCodes.etab.get(codeEtab);
       }
-      return r == null ? null : r;
+      return etablissement == null ? null : etablissement;
     };
-    lignes.forEach((l) => {
-      const r = /^ETAB-/.test(l.objetId)
-          ? I.etab.get(l.objetId)
-          : /^SITE-/.test(l.objetId)
-            ? siteE.get(I.site.get(l.objetId))
+    lignes.forEach((ligne) => {
+      const etablissementObjet = /^ETAB-/.test(ligne.objetId)
+          ? indexCodes.etab.get(ligne.objetId)
+          : /^SITE-/.test(ligne.objetId)
+            ? siteE.get(indexCodes.site.get(ligne.objetId))
             : null,
-        e = etabDuPoint(l);
-      l.groupe = e == null ? null : pm(e);
-      l.acad = (r != null ? I.acadE.get(r) : "") || (l.groupe != null ? I.acadE.get(l.groupe) : "") || "";
+        etablissementPoint = etabDuPoint(ligne);
+      ligne.groupe = etablissementPoint == null ? null : personneMorale(etablissementPoint);
+      ligne.acad =
+        (etablissementObjet != null ? indexCodes.acadE.get(etablissementObjet) : "") ||
+        (ligne.groupe != null ? indexCodes.acadE.get(ligne.groupe) : "") ||
+        "";
     });
-    const tm = meta[tv.t],
-      formule = (k) => !!(c[k] && tm.colonnes[c[k]] && (tm.colonnes[c[k]].isFormula || tm.colonnes[c[k]].formula));
-    fv = { table: tv.t, cols: c, meta, lignes, idx: I, statutEcrit: !!c.statut && !formule("statut") };
+    const metaTable = meta[tableVerif.t],
+      formule = (k) =>
+        !!(
+          colonnes[k] &&
+          metaTable.colonnes[colonnes[k]] &&
+          (metaTable.colonnes[colonnes[k]].isFormula || metaTable.colonnes[colonnes[k]].formula)
+        );
+    file = {
+      table: tableVerif.t,
+      cols: colonnes,
+      meta,
+      lignes,
+      idx: indexCodes,
+      statutEcrit: !!colonnes.statut && !formule("statut"),
+    };
   }
 
   /* ---------- état, mode, filtres ---------- */
-  const etatDe = (l) =>
-    /^trait/.test(norm(l.statut)) ? "traites" : l.decision === "Reporter" ? "reportes" : "a_traiter";
-  function modeDe(l) {
-    const a = l.action;
-    if (!a) return "main";
-    if (a.op === "siege" && !a.site) return "saisie";
-    if (a.op === "position" && (a.lat == null || a.lon == null)) return "saisie";
-    if (a.op === "maj" && a.valeur == null && !l.valeur) return "saisie";
-    if (a.op === "campus" && a.nomAPreciser && !l.valeur) return "saisie";
+  const etatDe = (ligne) =>
+    /^trait/.test(norm(ligne.statut)) ? "traites" : ligne.decision === "Reporter" ? "reportes" : "a_traiter";
+  function modeDe(ligne) {
+    const action = ligne.action;
+    if (!action) return "main";
+    if (action.op === "siege" && !action.site) return "saisie";
+    if (action.op === "position" && (action.lat == null || action.lon == null)) return "saisie";
+    if (action.op === "maj" && action.valeur == null && !ligne.valeur) return "saisie";
+    if (action.op === "campus" && action.nomAPreciser && !ligne.valeur) return "saisie";
     return "auto";
   }
-  const aTraiter = () => (fv && fv.lignes ? fv.lignes.filter((l) => etatDe(l) === "a_traiter").length : 0);
+  const aTraiter = () =>
+    file && file.lignes ? file.lignes.filter((ligne) => etatDe(ligne) === "a_traiter").length : 0;
   function filtrer() {
-    const q = norm(filtres.q).split(/\s+/).filter(Boolean);
-    return fv.lignes
+    const mots = norm(filtres.q).split(/\s+/).filter(Boolean);
+    return file.lignes
       .filter(
-        (l) =>
-          (filtres.etat === "tous" || etatDe(l) === filtres.etat) &&
-          (!filtres.priorite || l.priorite === filtres.priorite) &&
-          (!filtres.famille || l.famille === filtres.famille) &&
-          (!filtres.type || l.type === filtres.type) &&
-          (!filtres.traitement || l.traitement === filtres.traitement) &&
-          (!filtres.acad || l.acad === filtres.acad) &&
-          (!filtres.mode || modeDe(l) === filtres.mode) &&
-          (!q.length ||
-            q.every((m) =>
-              norm([l.vid, l.objetId, l.libelle, l.etab, l.commune, l.proposition, l.preuve].join(" ")).includes(m),
+        (ligne) =>
+          (filtres.etat === "tous" || etatDe(ligne) === filtres.etat) &&
+          (!filtres.priorite || ligne.priorite === filtres.priorite) &&
+          (!filtres.famille || ligne.famille === filtres.famille) &&
+          (!filtres.type || ligne.type === filtres.type) &&
+          (!filtres.traitement || ligne.traitement === filtres.traitement) &&
+          (!filtres.acad || ligne.acad === filtres.acad) &&
+          (!filtres.mode || modeDe(ligne) === filtres.mode) &&
+          (!mots.length ||
+            mots.every((mot) =>
+              norm(
+                [
+                  ligne.vid,
+                  ligne.objetId,
+                  ligne.libelle,
+                  ligne.etab,
+                  ligne.commune,
+                  ligne.proposition,
+                  ligne.preuve,
+                ].join(" "),
+              ).includes(mot),
             )),
       )
       .sort(
-        (a, b) =>
-          a.priorite.localeCompare(b.priorite, "fr") ||
-          a.famille.localeCompare(b.famille, "fr") ||
-          a.type.localeCompare(b.type, "fr") ||
-          a.rid - b.rid,
+        (ligneA, ligneB) =>
+          ligneA.priorite.localeCompare(ligneB.priorite, "fr") ||
+          ligneA.famille.localeCompare(ligneB.famille, "fr") ||
+          ligneA.type.localeCompare(ligneB.type, "fr") ||
+          ligneA.rid - ligneB.rid,
       );
   }
   const options = (k, base) => {
-    const n = new Map();
-    base.forEach((l) => {
-      const v = l[k];
-      if (v) n.set(v, (n.get(v) || 0) + 1);
+    const effectifs = new Map();
+    base.forEach((ligne) => {
+      const valeur = ligne[k];
+      if (valeur) effectifs.set(valeur, (effectifs.get(valeur) || 0) + 1);
     });
-    return [...n].sort((a, b) => a[0].localeCompare(b[0], "fr"));
+    return [...effectifs].sort((entreeA, entreeB) => entreeA[0].localeCompare(entreeB[0], "fr"));
   };
 
   /* ---------- affichage ---------- */
   // message dans la liste, et dans la vue « Établissements et sites » quand on y décide (bandeau)
-  const dire = (t, cl) => {
-    const p = document.getElementById("fv-msg");
-    if (p) {
-      p.textContent = t;
-      p.className = `statut ${cl || ""}`;
+  const dire = (texte, classe) => {
+    const paragraphe = document.getElementById("fv-msg");
+    if (paragraphe) {
+      paragraphe.textContent = texte;
+      paragraphe.className = `statut ${classe || ""}`;
     }
-    if (!p || H.zone.hidden) H.dire(t, cl);
+    if (!paragraphe || hoteActuel.zone.hidden) hoteActuel.dire(texte, classe);
   };
   function badge() {
-    if (H.badge) H.badge.textContent = fv && fv.lignes ? (aTraiter() ? nf(aTraiter()) : "") : "";
+    if (hoteActuel.badge)
+      hoteActuel.badge.textContent = file && file.lignes ? (aTraiter() ? formaterNombre(aTraiter()) : "") : "";
   }
   function selectHtml(k, libelle, opts, tous) {
-    return `<label>${esc(libelle)} <select data-fvf="${k}"><option value="">${esc(tous || "Tous")}</option>${opts.map(([v, n]) => `<option value="${esc(v)}"${filtres[k] === v ? " selected" : ""}>${esc(v)}${n != null ? ` (${nf(n)})` : ""}</option>`).join("")}</select></label>`;
+    return `<label>${esc(libelle)} <select data-fvf="${k}"><option value="">${esc(tous || "Tous")}</option>${opts.map(([valeur, effectif]) => `<option value="${esc(valeur)}"${filtres[k] === valeur ? " selected" : ""}>${esc(valeur)}${effectif != null ? ` (${formaterNombre(effectif)})` : ""}</option>`).join("")}</select></label>`;
   }
-  function champValeur(l) {
-    const a = l.action;
-    if (a && a.op === "campus")
-      return `<input type="text" data-fvl="valeur" value="${esc(l.valeur)}" placeholder="Nom du campus : ${esc(a.nom || "")}${a.nomAPreciser ? " (à préciser)" : " (proposé)"}" aria-label="Nom du campus retenu">`;
-    if (a && a.op !== "maj") return ""; // l'action dit tout : pas de valeur à saisir
-    if (!a)
-      return `<input type="text" data-fvl="valeur" value="${esc(l.valeur)}" placeholder="Valeur retenue (si Modifier)" aria-label="Valeur retenue ${esc(l.vid)}">`;
-    const c = colChamp(a.objet === "site" ? H.ctx().tSites : H.ctx().tEtab, a.champ),
-      ch = c && /^Choice/.test(c.type) ? choixDe(c) : null;
-    const prop = a.valeur == null ? "" : typeof a.valeur === "boolean" ? (a.valeur ? "oui" : "non") : String(a.valeur),
-      val = l.valeur || (ch ? prop : "");
-    if (ch && ch.length)
-      return `<select data-fvl="valeur" aria-label="${esc(a.champ)} retenu"><option value="">${esc(a.champ)} : choisir…</option>${[...new Set([...ch, ...(val ? [val] : [])])].map((x) => `<option${x === val ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
-    return `<input type="text" data-fvl="valeur" value="${esc(val)}" placeholder="${esc(a.champ)}${prop ? ` : ${esc(prop)} (proposé)` : " : à saisir"}" aria-label="${esc(a.champ)} retenu">`;
+  function champValeur(ligne) {
+    const action = ligne.action;
+    if (action && action.op === "campus")
+      return `<input type="text" data-fvl="valeur" value="${esc(ligne.valeur)}" placeholder="Nom du campus : ${esc(action.nom || "")}${action.nomAPreciser ? " (à préciser)" : " (proposé)"}" aria-label="Nom du campus retenu">`;
+    if (action && action.op !== "maj") return ""; // l'action dit tout : pas de valeur à saisir
+    if (!action)
+      return `<input type="text" data-fvl="valeur" value="${esc(ligne.valeur)}" placeholder="Valeur retenue (si Modifier)" aria-label="Valeur retenue ${esc(ligne.vid)}">`;
+    const colonne = colChamp(action.objet === "site" ? hoteActuel.ctx().tSites : hoteActuel.ctx().tEtab, action.champ),
+      choixColonne = colonne && /^Choice/.test(colonne.type) ? choixDe(colonne) : null;
+    const prop =
+        action.valeur == null
+          ? ""
+          : typeof action.valeur === "boolean"
+            ? action.valeur
+              ? "oui"
+              : "non"
+            : String(action.valeur),
+      val = ligne.valeur || (choixColonne ? prop : "");
+    if (choixColonne && choixColonne.length)
+      return `<select data-fvl="valeur" aria-label="${esc(action.champ)} retenu"><option value="">${esc(action.champ)} : choisir…</option>${[...new Set([...choixColonne, ...(val ? [val] : [])])].map((option) => `<option${option === val ? " selected" : ""}>${esc(option)}</option>`).join("")}</select>`;
+    return `<input type="text" data-fvl="valeur" value="${esc(val)}" placeholder="${esc(action.champ)}${prop ? ` : ${esc(prop)} (proposé)` : " : à saisir"}" aria-label="${esc(action.champ)} retenu">`;
   }
-  function boutons(l, dansBandeau) {
-    const m = modeDe(l),
-      a = l.action,
+  function boutons(ligne, dansBandeau) {
+    const mode = modeDe(ligne),
+      action = ligne.action,
       ouvrable =
-        /^(ETAB|SITE)-/.test(l.objetId) ||
-        /ETAB-[A-Z]{0,2}\d+/.test(l.proposition) ||
-        !!(a && a.op === "campus" && (a.sites || []).length);
-    const b = [];
-    if (!dansBandeau && (ouvrable || l.groupe != null))
-      b.push(`<button type="button" class="lien" data-fv="ouvrir">Ouvrir</button>`);
-    if (m === "auto" || (m === "saisie" && (a.op === "maj" || a.op === "campus")))
-      b.push(
-        `<button type="button" data-fv="accepter" title="Écrit dans le référentiel : ${esc(l.effet || OPS[a.op])}">Accepter et appliquer</button>`,
+        /^(ETAB|SITE)-/.test(ligne.objetId) ||
+        /ETAB-[A-Z]{0,2}\d+/.test(ligne.proposition) ||
+        !!(action && action.op === "campus" && (action.sites || []).length);
+    const balises = [];
+    if (!dansBandeau && (ouvrable || ligne.groupe != null))
+      balises.push(`<button type="button" class="lien" data-fv="ouvrir">Ouvrir</button>`);
+    if (mode === "auto" || (mode === "saisie" && (action.op === "maj" || action.op === "campus")))
+      balises.push(
+        `<button type="button" data-fv="accepter" title="Écrit dans le référentiel : ${esc(ligne.effet || OPS[action.op])}">Accepter et appliquer</button>`,
       );
-    else if (m === "saisie" && !dansBandeau)
-      b.push(
+    else if (mode === "saisie" && !dansBandeau)
+      balises.push(
         `<button type="button" data-fv="ouvrir" title="Choisir sur la carte ou dans la liste des sites">Ouvrir pour appliquer</button>`,
       );
-    else if (m === "main")
-      b.push(
+    else if (mode === "main")
+      balises.push(
         `<button type="button" data-fv="fait" title="Enregistre seulement la décision : la modification se fait à la main">Fait à la main</button>`,
       );
-    b.push(
+    balises.push(
       `<button type="button" data-fv="refuser">Refuser</button>`,
       `<button type="button" data-fv="reporter">Reporter</button>`,
     );
-    return b.join("");
+    return balises.join("");
   }
   // outils du bandeau : choix du site du siège, placement sur la carte
-  function extraBandeau(l) {
-    const a = l.action,
-      I = fv.idx;
-    if (!a || etatDe(l) === "traites") return "";
-    if (a.op === "siege") {
-      const r = I.etab.get(a.id),
-        ss = H.sites()
-          .filter((s) => s.etab === r)
-          .sort((x, y) => y.actif - x.actif || x.nom.localeCompare(y.nom, "fr"));
-      const sug = a.suggestion ? I.site.get(a.suggestion) : null;
-      return ss.length
-        ? `<div class="outils"><label>Siège <select data-fvb="site">${ss.map((s) => `<option value="${s.id}"${s.id === sug ? " selected" : ""}>${esc(I.codeSite.get(s.id) || "")} – ${esc(s.nom)}${s.commune ? ` (${esc(s.commune)})` : ""}${s.actif ? "" : " [inactif]"}</option>`).join("")}</select></label>
+  function extraBandeau(ligne) {
+    const action = ligne.action,
+      indexCodes = file.idx;
+    if (!action || etatDe(ligne) === "traites") return "";
+    if (action.op === "siege") {
+      const etablissement = indexCodes.etab.get(action.id),
+        sitesEtab = hoteActuel
+          .sites()
+          .filter((site) => site.etab === etablissement)
+          .sort((siteA, siteB) => siteB.actif - siteA.actif || siteA.nom.localeCompare(siteB.nom, "fr"));
+      const sug = action.suggestion ? indexCodes.site.get(action.suggestion) : null;
+      return sitesEtab.length
+        ? `<div class="outils"><label>Siège <select data-fvb="site">${sitesEtab.map((site) => `<option value="${site.id}"${site.id === sug ? " selected" : ""}>${esc(indexCodes.codeSite.get(site.id) || "")} – ${esc(site.nom)}${site.commune ? ` (${esc(site.commune)})` : ""}${site.actif ? "" : " [inactif]"}</option>`).join("")}</select></label>
         <button type="button" data-fvb="siege">Désigner comme siège et accepter</button></div>`
         : `<div class="aide">Aucun site rattaché à l'établissement : ajoutez le site de la direction (lieux IGN, OpenStreetMap, adresse ou clic sur la carte), puis rouvrez ce point.</div>`;
     }
-    if (a.op === "position")
-      return `<div class="outils"><button type="button" data-fvb="placer">${a.lat == null ? "Placer" : "Replacer"} d'un clic sur la carte et accepter</button>${a.lat != null ? `<span class="aide">ou acceptez les coordonnées proposées (${a.lat}, ${a.lon})</span>` : ""}</div>`;
+    if (action.op === "position")
+      return `<div class="outils"><button type="button" data-fvb="placer">${action.lat == null ? "Placer" : "Replacer"} d'un clic sur la carte et accepter</button>${action.lat != null ? `<span class="aide">ou acceptez les coordonnées proposées (${action.lat}, ${action.lon})</span>` : ""}</div>`;
     return "";
   }
-  function itemHtml(l, dansBandeau) {
-    const m = modeDe(l),
-      et = etatDe(l),
-      g = /^1/.test(l.priorite) ? "haute" : /^2/.test(l.priorite) ? "moyenne" : "basse";
-    return `<li class="qa-item fv-item${et === "traites" ? " traite" : ""}" data-rid="${l.rid}">
-      <div class="fv-tete">${m === "auto" && et !== "traites" && !dansBandeau ? `<input type="checkbox" class="fv-coche" aria-label="Sélectionner ${esc(l.vid)}"${coches.has(l.rid) ? " checked" : ""}>` : ""}
-        <span class="qa-g ${g}" title="${esc(l.priorite)}">${esc(l.priorite.split(/\s/)[0] || "?")}</span><strong>${esc(l.type)}</strong>
-        <span class="meta">${esc(l.vid)} · ${esc(l.objetId)}${l.libelle ? ` – ${esc(l.libelle)}` : ""}${l.etab && l.etab !== l.libelle ? ` · ${esc(l.etab)}` : ""}${l.commune ? ` · ${esc(l.commune)}` : ""}${l.acad ? ` · ${esc(l.acad)}` : ""}</span>
-        ${l.sensible ? `<span class="pastille warn">sensible</span>` : ""}${m === "main" ? `<span class="pastille">à la main</span>` : m === "saisie" ? `<span class="pastille reco">choix à faire</span>` : ""}</div>
-      <div>${esc(l.proposition)}</div>
-      <div class="meta">${l.effet ? `Effet : ${esc(l.effet)}` : ""}${l.preuve ? ` · ${esc(l.preuve)}` : ""}${l.source ? ` · ${esc(l.source)}` : ""}${l.erreur ? ` · <span class="qe-danger">${esc(l.erreur)}</span>` : ""}</div>
-      ${dansBandeau ? extraBandeau(l) : ""}
+  function itemHtml(ligne, dansBandeau) {
+    const mode = modeDe(ligne),
+      etat = etatDe(ligne),
+      niveau = /^1/.test(ligne.priorite) ? "haute" : /^2/.test(ligne.priorite) ? "moyenne" : "basse";
+    return `<li class="qa-item fv-item${etat === "traites" ? " traite" : ""}" data-rid="${ligne.rid}">
+      <div class="fv-tete">${mode === "auto" && etat !== "traites" && !dansBandeau ? `<input type="checkbox" class="fv-coche" aria-label="Sélectionner ${esc(ligne.vid)}"${coches.has(ligne.rid) ? " checked" : ""}>` : ""}
+        <span class="qa-g ${niveau}" title="${esc(ligne.priorite)}">${esc(ligne.priorite.split(/\s/)[0] || "?")}</span><strong>${esc(ligne.type)}</strong>
+        <span class="meta">${esc(ligne.vid)} · ${esc(ligne.objetId)}${ligne.libelle ? ` – ${esc(ligne.libelle)}` : ""}${ligne.etab && ligne.etab !== ligne.libelle ? ` · ${esc(ligne.etab)}` : ""}${ligne.commune ? ` · ${esc(ligne.commune)}` : ""}${ligne.acad ? ` · ${esc(ligne.acad)}` : ""}</span>
+        ${ligne.sensible ? `<span class="pastille warn">sensible</span>` : ""}${mode === "main" ? `<span class="pastille">à la main</span>` : mode === "saisie" ? `<span class="pastille reco">choix à faire</span>` : ""}</div>
+      <div>${esc(ligne.proposition)}</div>
+      <div class="meta">${ligne.effet ? `Effet : ${esc(ligne.effet)}` : ""}${ligne.preuve ? ` · ${esc(ligne.preuve)}` : ""}${ligne.source ? ` · ${esc(ligne.source)}` : ""}${ligne.erreur ? ` · <span class="qe-danger">${esc(ligne.erreur)}</span>` : ""}</div>
+      ${dansBandeau ? extraBandeau(ligne) : ""}
       ${
-        et === "traites"
-          ? `<div class="meta">Décision : <strong>${esc(l.decision || "—")}</strong>${l.valeur ? ` (${esc(l.valeur)})` : ""}${l.par ? ` · ${esc(l.par)}` : ""}${l.commentaire ? ` · ${esc(l.commentaire)}` : ""}</div>`
-          : `<div class="outils fv-actions">${champValeur(l)}<input type="text" data-fvl="commentaire" value="${esc(l.commentaire)}" placeholder="Commentaire" aria-label="Commentaire ${esc(l.vid)}">${boutons(l, !!dansBandeau)}</div>`
+        etat === "traites"
+          ? `<div class="meta">Décision : <strong>${esc(ligne.decision || "—")}</strong>${ligne.valeur ? ` (${esc(ligne.valeur)})` : ""}${ligne.par ? ` · ${esc(ligne.par)}` : ""}${ligne.commentaire ? ` · ${esc(ligne.commentaire)}` : ""}</div>`
+          : `<div class="outils fv-actions">${champValeur(ligne)}<input type="text" data-fvl="commentaire" value="${esc(ligne.commentaire)}" placeholder="Commentaire" aria-label="Commentaire ${esc(ligne.vid)}">${boutons(ligne, !!dansBandeau)}</div>`
       }
     </li>`;
   }
   function dessiner() {
-    const z = H.zone;
-    if (!z) return;
-    if (!fv) {
-      z.innerHTML = `<p class="aide">Chargement de la file de vérification…</p>`;
+    const zone = hoteActuel.zone;
+    if (!zone) return;
+    if (!file) {
+      zone.innerHTML = `<p class="aide">Chargement de la file de vérification…</p>`;
       return;
     }
-    if (fv.erreur) {
-      z.innerHTML = `<p class="statut err">${esc(fv.erreur)}</p>`;
+    if (file.erreur) {
+      zone.innerHTML = `<p class="statut err">${esc(file.erreur)}</p>`;
       return;
     }
-    if (fv.absente) {
-      z.innerHTML = `<p class="aide">Aucune table de vérification dans ce document. Importez l'onglet « Import – vérifications » du classeur <em>File_de_verification.xlsx</em>
+    if (file.absente) {
+      zone.innerHTML = `<p class="aide">Aucune table de vérification dans ce document. Importez l'onglet « Import – vérifications » du classeur <em>File_de_verification.xlsx</em>
         dans une table « Verifications » (colonnes Vérif ID, Objet ID, Statut, Décision, Valeur retenue, Commentaire, Action…), puis rouvrez cet onglet.</p>`;
       badge();
       return;
     }
-    const base = fv.lignes.filter((l) => filtres.etat === "tous" || etatDe(l) === filtres.etat),
-      l = filtrer(),
+    const base = file.lignes.filter((ligne) => filtres.etat === "tous" || etatDe(ligne) === filtres.etat),
+      lignesFiltrees = filtrer(),
       grouper = filtres.grouper === "1";
-    const groupes = grouper ? grouperPoints(l) : null,
-      nbPages = Math.max(1, Math.ceil((grouper ? groupes.length : l.length) / (grouper ? PAGE_G : PAGE)));
+    const groupes = grouper ? grouperPoints(lignesFiltrees) : null,
+      nbPages = Math.max(1, Math.ceil((grouper ? groupes.length : lignesFiltrees.length) / (grouper ? PAGE_G : PAGE)));
     page = Math.min(page, nbPages - 1);
     const gVue = grouper ? groupes.slice(page * PAGE_G, page * PAGE_G + PAGE_G) : null;
-    const vue = grouper ? gVue.flatMap((g) => g.points) : l.slice(page * PAGE, page * PAGE + PAGE),
-      auto = vue.filter((x) => modeDe(x) === "auto" && etatDe(x) !== "traites");
-    for (const r of [...coches]) if (!l.some((x) => x.rid === r)) coches.delete(r);
-    const nFiltre = l.filter((x) => modeDe(x) === "auto" && etatDe(x) === "a_traiter").length;
+    const vue = grouper
+        ? gVue.flatMap((groupe) => groupe.points)
+        : lignesFiltrees.slice(page * PAGE, page * PAGE + PAGE),
+      auto = vue.filter((ligne) => modeDe(ligne) === "auto" && etatDe(ligne) !== "traites");
+    for (const identifiant of [...coches])
+      if (!lignesFiltrees.some((ligne) => ligne.rid === identifiant)) coches.delete(identifiant);
+    const nFiltre = lignesFiltrees.filter((ligne) => modeDe(ligne) === "auto" && etatDe(ligne) === "a_traiter").length;
     const parEtat = { a_traiter: 0, reportes: 0, traites: 0 };
-    fv.lignes.forEach((x) => parEtat[etatDe(x)]++);
-    z.innerHTML = `<p class="aide">Points de la table <strong>${esc(fv.table)}</strong> : ${nf(parEtat.a_traiter)} à traiter, ${nf(parEtat.reportes)} reporté(s), ${nf(parEtat.traites)} traité(s).
+    file.lignes.forEach((ligne) => parEtat[etatDe(ligne)]++);
+    zone.innerHTML = `<p class="aide">Points de la table <strong>${esc(file.table)}</strong> : ${formaterNombre(parEtat.a_traiter)} à traiter, ${formaterNombre(parEtat.reportes)} reporté(s), ${formaterNombre(parEtat.traites)} traité(s).
         « Accepter et appliquer » écrit la proposition dans le référentiel ; « Ouvrir » montre l'établissement ou le site sur la carte.</p>
       <div class="sites-outils fv-filtres">
         <label>État <select data-fvf="etat">${[
@@ -507,7 +560,10 @@
           ["traites", "Traités"],
           ["tous", "Tous"],
         ]
-          .map(([v, t]) => `<option value="${v}"${filtres.etat === v ? " selected" : ""}>${t}</option>`)
+          .map(
+            ([valeur, libelle]) =>
+              `<option value="${valeur}"${filtres.etat === valeur ? " selected" : ""}>${libelle}</option>`,
+          )
           .join("")}</select></label>
         ${selectHtml("priorite", "Priorité", options("priorite", base), "Toutes")}
         ${selectHtml("famille", "Famille", options("famille", base), "Toutes")}
@@ -516,7 +572,7 @@
           "Type",
           options(
             "type",
-            base.filter((x) => !filtres.famille || x.famille === filtres.famille),
+            base.filter((ligne) => !filtres.famille || ligne.famille === filtres.famille),
           ),
         )}
         ${selectHtml("traitement", "Traitement suggéré", options("traitement", base))}
@@ -527,43 +583,46 @@
           ["saisie", "Choix à faire"],
           ["main", "À la main"],
         ]
-          .map(([v, t]) => `<option value="${v}"${filtres.mode === v ? " selected" : ""}>${t}</option>`)
+          .map(
+            ([valeur, libelle]) =>
+              `<option value="${valeur}"${filtres.mode === valeur ? " selected" : ""}>${libelle}</option>`,
+          )
           .join("")}</select></label>
         <label>Texte <input type="search" data-fvf="q" value="${esc(filtres.q)}" placeholder="nom, identifiant, commune…"></label>
         <label>Présentation <select data-fvf="grouper"><option value="1"${grouper ? " selected" : ""}>Par établissement</option><option value=""${grouper ? "" : " selected"}>Point par point</option></select></label>
         <button type="button" class="lien" data-fv-global="raz">Effacer les filtres</button>
       </div>
       <p class="statut" id="fv-msg" role="status"></p>
-      <div class="boutons fv-lot"><strong>${nf(l.length)} point(s)${grouper ? `, ${nf(groupes.length)} établissement(s)` : ""}</strong>
-        ${auto.length ? `<label><input type="checkbox" data-fv-global="tout"${auto.every((x) => coches.has(x.rid)) ? " checked" : ""}> cocher les ${auto.length} applicables de la page</label>` : ""}
+      <div class="boutons fv-lot"><strong>${formaterNombre(lignesFiltrees.length)} point(s)${grouper ? `, ${formaterNombre(groupes.length)} établissement(s)` : ""}</strong>
+        ${auto.length ? `<label><input type="checkbox" data-fv-global="tout"${auto.every((ligne) => coches.has(ligne.rid)) ? " checked" : ""}> cocher les ${auto.length} applicables de la page</label>` : ""}
         <button type="button" data-fv-global="lot"${coches.size ? "" : " disabled"}>Accepter la sélection (${coches.size})</button>
-        ${nFiltre ? `<button type="button" data-fv-global="filtre" title="Tous les points applicables d'un clic qui répondent aux filtres, sur toutes les pages">Accepter les ${nf(nFiltre)} applicables du filtre</button>` : ""}
+        ${nFiltre ? `<button type="button" data-fv-global="filtre" title="Tous les points applicables d'un clic qui répondent aux filtres, sur toutes les pages">Accepter les ${formaterNombre(nFiltre)} applicables du filtre</button>` : ""}
         <button type="button" class="lien" data-fv-global="recharger">Relire la table</button></div>
-      ${!vue.length ? `<p class="vide">Aucun point pour ces filtres.</p>` : grouper ? `<ul class="qa-liste fv-liste">${gVue.map(groupeHtml).join("")}</ul>` : `<ul class="qa-liste fv-liste">${vue.map((x) => itemHtml(x, false)).join("")}</ul>`}
+      ${!vue.length ? `<p class="vide">Aucun point pour ces filtres.</p>` : grouper ? `<ul class="qa-liste fv-liste">${gVue.map(groupeHtml).join("")}</ul>` : `<ul class="qa-liste fv-liste">${vue.map((ligne) => itemHtml(ligne, false)).join("")}</ul>`}
       ${nbPages > 1 ? `<div class="boutons"><button type="button" data-fv-page="-1"${page ? "" : " disabled"}>← Précédents</button> page ${page + 1} / ${nbPages} <button type="button" data-fv-page="1"${page < nbPages - 1 ? "" : " disabled"}>Suivants →</button></div>` : ""}`;
-    lier(z);
+    lier(zone);
     badge();
   }
-  function lier(z) {
-    z.querySelectorAll("[data-fvf]").forEach((e) =>
-      e.addEventListener(e.tagName === "INPUT" ? "change" : "change", () => {
-        filtres[e.dataset.fvf] = e.value;
-        if (e.dataset.fvf === "famille") filtres.type = "";
+  function lier(zone) {
+    zone.querySelectorAll("[data-fvf]").forEach((champ) =>
+      champ.addEventListener(champ.tagName === "INPUT" ? "change" : "change", () => {
+        filtres[champ.dataset.fvf] = champ.value;
+        if (champ.dataset.fvf === "famille") filtres.type = "";
         page = 0;
         garderFiltres();
         dessiner();
       }),
     );
-    z.querySelectorAll("[data-fv-page]").forEach((b) =>
-      b.addEventListener("click", () => {
-        page += +b.dataset.fvPage;
+    zone.querySelectorAll("[data-fv-page]").forEach((bouton) =>
+      bouton.addEventListener("click", () => {
+        page += +bouton.dataset.fvPage;
         dessiner();
-        z.scrollIntoView({ block: "start" });
+        zone.scrollIntoView({ block: "start" });
       }),
     );
-    z.querySelectorAll("[data-fv-global]").forEach((b) =>
-      b.addEventListener(b.type === "checkbox" ? "change" : "click", async () => {
-        const k = b.dataset.fvGlobal;
+    zone.querySelectorAll("[data-fv-global]").forEach((bouton) =>
+      bouton.addEventListener(bouton.type === "checkbox" ? "change" : "click", async () => {
+        const k = bouton.dataset.fvGlobal;
         if (k === "raz") {
           filtres = { ...FILTRES0 };
           garderFiltres();
@@ -574,11 +633,11 @@
           await recharger();
         }
         if (k === "tout") {
-          z.querySelectorAll(".fv-item").forEach((li) => {
-            const c = li.querySelector(".fv-coche");
-            if (c) {
-              if (b.checked) coches.add(+li.dataset.rid);
-              else coches.delete(+li.dataset.rid);
+          zone.querySelectorAll(".fv-item").forEach((item) => {
+            const caseACocher = item.querySelector(".fv-coche");
+            if (caseACocher) {
+              if (bouton.checked) coches.add(+item.dataset.rid);
+              else coches.delete(+item.dataset.rid);
             }
           });
           dessiner();
@@ -587,106 +646,115 @@
         if (k === "filtre") await accepterFiltre();
       }),
     );
-    z.querySelectorAll("[data-fv-groupe]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        const g = b.dataset.fvGroupe === "" ? null : +b.dataset.fvGroupe;
-        if (b.dataset.act === "ouvrir") {
-          if (g != null && H.ouvrirEtab(g)) bandeauGroupe(g, null);
+    zone.querySelectorAll("[data-fv-groupe]").forEach((bouton) =>
+      bouton.addEventListener("click", async () => {
+        const groupe = bouton.dataset.fvGroupe === "" ? null : +bouton.dataset.fvGroupe;
+        if (bouton.dataset.act === "ouvrir") {
+          if (groupe != null && hoteActuel.ouvrirEtab(groupe)) bandeauGroupe(groupe, null);
           else dire("Établissement introuvable dans le référentiel (ligne retirée ?).", "err");
         }
-        if (b.dataset.act === "lot") await accepterGroupe(g, false);
+        if (bouton.dataset.act === "lot") await accepterGroupe(groupe, false);
       }),
     );
-    z.querySelectorAll(".fv-item").forEach((li) => {
-      const l = fv.lignes.find((x) => x.rid === +li.dataset.rid);
-      if (!l) return;
-      const c = li.querySelector(".fv-coche");
-      if (c)
-        c.addEventListener("change", () => {
-          if (c.checked) coches.add(l.rid);
-          else coches.delete(l.rid);
-          const b = z.querySelector("[data-fv-global=lot]");
-          if (b) {
-            b.disabled = !coches.size;
-            b.textContent = `Accepter la sélection (${coches.size})`;
+    zone.querySelectorAll(".fv-item").forEach((item) => {
+      const ligne = file.lignes.find((entree) => entree.rid === +item.dataset.rid);
+      if (!ligne) return;
+      const caseACocher = item.querySelector(".fv-coche");
+      if (caseACocher)
+        caseACocher.addEventListener("change", () => {
+          if (caseACocher.checked) coches.add(ligne.rid);
+          else coches.delete(ligne.rid);
+          const boutonLot = zone.querySelector("[data-fv-global=lot]");
+          if (boutonLot) {
+            boutonLot.disabled = !coches.size;
+            boutonLot.textContent = `Accepter la sélection (${coches.size})`;
           }
         });
-      lierItem(li, l, false);
+      lierItem(item, ligne, false);
     });
   }
   /* ---------- regroupement par établissement ---------- */
-  const nomGroupe = (g) =>
-    g == null
+  const nomGroupe = (groupe) =>
+    groupe == null
       ? "Sans établissement identifié"
-      : `${fv.idx.nomE.get(g) || `ligne ${g}`}${fv.idx.codeEtab.get(g) ? ` (${fv.idx.codeEtab.get(g)})` : ""}`;
-  function grouperPoints(l) {
-    const m = new Map();
-    l.forEach((x) => {
-      if (!m.has(x.groupe)) m.set(x.groupe, []);
-      m.get(x.groupe).push(x);
+      : `${file.idx.nomE.get(groupe) || `ligne ${groupe}`}${file.idx.codeEtab.get(groupe) ? ` (${file.idx.codeEtab.get(groupe)})` : ""}`;
+  function grouperPoints(lignes) {
+    const parGroupe = new Map();
+    lignes.forEach((ligne) => {
+      if (!parGroupe.has(ligne.groupe)) parGroupe.set(ligne.groupe, []);
+      parGroupe.get(ligne.groupe).push(ligne);
     });
-    return [...m]
-      .map(([g, points]) => ({ g, points, prio: points.map((x) => x.priorite).sort()[0] || "", nom: nomGroupe(g) }))
+    return [...parGroupe]
+      .map(([groupe, points]) => ({
+        g: groupe,
+        points,
+        prio: points.map((ligne) => ligne.priorite).sort()[0] || "",
+        nom: nomGroupe(groupe),
+      }))
       .sort(
-        (a, b) =>
-          (a.g == null) - (b.g == null) ||
-          a.prio.localeCompare(b.prio, "fr") ||
-          b.points.length - a.points.length ||
-          a.nom.localeCompare(b.nom, "fr"),
+        (groupeA, groupeB) =>
+          (groupeA.g == null) - (groupeB.g == null) ||
+          groupeA.prio.localeCompare(groupeB.prio, "fr") ||
+          groupeB.points.length - groupeA.points.length ||
+          groupeA.nom.localeCompare(groupeB.nom, "fr"),
       );
   }
-  const applicables = (points) => points.filter((x) => modeDe(x) === "auto" && etatDe(x) === "a_traiter");
-  function groupeHtml(G) {
-    const k = applicables(G.points).length;
-    return `<li class="fv-groupe"><div class="fv-groupe-tete"><strong>${esc(G.nom)}</strong> <span class="meta">${nf(G.points.length)} point(s)${k ? ` · ${k} applicable(s) d'un clic` : ""}</span>
-      ${G.g != null ? `<button type="button" class="lien" data-fv-groupe="${G.g}" data-act="ouvrir">Ouvrir l'établissement et ses points</button>` : ""}
-      ${k > 1 ? `<button type="button" data-fv-groupe="${G.g == null ? "" : G.g}" data-act="lot">Accepter les ${k} applicables</button>` : ""}</div>
-      <ul class="qa-liste">${G.points.map((x) => itemHtml(x, false)).join("")}</ul></li>`;
+  const applicables = (points) => points.filter((ligne) => modeDe(ligne) === "auto" && etatDe(ligne) === "a_traiter");
+  function groupeHtml(groupe) {
+    const k = applicables(groupe.points).length;
+    return `<li class="fv-groupe"><div class="fv-groupe-tete"><strong>${esc(groupe.nom)}</strong> <span class="meta">${formaterNombre(groupe.points.length)} point(s)${k ? ` · ${k} applicable(s) d'un clic` : ""}</span>
+      ${groupe.g != null ? `<button type="button" class="lien" data-fv-groupe="${groupe.g}" data-act="ouvrir">Ouvrir l'établissement et ses points</button>` : ""}
+      ${k > 1 ? `<button type="button" data-fv-groupe="${groupe.g == null ? "" : groupe.g}" data-act="lot">Accepter les ${k} applicables</button>` : ""}</div>
+      <ul class="qa-liste">${groupe.points.map((ligne) => itemHtml(ligne, false)).join("")}</ul></li>`;
   }
   // tous les points à traiter d'un établissement, appliqués ensemble (aperçu avant écriture)
-  async function accepterGroupe(g, dansBandeau) {
-    const l = applicables(fv.lignes.filter((x) => x.groupe === g));
-    if (!l.length) return;
-    const n = new Map();
-    l.forEach((x) => n.set(x.action.op, (n.get(x.action.op) || 0) + 1));
+  async function accepterGroupe(groupe, dansBandeau) {
+    const lignesApplicables = applicables(file.lignes.filter((ligne) => ligne.groupe === groupe));
+    if (!lignesApplicables.length) return;
+    const parOperation = new Map();
+    lignesApplicables.forEach((ligne) =>
+      parOperation.set(ligne.action.op, (parOperation.get(ligne.action.op) || 0) + 1),
+    );
     if (
       !confirm(
-        `${nomGroupe(g)} : accepter et appliquer ${nf(l.length)} point(s) (${[...n].map(([op, k]) => `${nf(k)} ${OPS[op]}`).join(", ")}) ?`,
+        `${nomGroupe(groupe)} : accepter et appliquer ${formaterNombre(lignesApplicables.length)} point(s) (${[...parOperation].map(([operation, k]) => `${formaterNombre(k)} ${OPS[operation]}`).join(", ")}) ?`,
       )
     )
       return;
-    await appliquer(l, {}, dansBandeau);
+    await appliquer(lignesApplicables, {}, dansBandeau);
   }
 
   // champs et boutons d'un point (liste ou bandeau)
-  function lierItem(racine, l, dansBandeau) {
-    racine.querySelectorAll("[data-fvl]").forEach((e) =>
-      e.addEventListener("change", async () => {
-        const k = e.dataset.fvl,
-          v = e.value.trim();
-        if (v === l[k]) return;
+  function lierItem(racine, ligne, dansBandeau) {
+    racine.querySelectorAll("[data-fvl]").forEach((champ) =>
+      champ.addEventListener("change", async () => {
+        const k = champ.dataset.fvl,
+          valeur = champ.value.trim();
+        if (valeur === ligne[k]) return;
         try {
-          await ecrire([["UpdateRecord", fv.table, l.rid, { [fv.cols[k] || (await colonneTexte(k))]: v }]]);
-          l[k] = v;
+          await ecrire([
+            ["UpdateRecord", file.table, ligne.rid, { [file.cols[k] || (await colonneTexte(k))]: valeur }],
+          ]);
+          ligne[k] = valeur;
         } catch (err) {
           dire(`Non enregistré : ${err.message || err}`, "err");
         }
       }),
     );
-    racine.querySelectorAll("[data-fv]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        const k = b.dataset.fv,
+    racine.querySelectorAll("[data-fv]").forEach((bouton) =>
+      bouton.addEventListener("click", async () => {
+        const k = bouton.dataset.fv,
           vals = {};
-        racine.querySelectorAll("[data-fvl]").forEach((e) => {
-          vals[e.dataset.fvl] = e.value.trim();
+        racine.querySelectorAll("[data-fvl]").forEach((champ) => {
+          vals[champ.dataset.fvl] = champ.value.trim();
         });
-        Object.assign(l, vals);
+        Object.assign(ligne, vals);
         if (k === "ouvrir") {
-          ouvrir(l);
+          ouvrir(ligne);
           return;
         }
-        if (k === "accepter") await appliquer([l], {}, dansBandeau);
-        else await decider(l, k === "fait" ? "Accepter" : k === "refuser" ? "Refuser" : "Reporter", dansBandeau);
+        if (k === "accepter") await appliquer([ligne], {}, dansBandeau);
+        else await decider(ligne, k === "fait" ? "Accepter" : k === "refuser" ? "Refuser" : "Reporter", dansBandeau);
       }),
     );
   }
@@ -695,8 +763,8 @@
   const ecrire = async (acts) => {
     for (let k = 0; k < acts.length; k += 400) await grist.docApi.applyUserActions(acts.slice(k, k + 400));
   };
-  const decrire = (a) =>
-    `${a[0]} ${a[1]}${typeof a[2] === "number" ? ` ligne ${a[2]}` : ""}${a[3] && typeof a[3] === "object" && !Array.isArray(a[3]) ? ` (${Object.keys(a[3]).join(", ")})` : ""}`;
+  const decrire = (action) =>
+    `${action[0]} ${action[1]}${typeof action[2] === "number" ? ` ligne ${action[2]}` : ""}${action[3] && typeof action[3] === "object" && !Array.isArray(action[3]) ? ` (${Object.keys(action[3]).join(", ")})` : ""}`;
   // écriture d'un point : d'un bloc, sinon action par action (mises à jour idempotentes) ; l'erreur nomme l'action refusée
   async function ecrireDetaille(acts) {
     try {
@@ -704,36 +772,38 @@
     } catch (err) {
       if (acts.length < 2)
         throw new Error(`${err.message || err}${acts.length ? ` — action refusée : ${decrire(acts[0])}` : ""}`);
-      for (const a of acts) {
+      for (const action of acts) {
         try {
-          await grist.docApi.applyUserActions([a]);
-        } catch (e) {
-          throw new Error(`${e.message || e} — action refusée : ${decrire(a)}`);
+          await grist.docApi.applyUserActions([action]);
+        } catch (erreur) {
+          throw new Error(`${erreur.message || erreur} — action refusée : ${decrire(action)}`);
         }
       }
     }
   }
-  const choixDe = (c) => {
+  const choixDe = (colonne) => {
     try {
-      return (JSON.parse(c.widgetOptions || "{}").choices || []).map(String);
+      return (JSON.parse(colonne.widgetOptions || "{}").choices || []).map(String);
     } catch (_) {
       return [];
     }
   };
   async function etendreChoix(table, colId, valeurs) {
-    const c = (await H.S.lireMeta())[table].colonnes[colId];
-    if (!c || !/^Choice/.test(c.type)) return;
-    const ch = choixDe(c),
-      manque = valeurs.filter((v) => v != null && v !== "" && !ch.includes(String(v)));
+    const colonne = (await hoteActuel.S.lireMeta())[table].colonnes[colId];
+    if (!colonne || !/^Choice/.test(colonne.type)) return;
+    const choixExistants = choixDe(colonne),
+      manque = valeurs.filter((valeur) => valeur != null && valeur !== "" && !choixExistants.includes(String(valeur)));
     if (!manque.length) return;
-    let wo = {};
+    let optionsWidget = {};
     try {
-      wo = JSON.parse(c.widgetOptions || "{}");
+      optionsWidget = JSON.parse(colonne.widgetOptions || "{}");
     } catch (_) {
       /* options illisibles */
     }
-    wo.choices = [...ch, ...manque.map(String)];
-    await grist.docApi.applyUserActions([["ModifyColumn", table, colId, { widgetOptions: JSON.stringify(wo) }]]);
+    optionsWidget.choices = [...choixExistants, ...manque.map(String)];
+    await grist.docApi.applyUserActions([
+      ["ModifyColumn", table, colId, { widgetOptions: JSON.stringify(optionsWidget) }],
+    ]);
   }
   async function colonneTexte(k) {
     const def = {
@@ -742,56 +812,56 @@
       commentaire: ["Commentaire", "Commentaire"],
     }[k];
     await grist.docApi.applyUserActions([
-      ["AddColumn", fv.table, def[0], { type: "Text", isFormula: false, label: def[1], untieColIdFromLabel: true }],
+      ["AddColumn", file.table, def[0], { type: "Text", isFormula: false, label: def[1], untieColIdFromLabel: true }],
     ]);
-    fv.meta = await H.S.lireMeta();
-    fv.cols = colsDe(fv.meta[fv.table]);
-    return fv.cols[k];
+    file.meta = await hoteActuel.S.lireMeta();
+    file.cols = colsDe(file.meta[file.table]);
+    return file.cols[k];
   }
   // première décision : colonnes de décision, « Vérifié par » et date en formules de déclenchement sur la décision
   async function preparer() {
-    if (fv.pret) return;
-    for (const k of ["decision", "valeur", "commentaire"]) if (!fv.cols[k]) await colonneTexte(k);
+    if (file.pret) return;
+    for (const k of ["decision", "valeur", "commentaire"]) if (!file.cols[k]) await colonneTexte(k);
     // Grist refuse recalcDeps dans AddColumn / ModifyColumn (« AssertionError ») : colonnes créées d'abord, puis formule de
     // déclenchement posée sur la métadonnée de la colonne (_grist_Tables_column), comme le fait Grist lui-même
-    const t = fv.table;
+    const table = file.table;
     try {
-      let tm = fv.meta[t];
-      const cd = fv.cols.date && tm.colonnes[fv.cols.date];
+      let metaTable = file.meta[table];
+      const colonneDate = file.cols.date && metaTable.colonnes[file.cols.date];
       const defs = [
-        ["par", "Verifie_par", "Vérifié par", "Text", "user.Name", (c) => /^(Text|Any)/.test(c.type)],
+        ["par", "Verifie_par", "Vérifié par", "Text", "user.Name", (colonne) => /^(Text|Any)/.test(colonne.type)],
         [
           "date",
           "Date",
           "Date",
           "Date",
-          cd && /^DateTime/.test(cd.type) ? "NOW()" : "TODAY()",
-          (c) => /^Date/.test(c.type),
+          colonneDate && /^DateTime/.test(colonneDate.type) ? "NOW()" : "TODAY()",
+          (colonne) => /^Date/.test(colonne.type),
         ],
       ];
       const ajouts = defs
-        .filter(([k]) => !fv.cols[k])
+        .filter(([k]) => !file.cols[k])
         .map(([, id, label, type]) => [
           "AddColumn",
-          t,
+          table,
           id,
           { type, isFormula: false, label, untieColIdFromLabel: true },
         ]);
       if (ajouts.length) {
         await grist.docApi.applyUserActions(ajouts);
-        fv.meta = await H.S.lireMeta();
-        fv.cols = colsDe(fv.meta[t]);
-        tm = fv.meta[t];
+        file.meta = await hoteActuel.S.lireMeta();
+        file.cols = colsDe(file.meta[table]);
+        metaTable = file.meta[table];
       }
-      const dep = ["L", tm.colonnes[fv.cols.decision].ref],
+      const dep = ["L", metaTable.colonnes[file.cols.decision].ref],
         maj = [];
       for (const [k, , , , formule, typeOk] of defs) {
-        const c = fv.cols[k] && tm.colonnes[fv.cols[k]];
-        if (c && !c.isFormula && !c.formula && typeOk(c))
+        const colonne = file.cols[k] && metaTable.colonnes[file.cols[k]];
+        if (colonne && !colonne.isFormula && !colonne.formula && typeOk(colonne))
           maj.push([
             "UpdateRecord",
             "_grist_Tables_column",
-            c.ref,
+            colonne.ref,
             { formula: formule, recalcWhen: 0, recalcDeps: dep },
           ]);
       }
@@ -803,35 +873,41 @@
         "err",
       );
     }
-    if (fv.cols.decision) await etendreChoix(t, fv.cols.decision, ["Accepter", "Refuser", "Modifier", "Reporter"]);
-    if (fv.statutEcrit) await etendreChoix(t, fv.cols.statut, ["À traiter", "Traité"]);
-    fv.meta = await H.S.lireMeta();
-    fv.cols = colsDe(fv.meta[t]);
-    const c2 = fv.cols.date && fv.meta[t].colonnes[fv.cols.date];
-    fv.dateEcrite = !!(c2 && !c2.isFormula && !c2.formula); // colonne Date en texte : date écrite par le widget
-    fv.pret = true;
+    if (file.cols.decision)
+      await etendreChoix(table, file.cols.decision, ["Accepter", "Refuser", "Modifier", "Reporter"]);
+    if (file.statutEcrit) await etendreChoix(table, file.cols.statut, ["À traiter", "Traité"]);
+    file.meta = await hoteActuel.S.lireMeta();
+    file.cols = colsDe(file.meta[table]);
+    const colonneDateFinale = file.cols.date && file.meta[table].colonnes[file.cols.date];
+    file.dateEcrite = !!(colonneDateFinale && !colonneDateFinale.isFormula && !colonneDateFinale.formula); // colonne Date en texte : date écrite par le widget
+    file.pret = true;
   }
-  function champsDecision(l, decision) {
-    const c = fv.cols,
-      f = { [c.decision]: decision };
-    if (fv.statutEcrit)
-      f[c.statut] =
-        decision === "Reporter" ? (etatDe(l) === "traites" || !l.statut ? "À traiter" : l.statut) : "Traité";
-    if (fv.dateEcrite) f[c.date] = new Date().toISOString().slice(0, 10);
-    if (l.valeur && c.valeur && decision !== "Refuser" && decision !== "Reporter") f[c.valeur] = l.valeur;
-    if (c.commentaire) f[c.commentaire] = l.commentaire || "";
-    return f;
+  function champsDecision(ligne, decision) {
+    const colonnes = file.cols,
+      champs = { [colonnes.decision]: decision };
+    if (file.statutEcrit)
+      champs[colonnes.statut] =
+        decision === "Reporter"
+          ? etatDe(ligne) === "traites" || !ligne.statut
+            ? "À traiter"
+            : ligne.statut
+          : "Traité";
+    if (file.dateEcrite) champs[colonnes.date] = new Date().toISOString().slice(0, 10);
+    if (ligne.valeur && colonnes.valeur && decision !== "Refuser" && decision !== "Reporter")
+      champs[colonnes.valeur] = ligne.valeur;
+    if (colonnes.commentaire) champs[colonnes.commentaire] = ligne.commentaire || "";
+    return champs;
   }
-  async function decider(l, decision, dansBandeau) {
+  async function decider(ligne, decision, dansBandeau) {
     if (enCours) return;
     enCours = true;
     try {
       await preparer();
-      if (decision === "Accepter" && l.valeur && l.action == null) decision = "Modifier";
-      await ecrire([["UpdateRecord", fv.table, l.rid, champsDecision(l, decision)]]);
-      coches.delete(l.rid);
+      if (decision === "Accepter" && ligne.valeur && ligne.action == null) decision = "Modifier";
+      await ecrire([["UpdateRecord", file.table, ligne.rid, champsDecision(ligne, decision)]]);
+      coches.delete(ligne.rid);
       await apresEcriture(
-        `${l.vid} : ${decision === "Reporter" ? "reporté" : decision === "Refuser" ? "refusé" : "décision enregistrée"}.`,
+        `${ligne.vid} : ${decision === "Reporter" ? "reporté" : decision === "Refuser" ? "refusé" : "décision enregistrée"}.`,
         dansBandeau,
         "ok",
       );
@@ -840,65 +916,75 @@
     }
     enCours = false;
   }
-  async function apresEcriture(msg, dansBandeau, cl) {
+  async function apresEcriture(msg, dansBandeau, classe) {
     await charger();
     if (dansBandeau) {
       // bandeau d'un établissement : point suivant (dans l'ordre affiché) tant qu'il lui reste des points à traiter
-      const g = bandeauG ? bandeauG.groupe : null,
+      const groupe = bandeauG ? bandeauG.groupe : null,
         ordre = bandeauG ? bandeauG.ordre : [],
         i = bandeauG ? ordre.indexOf(bandeauG.courant) : -1;
-      const reste = (r) => {
-        const x = fv.lignes.find((y) => y.rid === r);
-        return !!x && x.groupe === g && etatDe(x) === "a_traiter";
+      const reste = (identifiant) => {
+        const ligneRestante = file.lignes.find((ligne) => ligne.rid === identifiant);
+        return !!ligneRestante && ligneRestante.groupe === groupe && etatDe(ligneRestante) === "a_traiter";
       };
       const suivant = [...ordre.slice(i + 1), ...ordre.slice(0, Math.max(i, 0))].find(reste);
-      if (g != null && (suivant != null || fv.lignes.some((x) => x.groupe === g && etatDe(x) === "a_traiter")))
-        bandeauGroupe(g, suivant ?? null);
+      if (
+        groupe != null &&
+        (suivant != null || file.lignes.some((ligne) => ligne.groupe === groupe && etatDe(ligne) === "a_traiter"))
+      )
+        bandeauGroupe(groupe, suivant ?? null);
       else fermerBandeau();
     }
     dessiner();
-    dire(msg, cl);
+    dire(msg, classe);
   }
 
   /* ---------- application au référentiel ---------- */
   function colChamp(table, champ) {
-    const tm = fv.meta[table];
-    if (!tm) return null;
+    const metaTable = file.meta[table];
+    if (!metaTable) return null;
     const k = cle(champ);
-    return Object.values(tm.colonnes).find((c) => !c.isFormula && (cle(c.colId) === k || cle(c.label) === k)) || null;
+    return (
+      Object.values(metaTable.colonnes).find(
+        (colonne) => !colonne.isFormula && (cle(colonne.colId) === k || cle(colonne.label) === k),
+      ) || null
+    );
   }
-  const colRe = (table, re, type) => {
-    const tm = fv.meta[table];
-    return tm
-      ? (Object.values(tm.colonnes).find((c) => !c.isFormula && re.test(c.colId) && (!type || c.type === type)) || {})
-          .colId || null
+  const colRe = (table, motif, type) => {
+    const metaTable = file.meta[table];
+    return metaTable
+      ? (
+          Object.values(metaTable.colonnes).find(
+            (colonne) => !colonne.isFormula && motif.test(colonne.colId) && (!type || colonne.type === type),
+          ) || {}
+        ).colId || null
       : null;
   };
   // colonnes nécessaires aux actions choisies, créées si besoin (État, Remplacé par, Siège, Niveau, rattachement, champ d'une mise à jour)
   async function assurerColonnes(lignes) {
-    const ctx = H.ctx(),
-      tE = ctx.tEtab,
+    const ctx = hoteActuel.ctx(),
+      tableEtab = ctx.tEtab,
       acts = [],
-      ops = new Set(lignes.map((l) => l.action.op)),
-      aj = (t, id, label, type) =>
-        acts.push(["AddColumn", t, id, { type, isFormula: false, label, untieColIdFromLabel: true }]);
-    if (ops.has("retirer") && !ctx.ce.etat) aj(tE, "Etat", "État", "Text");
-    if (ops.has("retirer") && !colRe(tE, /^remplace_?par$/i, `Ref:${tE}`))
-      aj(tE, "Remplace_par", "Remplacé par", `Ref:${tE}`);
+      ops = new Set(lignes.map((ligne) => ligne.action.op)),
+      ajouterColonne = (table, id, label, type) =>
+        acts.push(["AddColumn", table, id, { type, isFormula: false, label, untieColIdFromLabel: true }]);
+    if (ops.has("retirer") && !ctx.ce.etat) ajouterColonne(tableEtab, "Etat", "État", "Text");
+    if (ops.has("retirer") && !colRe(tableEtab, /^remplace_?par$/i, `Ref:${tableEtab}`))
+      ajouterColonne(tableEtab, "Remplace_par", "Remplacé par", `Ref:${tableEtab}`);
     if ((ops.has("composante") || ops.has("rattachement")) && !ctx.ce.ratt)
-      aj(tE, "Rattachement", "Établissement de rattachement", `Ref:${tE}`);
-    if (ops.has("composante") && !ctx.ce.niveau) aj(tE, "Niveau", "Niveau", "Choice");
-    if (ops.has("siege") && ctx.tSites && !colRe(tE, /^siege$/i, `Ref:${ctx.tSites}`))
-      aj(tE, "Siege", "Siège", `Ref:${ctx.tSites}`);
+      ajouterColonne(tableEtab, "Rattachement", "Établissement de rattachement", `Ref:${tableEtab}`);
+    if (ops.has("composante") && !ctx.ce.niveau) ajouterColonne(tableEtab, "Niveau", "Niveau", "Choice");
+    if (ops.has("siege") && ctx.tSites && !colRe(tableEtab, /^siege$/i, `Ref:${ctx.tSites}`))
+      ajouterColonne(tableEtab, "Siege", "Siège", `Ref:${ctx.tSites}`);
     if (ops.has("campus")) {
       if (!ctx.tSites) throw new Error("référentiel des sites absent : un campus regroupe des sites");
-      let tC = tableCampus();
-      if (!tC) {
-        tC = fv.meta.Campus ? "Campus_ESR" : "Campus";
+      let nomTableCampus = tableCampus();
+      if (!nomTableCampus) {
+        nomTableCampus = file.meta.Campus ? "Campus_ESR" : "Campus";
         await grist.docApi.applyUserActions([
           [
             "AddTable",
-            tC,
+            nomTableCampus,
             [
               ["Campus_ID", "Text"],
               ["Nom", "Text"],
@@ -910,43 +996,52 @@
             ].map(([id, type]) => ({ id, type, isFormula: false })),
           ],
         ]);
-        fv.meta = await H.S.lireMeta();
+        file.meta = await hoteActuel.S.lireMeta();
       }
-      if (!colRe(ctx.tSites, /^campus$/i)) aj(ctx.tSites, "Campus", "Campus", `Ref:${tC}`);
+      if (!colRe(ctx.tSites, /^campus$/i)) ajouterColonne(ctx.tSites, "Campus", "Campus", `Ref:${nomTableCampus}`);
     }
-    for (const l of lignes) {
-      const a = l.action;
-      if (a.op !== "maj") continue;
-      const t = a.objet === "site" ? ctx.tSites : tE;
-      if (t && !colChamp(t, a.champ) && !acts.some((x) => x[1] === t && cle(x[3].label) === cle(a.champ)))
-        aj(
-          t,
-          cle(a.champ).replace(/^./, (x) => x.toUpperCase()),
-          a.champ,
-          typeof a.valeur === "boolean" ? "Bool" : "Text",
+    for (const ligne of lignes) {
+      const action = ligne.action;
+      if (action.op !== "maj") continue;
+      const table = action.objet === "site" ? ctx.tSites : tableEtab;
+      if (
+        table &&
+        !colChamp(table, action.champ) &&
+        !acts.some((acte) => acte[1] === table && cle(acte[3].label) === cle(action.champ))
+      )
+        ajouterColonne(
+          table,
+          cle(action.champ).replace(/^./, (caractere) => caractere.toUpperCase()),
+          action.champ,
+          typeof action.valeur === "boolean" ? "Bool" : "Text",
         );
     }
     if (acts.length) {
       await grist.docApi.applyUserActions(acts);
-      await H.relire();
-      fv.meta = await H.S.lireMeta();
+      await hoteActuel.relire();
+      file.meta = await hoteActuel.S.lireMeta();
     }
   }
   // table des campus : une colonne Campus_ID (ou « Campus ID »)
   const tableCampus = () =>
-    Object.keys(fv.meta).find(
-      (t) =>
-        !t.startsWith("_grist") && Object.values(fv.meta[t].colonnes).some((c) => /^campus_?id$/i.test(cle(c.colId))),
+    Object.keys(file.meta).find(
+      (identifiantTable) =>
+        !identifiantTable.startsWith("_grist") &&
+        Object.values(file.meta[identifiantTable].colonnes).some((colonne) => /^campus_?id$/i.test(cle(colonne.colId))),
     ) || null;
   // campus : lignes créées avant les autres écritures (leur identifiant de ligne sert aux références des sites)
-  async function preparerCampus(lignes, rS, erreurs) {
-    const lc = lignes.filter((l) => l.action.op === "campus"),
+  async function preparerCampus(lignes, resoudreSite, erreurs) {
+    const lignesCampus = lignes.filter((ligne) => ligne.action.op === "campus"),
       out = new Map();
-    if (!lc.length) return out;
-    const tC = tableCampus(),
-      tm = fv.meta[tC],
-      col = (re) => (Object.values(tm.colonnes).find((c) => !c.isFormula && re.test(cle(c.colId))) || {}).colId || null;
-    const cc = {
+    if (!lignesCampus.length) return out;
+    const nomTableCampus = tableCampus(),
+      metaTable = file.meta[nomTableCampus],
+      col = (motif) =>
+        (
+          Object.values(metaTable.colonnes).find((colonne) => !colonne.isFormula && motif.test(cle(colonne.colId))) ||
+          {}
+        ).colId || null;
+    const colonnesCampus = {
       id: col(/^campus_?id$/),
       nom: col(/^nom/),
       type: col(/^type$/),
@@ -955,235 +1050,267 @@
       lon: col(/^lon/),
       surface: col(/^surface/),
     };
-    const d = await grist.docApi.fetchTable(tC),
-      parCode = new Map((d[cc.id] || []).map((k, i) => [String(k ?? "").trim(), d.id[i]]));
+    const donnees = await grist.docApi.fetchTable(nomTableCampus),
+      parCode = new Map((donnees[colonnesCampus.id] || []).map((k, i) => [String(k ?? "").trim(), donnees.id[i]]));
     const nouveaux = [],
       maj = [];
-    for (const l of lc) {
-      const a = l.action;
+    for (const ligne of lignesCampus) {
+      const action = ligne.action;
       try {
-        const nom = l.valeur || (a.nomAPreciser ? "" : a.nom);
+        const nom = ligne.valeur || (action.nomAPreciser ? "" : action.nom);
         if (!nom) throw new Error("saisissez le nom du campus (valeur retenue)");
-        const sitesL = (a.sites || []).map(rS);
-        const f = { [cc.id]: a.id };
-        if (cc.nom) f[cc.nom] = nom;
-        if (cc.type && a.type) f[cc.type] = a.type;
-        if (cc.commune && a.commune) f[cc.commune] = a.commune;
-        if (cc.lat && a.lat != null) f[cc.lat] = a.lat;
-        if (cc.lon && a.lon != null) f[cc.lon] = a.lon;
-        if (cc.surface && a.surface != null) f[cc.surface] = a.surface;
-        const r = parCode.get(a.id);
-        if (r != null) maj.push(["UpdateRecord", tC, r, f]);
-        else nouveaux.push({ l, f });
-        out.set(l.rid, { code: a.id, ligne: r, sites: sitesL });
+        const sitesL = (action.sites || []).map(resoudreSite);
+        const champs = { [colonnesCampus.id]: action.id };
+        if (colonnesCampus.nom) champs[colonnesCampus.nom] = nom;
+        if (colonnesCampus.type && action.type) champs[colonnesCampus.type] = action.type;
+        if (colonnesCampus.commune && action.commune) champs[colonnesCampus.commune] = action.commune;
+        if (colonnesCampus.lat && action.lat != null) champs[colonnesCampus.lat] = action.lat;
+        if (colonnesCampus.lon && action.lon != null) champs[colonnesCampus.lon] = action.lon;
+        if (colonnesCampus.surface && action.surface != null) champs[colonnesCampus.surface] = action.surface;
+        const ligneExistante = parCode.get(action.id);
+        if (ligneExistante != null) maj.push(["UpdateRecord", nomTableCampus, ligneExistante, champs]);
+        else nouveaux.push({ l: ligne, f: champs });
+        out.set(ligne.rid, { code: action.id, ligne: ligneExistante, sites: sitesL });
       } catch (err) {
-        erreurs.push({ l, msg: err.message || String(err) });
-        l._erreur = true;
+        erreurs.push({ l: ligne, msg: err.message || String(err) });
+        ligne._erreur = true;
       }
     }
     if (nouveaux.length) {
-      const rv = await grist.docApi.applyUserActions(nouveaux.map((x) => ["AddRecord", tC, null, x.f]));
-      nouveaux.forEach((x, k) => {
-        out.get(x.l.rid).ligne = rv && rv.retValues ? rv.retValues[k] : null;
+      const resultat = await grist.docApi.applyUserActions(
+        nouveaux.map((nouveau) => ["AddRecord", nomTableCampus, null, nouveau.f]),
+      );
+      nouveaux.forEach((nouveau, k) => {
+        out.get(nouveau.l.rid).ligne = resultat && resultat.retValues ? resultat.retValues[k] : null;
       });
     }
     if (maj.length) await grist.docApi.applyUserActions(maj);
     return out;
   }
-  const convertir = (c, v) => {
-    if (!c) return v;
-    if (c.type === "Bool") return typeof v === "boolean" ? v : !/^(non|faux|false|0|)$/i.test(String(v).trim());
-    if (/^(Numeric|Int)$/.test(c.type)) {
-      const n = parseFloat(String(v).replace(",", "."));
-      return isNaN(n) ? v : n;
+  const convertir = (colonne, valeur) => {
+    if (!colonne) return valeur;
+    if (colonne.type === "Bool")
+      return typeof valeur === "boolean" ? valeur : !/^(non|faux|false|0|)$/i.test(String(valeur).trim());
+    if (/^(Numeric|Int)$/.test(colonne.type)) {
+      const nombre = parseFloat(String(valeur).replace(",", "."));
+      return isNaN(nombre) ? valeur : nombre;
     }
-    return typeof v === "boolean" ? (v ? "Oui" : "Non") : v;
+    return typeof valeur === "boolean" ? (valeur ? "Oui" : "Non") : valeur;
   };
   // actions Grist pour une liste de points ; surcharge : { site, lat, lon } choisis dans le bandeau
   async function preparerActions(lignes, surcharge = {}) {
-    const ctx = H.ctx(),
-      I = fv.idx,
-      ce = ctx.ce,
-      cs = ctx.cols || {},
-      tE = ctx.tEtab,
-      tS = ctx.tSites;
-    const rE = (code) => {
-      const r = I.etab.get(code);
-      if (r == null) throw new Error(`${code} absent du référentiel des établissements`);
-      return r;
+    const ctx = hoteActuel.ctx(),
+      indexCodes = file.idx,
+      colonnesEtab = ctx.ce,
+      colonnesSites = ctx.cols || {},
+      tableEtab = ctx.tEtab,
+      tableSites = ctx.tSites;
+    const resoudreEtab = (code) => {
+      const identifiant = indexCodes.etab.get(code);
+      if (identifiant == null) throw new Error(`${code} absent du référentiel des établissements`);
+      return identifiant;
     };
-    const rS = (code) => {
-      const r = I.site.get(code);
-      if (r == null) throw new Error(`${code} absent du référentiel des sites`);
-      return r;
+    const resoudreSite = (code) => {
+      const identifiant = indexCodes.site.get(code);
+      if (identifiant == null) throw new Error(`${code} absent du référentiel des sites`);
+      return identifiant;
     };
     const champsE = new Map(),
       champsS = new Map(),
       vers = new Map(),
       choix = [],
-      ok = [],
+      acceptees = [],
       erreurs = [];
     let absents = 0;
-    const maj = (m, rid, f) => m.set(rid, Object.assign(m.get(rid) || {}, f));
-    const cRemp = colRe(tE, /^remplace_?par$/i, `Ref:${tE}`),
-      cSiege = tS ? colRe(tE, /^siege$/i, `Ref:${tS}`) : null;
-    const campus = await preparerCampus(lignes, rS, erreurs),
-      cCampus = tS
-        ? fv.meta[tS] && Object.values(fv.meta[tS].colonnes).find((c) => !c.isFormula && /^campus$/i.test(c.colId))
+    const maj = (modifs, rid, champs) => modifs.set(rid, Object.assign(modifs.get(rid) || {}, champs));
+    const cRemp = colRe(tableEtab, /^remplace_?par$/i, `Ref:${tableEtab}`),
+      cSiege = tableSites ? colRe(tableEtab, /^siege$/i, `Ref:${tableSites}`) : null;
+    const campus = await preparerCampus(lignes, resoudreSite, erreurs),
+      cCampus = tableSites
+        ? file.meta[tableSites] &&
+          Object.values(file.meta[tableSites].colonnes).find(
+            (colonne) => !colonne.isFormula && /^campus$/i.test(colonne.colId),
+          )
         : null;
-    for (const l of lignes) {
-      const a = { ...l.action, ...surcharge };
-      if (l._erreur) {
-        delete l._erreur;
+    for (const ligne of lignes) {
+      const action = { ...ligne.action, ...surcharge };
+      if (ligne._erreur) {
+        delete ligne._erreur;
         continue;
       }
       try {
-        if (a.op === "composante" || a.op === "rattachement") {
-          const r = rE(a.id),
-            p = rE(a.parent);
-          if (r === p) throw new Error("rattachement à soi-même");
-          const f = { [ce.ratt]: p };
-          if (a.op === "composante" && ce.niveau) {
-            f[ce.niveau] = "Composante interne";
-            choix.push([tE, ce.niveau, "Composante interne"]);
+        if (action.op === "composante" || action.op === "rattachement") {
+          const etablissement = resoudreEtab(action.id),
+            parent = resoudreEtab(action.parent);
+          if (etablissement === parent) throw new Error("rattachement à soi-même");
+          const champs = { [colonnesEtab.ratt]: parent };
+          if (action.op === "composante" && colonnesEtab.niveau) {
+            champs[colonnesEtab.niveau] = "Composante interne";
+            choix.push([tableEtab, colonnesEtab.niveau, "Composante interne"]);
           }
-          maj(champsE, r, f);
-        } else if (a.op === "retirer" && !I.etab.has(a.id)) {
+          maj(champsE, etablissement, champs);
+        } else if (action.op === "retirer" && !indexCodes.etab.has(action.id)) {
           // ligne jamais importée dans ce référentiel (ajouts Atlas, Annuaire…) : rien à retirer ni à reporter,
           // pourvu que la ligne qui la remplace y soit
-          rE(a.par);
+          resoudreEtab(action.par);
           absents++;
-        } else if (a.op === "retirer") {
-          const r = rE(a.id),
-            p = rE(a.par);
-          if (r === p) throw new Error("remplacée par elle-même");
-          const nom = I.nomE.get(p) || "",
-            f = {
-              [ce.etat]: `Retiré : ${a.resultat ? a.resultat + ", " : ""}remplacé par ${a.par}${nom ? ` (${nom})` : ""}`,
+        } else if (action.op === "retirer") {
+          const etablissement = resoudreEtab(action.id),
+            remplacante = resoudreEtab(action.par);
+          if (etablissement === remplacante) throw new Error("remplacée par elle-même");
+          const nom = indexCodes.nomE.get(remplacante) || "",
+            champs = {
+              [colonnesEtab.etat]: `Retiré : ${action.resultat ? action.resultat + ", " : ""}remplacé par ${action.par}${nom ? ` (${nom})` : ""}`,
             };
-          if (cRemp) f[cRemp] = p;
-          maj(champsE, r, f);
-          vers.set(r, p);
-        } else if (a.op === "siege") {
+          if (cRemp) champs[cRemp] = remplacante;
+          maj(champsE, etablissement, champs);
+          vers.set(etablissement, remplacante);
+        } else if (action.op === "siege") {
           if (!cSiege) throw new Error("référentiel des sites absent");
-          const s = typeof a.site === "number" ? a.site : a.site ? rS(a.site) : null;
-          if (s == null) throw new Error("choisissez le site du siège");
-          maj(champsE, rE(a.id), { [cSiege]: s });
-        } else if (a.op === "position") {
-          const lat = +a.lat,
-            lon = +a.lon;
-          if (a.lat == null || a.lon == null || isNaN(lat) || isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)
+          const site = typeof action.site === "number" ? action.site : action.site ? resoudreSite(action.site) : null;
+          if (site == null) throw new Error("choisissez le site du siège");
+          maj(champsE, resoudreEtab(action.id), { [cSiege]: site });
+        } else if (action.op === "position") {
+          const lat = +action.lat,
+            lon = +action.lon;
+          if (
+            action.lat == null ||
+            action.lon == null ||
+            isNaN(lat) ||
+            isNaN(lon) ||
+            Math.abs(lat) > 90 ||
+            Math.abs(lon) > 180
+          )
             throw new Error("coordonnées à choisir sur la carte");
-          if (a.objet === "site") {
-            if (!cs.lat || !cs.lon) throw new Error("colonnes Latitude / Longitude absentes du référentiel des sites");
-            maj(champsS, rS(a.id), {
-              [cs.lat]: +lat.toFixed(6),
-              [cs.lon]: +lon.toFixed(6),
-              ...(cs.precision
+          if (action.objet === "site") {
+            if (!colonnesSites.lat || !colonnesSites.lon)
+              throw new Error("colonnes Latitude / Longitude absentes du référentiel des sites");
+            maj(champsS, resoudreSite(action.id), {
+              [colonnesSites.lat]: +lat.toFixed(6),
+              [colonnesSites.lon]: +lon.toFixed(6),
+              ...(colonnesSites.precision
                 ? {
-                    [cs.precision]:
+                    [colonnesSites.precision]:
                       surcharge.lat != null ? "Placé sur la carte" : "Coordonnées proposées (file de vérification)",
                   }
                 : {}),
             });
           } else {
-            if (!ce.lat || !ce.lon) throw new Error("colonnes Latitude / Longitude absentes du référentiel");
-            maj(champsE, rE(a.id), { [ce.lat]: +lat.toFixed(6), [ce.lon]: +lon.toFixed(6) });
+            if (!colonnesEtab.lat || !colonnesEtab.lon)
+              throw new Error("colonnes Latitude / Longitude absentes du référentiel");
+            maj(champsE, resoudreEtab(action.id), {
+              [colonnesEtab.lat]: +lat.toFixed(6),
+              [colonnesEtab.lon]: +lon.toFixed(6),
+            });
           }
-        } else if (a.op === "maj") {
-          const t = a.objet === "site" ? tS : tE,
-            c = colChamp(t, a.champ);
-          if (!c) throw new Error(`colonne « ${a.champ} » absente`);
-          const v = l.valeur !== "" && l.valeur != null ? l.valeur : a.valeur;
-          if (v == null || v === "") throw new Error(`choisissez la valeur de « ${a.champ} »`);
-          const val = convertir(c, v);
-          if (/^Choice/.test(c.type)) choix.push([t, c.colId, val]);
-          maj(a.objet === "site" ? champsS : champsE, a.objet === "site" ? rS(a.id) : rE(a.id), { [c.colId]: val });
-        } else if (a.op === "uai") {
-          const c = colChamp(tE, "UAI") || colChamp(tE, "Identifiant(s) UAI");
-          if (!c) throw new Error("colonne UAI absente");
-          const r = rE(a.id),
-            d = await grist.docApi.fetchTable(tE),
-            act = String((d[c.colId] || [])[d.id.indexOf(r)] ?? "").trim();
-          const l2 = act.split(/\s*[,;|]\s*/).filter(Boolean);
-          if (!l2.includes(a.uai)) maj(champsE, r, { [c.colId]: [...l2, a.uai].join(act.includes(";") ? "; " : ", ") });
-        } else if (a.op === "confirmer") {
-          rE(a.id);
-        } else if (a.op === "campus") {
-          const c = campus.get(l.rid);
-          if (!c || c.ligne == null) throw new Error("campus non créé");
-          const v = /^Ref:/.test(cCampus.type) ? c.ligne : c.code;
-          c.sites.forEach((r) => maj(champsS, r, { [cCampus.colId]: v }));
+        } else if (action.op === "maj") {
+          const table = action.objet === "site" ? tableSites : tableEtab,
+            colonne = colChamp(table, action.champ);
+          if (!colonne) throw new Error(`colonne « ${action.champ} » absente`);
+          const valeur = ligne.valeur !== "" && ligne.valeur != null ? ligne.valeur : action.valeur;
+          if (valeur == null || valeur === "") throw new Error(`choisissez la valeur de « ${action.champ} »`);
+          const val = convertir(colonne, valeur);
+          if (/^Choice/.test(colonne.type)) choix.push([table, colonne.colId, val]);
+          maj(
+            action.objet === "site" ? champsS : champsE,
+            action.objet === "site" ? resoudreSite(action.id) : resoudreEtab(action.id),
+            { [colonne.colId]: val },
+          );
+        } else if (action.op === "uai") {
+          const colonne = colChamp(tableEtab, "UAI") || colChamp(tableEtab, "Identifiant(s) UAI");
+          if (!colonne) throw new Error("colonne UAI absente");
+          const etablissement = resoudreEtab(action.id),
+            donnees = await grist.docApi.fetchTable(tableEtab),
+            act = String((donnees[colonne.colId] || [])[donnees.id.indexOf(etablissement)] ?? "").trim();
+          const uaiActuels = act.split(/\s*[,;|]\s*/).filter(Boolean);
+          if (!uaiActuels.includes(action.uai))
+            maj(champsE, etablissement, {
+              [colonne.colId]: [...uaiActuels, action.uai].join(act.includes(";") ? "; " : ", "),
+            });
+        } else if (action.op === "confirmer") {
+          resoudreEtab(action.id);
+        } else if (action.op === "campus") {
+          const campusPoint = campus.get(ligne.rid);
+          if (!campusPoint || campusPoint.ligne == null) throw new Error("campus non créé");
+          const valeur = /^Ref:/.test(cCampus.type) ? campusPoint.ligne : campusPoint.code;
+          campusPoint.sites.forEach((identifiantSite) => maj(champsS, identifiantSite, { [cCampus.colId]: valeur }));
         }
-        ok.push(l);
+        acceptees.push(ligne);
       } catch (err) {
-        erreurs.push({ l, msg: err.message || String(err) });
+        erreurs.push({ l: ligne, msg: err.message || String(err) });
       }
     }
-    for (const [t, col, v] of choix) await etendreChoix(t, col, [v]);
+    for (const [table, col, valeur] of choix) await etendreChoix(table, col, [valeur]);
     const acts = [
-      ...[...champsE].map(([r, f]) => ["UpdateRecord", tE, r, f]),
-      ...[...champsS].map(([r, f]) => ["UpdateRecord", tS, r, f]),
+      ...[...champsE].map(([identifiant, champs]) => ["UpdateRecord", tableEtab, identifiant, champs]),
+      ...[...champsS].map(([identifiant, champs]) => ["UpdateRecord", tableSites, identifiant, champs]),
     ];
     // références vers les lignes retirées : sites, signalements, composantes, Membre de… reportés sur la ligne qui les remplace
     let nRefs = 0;
     if (vers.size) {
-      const refs = await window.References.chercher(fv.meta, tE, new Set(vers.keys()), {
-        exclure: (t, c) => t === tE && c === cRemp,
+      const refs = await window.References.chercher(file.meta, tableEtab, new Set(vers.keys()), {
+        exclure: (table, colonne) => table === tableEtab && colonne === cRemp,
       });
-      const ra = window.References.actions(refs, vers);
-      nRefs = ra.length;
+      const actionsReport = window.References.actions(refs, vers);
+      nRefs = actionsReport.length;
       // site dont la composante devient l'établissement lui-même : composante effacée
-      if (tS && cs.comp) {
-        const siteEtab = new Map(H.sites().map((s) => [s.id, s.etab]));
-        ra.filter((x) => x[1] === tS && cs.etab in x[3]).forEach((x) => siteEtab.set(x[2], x[3][cs.etab]));
-        ra.forEach((x) => {
-          if (x[1] === tS && cs.comp in x[3] && x[3][cs.comp] === siteEtab.get(x[2])) x[3][cs.comp] = 0;
+      if (tableSites && colonnesSites.comp) {
+        const siteEtab = new Map(hoteActuel.sites().map((site) => [site.id, site.etab]));
+        actionsReport
+          .filter((action) => action[1] === tableSites && colonnesSites.etab in action[3])
+          .forEach((action) => siteEtab.set(action[2], action[3][colonnesSites.etab]));
+        actionsReport.forEach((action) => {
+          if (
+            action[1] === tableSites &&
+            colonnesSites.comp in action[3] &&
+            action[3][colonnesSites.comp] === siteEtab.get(action[2])
+          )
+            action[3][colonnesSites.comp] = 0;
         });
       }
-      acts.push(...ra);
+      acts.push(...actionsReport);
     }
-    return { acts, ok, erreurs, nRefs, absents };
+    return { acts, ok: acceptees, erreurs, nRefs, absents };
   }
   // un lot : modifications du référentiel et décisions d'un bloc ; refus de Grist (rien n'a été écrit) : point par point,
   // référentiel puis décision, une action à la fois si besoin, pour écrire ce qui passe et dire ce qui bloque
   async function appliquerLot(lignes, surcharge) {
-    const p = await preparerActions(lignes, surcharge);
-    const decision = (l) => {
-      if (surcharge.site != null && fv.cols.valeur)
-        l.valeur = fv.idx.codeSite.get(surcharge.site) || String(surcharge.site);
-      if (surcharge.lat != null && fv.cols.valeur)
-        l.valeur = `${(+surcharge.lat).toFixed(6)}, ${(+surcharge.lon).toFixed(6)}`;
+    const preparation = await preparerActions(lignes, surcharge);
+    const decision = (ligne) => {
+      if (surcharge.site != null && file.cols.valeur)
+        ligne.valeur = file.idx.codeSite.get(surcharge.site) || String(surcharge.site);
+      if (surcharge.lat != null && file.cols.valeur)
+        ligne.valeur = `${(+surcharge.lat).toFixed(6)}, ${(+surcharge.lon).toFixed(6)}`;
       const modif =
-        (l.action.op === "maj" && l.valeur && String(l.valeur) !== String(l.action.valeur)) ||
-        (l.action.op === "campus" && l.valeur && l.valeur !== l.action.nom);
-      return ["UpdateRecord", fv.table, l.rid, champsDecision(l, modif ? "Modifier" : "Accepter")];
+        (ligne.action.op === "maj" && ligne.valeur && String(ligne.valeur) !== String(ligne.action.valeur)) ||
+        (ligne.action.op === "campus" && ligne.valeur && ligne.valeur !== ligne.action.nom);
+      return ["UpdateRecord", file.table, ligne.rid, champsDecision(ligne, modif ? "Modifier" : "Accepter")];
     };
-    let ok = p.ok,
-      nRefs = p.nRefs;
-    if (!p.ok.length) return { ok: [], erreurs: p.erreurs, nRefs: 0, absents: 0 };
+    let acceptees = preparation.ok,
+      nRefs = preparation.nRefs;
+    if (!preparation.ok.length) return { ok: [], erreurs: preparation.erreurs, nRefs: 0, absents: 0 };
     try {
-      await ecrire([...p.acts, ...p.ok.map(decision)]);
+      await ecrire([...preparation.acts, ...preparation.ok.map(decision)]);
     } catch (err) {
-      ok = [];
+      acceptees = [];
       nRefs = 0;
-      for (const l of p.ok) {
+      for (const ligne of preparation.ok) {
         try {
-          const q = await preparerActions([l], surcharge);
-          if (!q.ok.length) {
-            p.erreurs.push(...q.erreurs);
+          const preparationUnitaire = await preparerActions([ligne], surcharge);
+          if (!preparationUnitaire.ok.length) {
+            preparation.erreurs.push(...preparationUnitaire.erreurs);
             continue;
           }
-          await ecrireDetaille(q.acts);
-          await ecrire([decision(l)]);
-          ok.push(l);
-          nRefs += q.nRefs;
-        } catch (e) {
-          p.erreurs.push({ l, msg: e.message || String(e) });
+          await ecrireDetaille(preparationUnitaire.acts);
+          await ecrire([decision(ligne)]);
+          acceptees.push(ligne);
+          nRefs += preparationUnitaire.nRefs;
+        } catch (erreur) {
+          preparation.erreurs.push({ l: ligne, msg: erreur.message || String(erreur) });
         }
       }
     }
-    return { ok, erreurs: p.erreurs, nRefs, absents: p.absents };
+    return { ok: acceptees, erreurs: preparation.erreurs, nRefs, absents: preparation.absents };
   }
   const TAILLE_LOT = 150;
   async function appliquer(lignes, surcharge, dansBandeau) {
@@ -1199,24 +1326,25 @@
       const bilan = { ok: [], erreurs: [], nRefs: 0, absents: 0 },
         nLots = Math.ceil(lignes.length / TAILLE_LOT);
       for (let k = 0; k < nLots; k++) {
-        if (nLots > 1) dire(`Acceptation en cours : lot ${k + 1} / ${nLots} (${nf(bilan.ok.length)} point(s) écrits)…`);
-        const r = await appliquerLot(lignes.slice(k * TAILLE_LOT, (k + 1) * TAILLE_LOT), surcharge);
-        bilan.ok.push(...r.ok);
-        bilan.erreurs.push(...r.erreurs);
-        bilan.nRefs += r.nRefs;
-        bilan.absents += r.absents;
-        r.ok.forEach((l) => coches.delete(l.rid));
+        if (nLots > 1)
+          dire(`Acceptation en cours : lot ${k + 1} / ${nLots} (${formaterNombre(bilan.ok.length)} point(s) écrits)…`);
+        const resultat = await appliquerLot(lignes.slice(k * TAILLE_LOT, (k + 1) * TAILLE_LOT), surcharge);
+        bilan.ok.push(...resultat.ok);
+        bilan.erreurs.push(...resultat.erreurs);
+        bilan.nRefs += resultat.nRefs;
+        bilan.absents += resultat.absents;
+        resultat.ok.forEach((ligne) => coches.delete(ligne.rid));
       }
       if (!bilan.ok.length && bilan.erreurs.length) {
         dire(`Non appliqué : ${listeErreurs(bilan.erreurs)}.`, "err");
         enCours = false;
         return;
       }
-      await H.relire();
+      await hoteActuel.relire();
       await apresEcriture(
-        `${nf(bilan.ok.length)} point(s) accepté(s) et appliqué(s)${bilan.nRefs ? `, ${nf(bilan.nRefs)} référence(s) reportée(s)` : ""}${bilan.absents ? ` (dont ${nf(bilan.absents)} ligne(s) à retirer absente(s) du référentiel : rien à écrire)` : ""}.` +
+        `${formaterNombre(bilan.ok.length)} point(s) accepté(s) et appliqué(s)${bilan.nRefs ? `, ${formaterNombre(bilan.nRefs)} référence(s) reportée(s)` : ""}${bilan.absents ? ` (dont ${formaterNombre(bilan.absents)} ligne(s) à retirer absente(s) du référentiel : rien à écrire)` : ""}.` +
           (bilan.erreurs.length
-            ? ` Non appliqués (${nf(bilan.erreurs.length)}) : ${listeErreurs(bilan.erreurs)}.`
+            ? ` Non appliqués (${formaterNombre(bilan.erreurs.length)}) : ${listeErreurs(bilan.erreurs)}.`
             : ""),
         dansBandeau && bilan.ok.length > 0,
         bilan.erreurs.length ? "err" : "ok",
@@ -1226,123 +1354,142 @@
     }
     enCours = false;
   }
-  const listeErreurs = (e) =>
-    e
+  const listeErreurs = (erreurs) =>
+    erreurs
       .slice(0, 25)
-      .map((x) => `${x.l.vid} – ${x.l.type} (${x.msg})`)
-      .join(" ; ") + (e.length > 25 ? ` ; et ${nf(e.length - 25)} autre(s)` : "");
+      .map((erreur) => `${erreur.l.vid} – ${erreur.l.type} (${erreur.msg})`)
+      .join(" ; ") + (erreurs.length > 25 ? ` ; et ${formaterNombre(erreurs.length - 25)} autre(s)` : "");
   // tous les points applicables d'un clic qui répondent aux filtres, toutes pages confondues
   async function accepterFiltre() {
-    const l = filtrer().filter((x) => modeDe(x) === "auto" && etatDe(x) === "a_traiter");
-    if (!l.length) return;
-    const n = new Map();
-    l.forEach((x) => n.set(x.action.op, (n.get(x.action.op) || 0) + 1));
+    const lignesApplicables = filtrer().filter((ligne) => modeDe(ligne) === "auto" && etatDe(ligne) === "a_traiter");
+    if (!lignesApplicables.length) return;
+    const parOperation = new Map();
+    lignesApplicables.forEach((ligne) =>
+      parOperation.set(ligne.action.op, (parOperation.get(ligne.action.op) || 0) + 1),
+    );
     const actifs = Object.entries(filtres)
-      .filter(([k, v]) => v && !["etat", "grouper"].includes(k))
-      .map(([k, v]) => `${k === "acad" ? "académie" : k === "q" ? "texte" : k} = ${v}`);
+      .filter(([k, valeur]) => valeur && !["etat", "grouper"].includes(k))
+      .map(([k, valeur]) => `${k === "acad" ? "académie" : k === "q" ? "texte" : k} = ${valeur}`);
     if (
       !confirm(
-        `Accepter et appliquer ${nf(l.length)} point(s), toutes pages confondues${actifs.length ? ` (filtres : ${actifs.join(", ")})` : " (aucun filtre : toute la file)"} :\n${[...n].map(([op, k]) => `- ${nf(k)} ${OPS[op]}`).join("\n")}\n\nLes modifications sont écrites dans le référentiel, par lots de ${TAILLE_LOT} ; les références vers les lignes retirées sont reportées sur la ligne qui les remplace.`,
+        `Accepter et appliquer ${formaterNombre(lignesApplicables.length)} point(s), toutes pages confondues${actifs.length ? ` (filtres : ${actifs.join(", ")})` : " (aucun filtre : toute la file)"} :\n${[...parOperation].map(([operation, k]) => `- ${formaterNombre(k)} ${OPS[operation]}`).join("\n")}\n\nLes modifications sont écrites dans le référentiel, par lots de ${TAILLE_LOT} ; les références vers les lignes retirées sont reportées sur la ligne qui les remplace.`,
       )
     )
       return;
-    await appliquer(l, {}, false);
+    await appliquer(lignesApplicables, {}, false);
   }
   async function accepterLot() {
-    const l = fv.lignes.filter((x) => coches.has(x.rid) && modeDe(x) === "auto" && etatDe(x) !== "traites");
-    if (!l.length) return;
-    const n = new Map();
-    l.forEach((x) => n.set(x.action.op, (n.get(x.action.op) || 0) + 1));
-    const detail = [...n].map(([op, k]) => `${nf(k)} ${OPS[op]}`).join(", ");
+    const lignesApplicables = file.lignes.filter(
+      (ligne) => coches.has(ligne.rid) && modeDe(ligne) === "auto" && etatDe(ligne) !== "traites",
+    );
+    if (!lignesApplicables.length) return;
+    const parOperation = new Map();
+    lignesApplicables.forEach((ligne) =>
+      parOperation.set(ligne.action.op, (parOperation.get(ligne.action.op) || 0) + 1),
+    );
+    const detail = [...parOperation].map(([operation, k]) => `${formaterNombre(k)} ${OPS[operation]}`).join(", ");
     if (
       !confirm(
-        `Accepter et appliquer ${nf(l.length)} point(s) : ${detail} ?\n\nLes modifications sont écrites dans le référentiel ; les références vers les lignes retirées sont reportées sur la ligne qui les remplace.`,
+        `Accepter et appliquer ${formaterNombre(lignesApplicables.length)} point(s) : ${detail} ?\n\nLes modifications sont écrites dans le référentiel ; les références vers les lignes retirées sont reportées sur la ligne qui les remplace.`,
       )
     )
       return;
-    await appliquer(l, {}, false);
+    await appliquer(lignesApplicables, {}, false);
   }
 
   /* ---------- ouvrir un point dans la vue « Établissements et sites » ---------- */
-  function ouvrir(l) {
-    const I = fv.idx,
-      a = l.action || {};
+  function ouvrir(ligne) {
+    const indexCodes = file.idx,
+      action = ligne.action || {};
     // l'établissement du point (tous ses sites sur la carte), puis la carte cadrée sur les objets du point
-    let ok = l.groupe != null && H.ouvrirEtab(l.groupe);
-    const site = /^SITE-/.test(l.objetId)
-      ? l.objetId
-      : a.op === "campus"
-        ? (a.sites || []).find((x) => I.site.has(x))
+    let ouvert = ligne.groupe != null && hoteActuel.ouvrirEtab(ligne.groupe);
+    const site = /^SITE-/.test(ligne.objetId)
+      ? ligne.objetId
+      : action.op === "campus"
+        ? (action.sites || []).find((code) => indexCodes.site.has(code))
         : null; // campus : son premier site
-    if (!ok) ok = !!site && I.site.has(site) && H.ouvrirSite(I.site.get(site));
+    if (!ouvert) ouvert = !!site && indexCodes.site.has(site) && hoteActuel.ouvrirSite(indexCodes.site.get(site));
     // établissement du point ; ligne retirée (plus proposée) : celle qui la remplace, ou celle qu'indique la proposition
-    if (!ok)
-      for (const code of [l.objetId, a.par, a.parent, (/ETAB-[A-Z]{0,2}\d+/.exec(l.proposition) || [])[0]]) {
-        if (code && I.etab.has(code) && H.ouvrirEtab(I.etab.get(code))) {
-          ok = true;
+    if (!ouvert)
+      for (const code of [
+        ligne.objetId,
+        action.par,
+        action.parent,
+        (/ETAB-[A-Z]{0,2}\d+/.exec(ligne.proposition) || [])[0],
+      ]) {
+        if (code && indexCodes.etab.has(code) && hoteActuel.ouvrirEtab(indexCodes.etab.get(code))) {
+          ouvert = true;
           break;
         }
       }
-    if (!ok) {
-      dire(`${l.objetId} : introuvable dans le référentiel (autre référentiel, ou ligne pas encore importée).`, "err");
+    if (!ouvert) {
+      dire(
+        `${ligne.objetId} : introuvable dans le référentiel (autre référentiel, ou ligne pas encore importée).`,
+        "err",
+      );
       return;
     }
-    bandeauGroupe(l.groupe, l.rid);
+    bandeauGroupe(ligne.groupe, ligne.rid);
   }
   // objets d'un point à montrer sur la carte : sites cités (objet, proposition, preuve, action), position de l'établissement,
   // coordonnées proposées
-  function cibles(l) {
-    const I = fv.idx,
-      a = l.action || {},
-      txt = `${l.objetId} ${l.proposition} ${l.preuve}`;
+  function cibles(ligne) {
+    const indexCodes = file.idx,
+      action = ligne.action || {},
+      txt = `${ligne.objetId} ${ligne.proposition} ${ligne.preuve}`;
     const codes = new Set([
       ...(txt.match(/SITE-[A-Z]{0,2}\d+/g) || []),
-      ...(a.sites || []),
-      ...(a.suggestion ? [a.suggestion] : []),
-      ...(typeof a.site === "string" ? [a.site] : []),
+      ...(action.sites || []),
+      ...(action.suggestion ? [action.suggestion] : []),
+      ...(typeof action.site === "string" ? [action.site] : []),
     ]);
-    const sitesR = [...codes].map((c) => I.site.get(c)).filter((x) => x != null),
+    const sitesR = [...codes].map((code) => indexCodes.site.get(code)).filter((identifiant) => identifiant != null),
       etabs = new Set();
     const ids = [
       ...new Set(
-        [...(txt.match(/ETAB-[A-Z]{0,2}\d+/g) || []), a.id, a.parent, a.par].filter((x) => x && /^ETAB-/.test(x)),
+        [...(txt.match(/ETAB-[A-Z]{0,2}\d+/g) || []), action.id, action.parent, action.par].filter(
+          (code) => code && /^ETAB-/.test(code),
+        ),
       ),
     ];
-    if (a.op === "siege" || (a.op === "position" && a.objet !== "site") || !sitesR.length)
-      ids.forEach((c) => {
-        const r = I.etab.get(c);
-        if (r != null) etabs.add(r);
+    if (action.op === "siege" || (action.op === "position" && action.objet !== "site") || !sitesR.length)
+      ids.forEach((code) => {
+        const etablissement = indexCodes.etab.get(code);
+        if (etablissement != null) etabs.add(etablissement);
       });
     const points =
-      a.op === "position" && a.lat != null && a.lon != null
-        ? [{ lat: a.lat, lon: a.lon, libelle: "position proposée" }]
+      action.op === "position" && action.lat != null && action.lon != null
+        ? [{ lat: action.lat, lon: action.lon, libelle: "position proposée" }]
         : [];
-    return { sites: sitesR, etabs: [...etabs], points, codes: [...codes].filter((c) => !I.site.has(c)) };
+    return { sites: sitesR, etabs: [...etabs], points, codes: [...codes].filter((code) => !indexCodes.site.has(code)) };
   }
-  function montrer(l) {
-    const c = cibles(l),
-      sansCoord = H.focaliser ? H.focaliser(c) : [],
-      m = document.getElementById("fv-carte-msg");
-    if (!m) return;
-    const n = c.sites.length + c.etabs.length + c.points.length;
-    m.textContent = !n
+  function montrer(ligne) {
+    const objets = cibles(ligne),
+      sansCoord = hoteActuel.focaliser ? hoteActuel.focaliser(objets) : [],
+      message = document.getElementById("fv-carte-msg");
+    if (!message) return;
+    const nombre = objets.sites.length + objets.etabs.length + objets.points.length;
+    message.textContent = !nombre
       ? "Rien à situer sur la carte pour ce point."
-      : `Sur la carte, entouré en orange : ${n} objet(s)${c.points.length ? " (pointillé : position proposée)" : ""}.` +
+      : `Sur la carte, entouré en orange : ${nombre} objet(s)${objets.points.length ? " (pointillé : position proposée)" : ""}.` +
         (sansCoord.length ? ` Sans coordonnées : ${sansCoord.join(", ")}.` : "") +
-        (c.codes.length ? ` Absents du référentiel des sites : ${c.codes.join(", ")}.` : "");
+        (objets.codes.length ? ` Absents du référentiel des sites : ${objets.codes.join(", ")}.` : "");
   }
   // bandeau de la vue « Établissements et sites » : un point à la fois (carte cadrée dessus), navigation dans les points
   // à traiter du même établissement, sommaire repliable
-  const triPoints = (a, b) =>
-    a.priorite.localeCompare(b.priorite, "fr") ||
-    a.famille.localeCompare(b.famille, "fr") ||
-    a.type.localeCompare(b.type, "fr") ||
-    a.rid - b.rid;
-  function bandeauGroupe(g, rid) {
-    const z = H.bandeau();
-    if (!z) return;
-    let points = g == null ? [] : fv.lignes.filter((x) => x.groupe === g && etatDe(x) === "a_traiter").sort(triPoints);
-    const ouvert = rid != null ? fv.lignes.find((x) => x.rid === rid) : null;
+  const triPoints = (pointA, pointB) =>
+    pointA.priorite.localeCompare(pointB.priorite, "fr") ||
+    pointA.famille.localeCompare(pointB.famille, "fr") ||
+    pointA.type.localeCompare(pointB.type, "fr") ||
+    pointA.rid - pointB.rid;
+  function bandeauGroupe(groupe, rid) {
+    const zone = hoteActuel.bandeau();
+    if (!zone) return;
+    let points =
+      groupe == null
+        ? []
+        : file.lignes.filter((ligne) => ligne.groupe === groupe && etatDe(ligne) === "a_traiter").sort(triPoints);
+    const ouvert = rid != null ? file.lignes.find((ligne) => ligne.rid === rid) : null;
     if (ouvert && !points.includes(ouvert)) points = [ouvert, ...points];
     if (!points.length) {
       fermerBandeau();
@@ -1351,55 +1498,55 @@
     const cur = ouvert || points[0],
       i = points.indexOf(cur),
       k = applicables(points).length,
-      sommaire = !!(bandeauG && bandeauG.groupe === g && bandeauG.sommaire);
-    bandeauG = { groupe: g, ordre: points.map((x) => x.rid), courant: cur.rid, sommaire };
-    z.innerHTML = `<div class="qa-bandeau fv-bandeau"><div><strong>${esc(g == null ? cur.objetId : nomGroupe(g))}</strong> — ${nf(points.filter((x) => etatDe(x) === "a_traiter").length)} point(s) à traiter</div>
+      sommaire = !!(bandeauG && bandeauG.groupe === groupe && bandeauG.sommaire);
+    bandeauG = { groupe: groupe, ordre: points.map((point) => point.rid), courant: cur.rid, sommaire };
+    zone.innerHTML = `<div class="qa-bandeau fv-bandeau"><div><strong>${esc(groupe == null ? cur.objetId : nomGroupe(groupe))}</strong> — ${formaterNombre(points.filter((point) => etatDe(point) === "a_traiter").length)} point(s) à traiter</div>
       <div class="outils fv-nav"><button type="button" data-fvn="prec"${i ? "" : " disabled"}>◀ Précédent</button><span>point ${i + 1} / ${points.length}</span>
         <button type="button" data-fvn="suiv"${i < points.length - 1 ? "" : " disabled"}>Suivant ▶</button><button type="button" class="lien" data-fvn="carte">Recentrer la carte</button></div>
       <p class="aide" id="fv-carte-msg"></p>
       <p class="aide fv-clavier">Clavier : <kbd>A</kbd> accepter · <kbd>R</kbd> refuser · <kbd>P</kbd> reporter · <kbd>←</kbd> <kbd>→</kbd> point précédent / suivant · <kbd>C</kbd> recentrer la carte</p>
       <ul class="qa-liste">${itemHtml(cur, true)}</ul>
-      <details class="fv-sommaire"${sommaire ? " open" : ""}><summary>Tous les points de l'établissement (${points.length})</summary><ol>${points.map((x) => `<li${x === cur ? ` class="courant"` : ""}><button type="button" class="lien" data-fv-aller="${x.rid}">${esc(x.priorite.split(/\s/)[0] || "?")} · ${esc(x.type)} – ${esc(x.objetId)}${x.libelle ? ` ${esc(x.libelle)}` : ""}</button></li>`).join("")}</ol></details>
+      <details class="fv-sommaire"${sommaire ? " open" : ""}><summary>Tous les points de l'établissement (${points.length})</summary><ol>${points.map((point) => `<li${point === cur ? ` class="courant"` : ""}><button type="button" class="lien" data-fv-aller="${point.rid}">${esc(point.priorite.split(/\s/)[0] || "?")} · ${esc(point.type)} – ${esc(point.objetId)}${point.libelle ? ` ${esc(point.libelle)}` : ""}</button></li>`).join("")}</ol></details>
       <div class="outils">${k > 1 ? `<button type="button" data-fvb="lot">Accepter les ${k} applicables d'un clic</button>` : ""}<button type="button" class="lien" data-fvb="retour">← Retour à la file de vérification</button></div></div>`;
-    z.querySelector("[data-fvb=retour]").addEventListener("click", fermerBandeau);
-    const lot = z.querySelector("[data-fvb=lot]");
-    if (lot) lot.addEventListener("click", () => accepterGroupe(g, true));
-    z.querySelector(".fv-sommaire").addEventListener("toggle", (ev) => {
-      if (bandeauG) bandeauG.sommaire = ev.target.open;
+    zone.querySelector("[data-fvb=retour]").addEventListener("click", fermerBandeau);
+    const lot = zone.querySelector("[data-fvb=lot]");
+    if (lot) lot.addEventListener("click", () => accepterGroupe(groupe, true));
+    zone.querySelector(".fv-sommaire").addEventListener("toggle", (evenement) => {
+      if (bandeauG) bandeauG.sommaire = evenement.target.open;
     });
-    z.querySelectorAll("[data-fvn]").forEach((b) =>
-      b.addEventListener("click", () => {
-        if (b.dataset.fvn === "carte") {
+    zone.querySelectorAll("[data-fvn]").forEach((bouton) =>
+      bouton.addEventListener("click", () => {
+        if (bouton.dataset.fvn === "carte") {
           montrer(cur);
           return;
         }
-        const j = i + (b.dataset.fvn === "suiv" ? 1 : -1);
-        if (points[j]) bandeauGroupe(g, points[j].rid);
+        const j = i + (bouton.dataset.fvn === "suiv" ? 1 : -1);
+        if (points[j]) bandeauGroupe(groupe, points[j].rid);
       }),
     );
-    z.querySelectorAll("[data-fv-aller]").forEach((b) =>
-      b.addEventListener("click", () => bandeauGroupe(g, +b.dataset.fvAller)),
-    );
-    z.querySelectorAll(".fv-bandeau > .qa-liste > .fv-item").forEach((li) => {
-      const l = fv.lignes.find((x) => x.rid === +li.dataset.rid);
-      if (!l) return;
-      lierItem(li, l, true);
+    zone
+      .querySelectorAll("[data-fv-aller]")
+      .forEach((bouton) => bouton.addEventListener("click", () => bandeauGroupe(groupe, +bouton.dataset.fvAller)));
+    zone.querySelectorAll(".fv-bandeau > .qa-liste > .fv-item").forEach((item) => {
+      const ligne = file.lignes.find((entree) => entree.rid === +item.dataset.rid);
+      if (!ligne) return;
+      lierItem(item, ligne, true);
       // siège : le site choisi dans la liste est entouré sur la carte, avec la position de l'établissement
-      const sel = li.querySelector("select[data-fvb=site]");
-      if (sel && H.focaliser)
+      const sel = item.querySelector("select[data-fvb=site]");
+      if (sel && hoteActuel.focaliser)
         sel.addEventListener("change", () => {
-          const c = cibles(l);
-          H.focaliser({ sites: [+sel.value], etabs: c.etabs });
+          const objets = cibles(ligne);
+          hoteActuel.focaliser({ sites: [+sel.value], etabs: objets.etabs });
         });
-      li.querySelectorAll("button[data-fvb]").forEach((b) =>
-        b.addEventListener("click", async () => {
-          const com = li.querySelector("[data-fvl=commentaire]");
-          if (com) l.commentaire = com.value.trim();
-          if (b.dataset.fvb === "siege")
-            await appliquer([l], { site: +li.querySelector("[data-fvb=site]").value }, true);
-          if (b.dataset.fvb === "placer") {
-            H.dire(`Cliquez sur la carte pour placer ${l.objetId}.`);
-            H.placer((q) => appliquer([l], { lat: q.lat, lon: q.lng }, true));
+      item.querySelectorAll("button[data-fvb]").forEach((bouton) =>
+        bouton.addEventListener("click", async () => {
+          const com = item.querySelector("[data-fvl=commentaire]");
+          if (com) ligne.commentaire = com.value.trim();
+          if (bouton.dataset.fvb === "siege")
+            await appliquer([ligne], { site: +item.querySelector("[data-fvb=site]").value }, true);
+          if (bouton.dataset.fvb === "placer") {
+            hoteActuel.dire(`Cliquez sur la carte pour placer ${ligne.objetId}.`);
+            hoteActuel.placer((position) => appliquer([ligne], { lat: position.lat, lon: position.lng }, true));
           }
         }),
       );
@@ -1408,32 +1555,42 @@
   }
   // raccourcis clavier du bandeau (hors champ de saisie) : A accepter (ou action principale), R refuser, P reporter,
   // ← → point précédent / suivant, C recentrer la carte
-  function clavier(ev) {
-    if (!bandeauG || !H || !H.zone.hidden || ev.ctrlKey || ev.metaKey || ev.altKey || enCours) return;
-    const t = ev.target;
-    if (t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable)) return;
-    const z = H.bandeau(),
-      li = z && z.querySelector(".fv-bandeau > .qa-liste > .fv-item");
-    if (!li) return;
-    const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+  function clavier(evenement) {
+    if (
+      !bandeauG ||
+      !hoteActuel ||
+      !hoteActuel.zone.hidden ||
+      evenement.ctrlKey ||
+      evenement.metaKey ||
+      evenement.altKey ||
+      enCours
+    )
+      return;
+    const elementCible = evenement.target;
+    if (elementCible && (/^(INPUT|SELECT|TEXTAREA)$/.test(elementCible.tagName) || elementCible.isContentEditable))
+      return;
+    const zone = hoteActuel.bandeau(),
+      item = zone && zone.querySelector(".fv-bandeau > .qa-liste > .fv-item");
+    if (!item) return;
+    const k = evenement.key.length === 1 ? evenement.key.toLowerCase() : evenement.key;
     const cible = {
       a: "[data-fvb=siege], [data-fv=accepter], [data-fv=fait], [data-fvb=placer]",
       r: "[data-fv=refuser]",
       p: "[data-fv=reporter]",
     }[k];
     const nav = { ArrowRight: "[data-fvn=suiv]", ArrowLeft: "[data-fvn=prec]", c: "[data-fvn=carte]" }[k];
-    const b = cible ? li.querySelector(cible) : nav ? z.querySelector(nav) : null;
-    if (b && !b.disabled) {
-      ev.preventDefault();
-      b.click();
+    const bouton = cible ? item.querySelector(cible) : nav ? zone.querySelector(nav) : null;
+    if (bouton && !bouton.disabled) {
+      evenement.preventDefault();
+      bouton.click();
     }
   }
   function fermerBandeau() {
-    const z = H.bandeau();
-    if (z) z.innerHTML = "";
+    const zone = hoteActuel.bandeau();
+    if (zone) zone.innerHTML = "";
     bandeauG = null;
-    if (H.focaliser) H.focaliser({});
-    H.versFile();
+    if (hoteActuel.focaliser) hoteActuel.focaliser({});
+    hoteActuel.versFile();
   }
 
   /* ---------- montage ---------- */
@@ -1443,7 +1600,7 @@
       try {
         await charger();
       } catch (err) {
-        fv = { erreur: `File de vérification illisible : ${err.message || err}` };
+        file = { erreur: `File de vérification illisible : ${err.message || err}` };
       }
       chargement = null;
       dessiner();
@@ -1452,13 +1609,13 @@
   }
   window.FileVerif = {
     monter(hote) {
-      H = hote;
+      hoteActuel = hote;
       document.addEventListener("keydown", clavier);
       return recharger();
     },
     recharger,
     afficher() {
-      if (!fv) recharger();
+      if (!file) recharger();
       else dessiner();
     },
     nombre: aTraiter,
