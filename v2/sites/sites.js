@@ -14,42 +14,47 @@
    (des signalements peuvent y renvoyer) : il se désactive (colonne Actif).
    ===================================================================== */
 const { esc, $ } = Outils;
-const norm = (s) =>
-  String(s ?? "")
+const norm = (texte) =>
+  String(texte ?? "")
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .replace(/[’']/g, " ")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
-const refId = (v) =>
-  typeof v === "number"
-    ? v
-    : v && typeof v === "object" && "rowId" in v
-      ? v.rowId
-      : Array.isArray(v) && v[0] === "R"
-        ? v[2]
+const refId = (valeur) =>
+  typeof valeur === "number"
+    ? valeur
+    : valeur && typeof valeur === "object" && "rowId" in valeur
+      ? valeur.rowId
+      : Array.isArray(valeur) && valeur[0] === "R"
+        ? valeur[2]
         : null;
-const num = (v) => {
-  const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(",", "."));
-  return Number.isFinite(n) && n !== 0 ? n : null;
+const num = (valeur) => {
+  const nombre = typeof valeur === "number" ? valeur : parseFloat(String(valeur ?? "").replace(",", "."));
+  return Number.isFinite(nombre) && nombre !== 0 ? nombre : null;
 };
 // latitude / longitude hors limites (coordonnées Lambert, colonnes inversées…) : ignorées (ni carte, ni distance, ni géocodage)
-const latN = (v) => {
-    const n = num(v);
-    return n != null && Math.abs(n) <= 90 ? n : null;
+const latN = (valeur) => {
+    const nombre = num(valeur);
+    return nombre != null && Math.abs(nombre) <= 90 ? nombre : null;
   },
-  lonN = (v) => {
-    const n = num(v);
-    return n != null && Math.abs(n) <= 180 ? n : null;
+  lonN = (valeur) => {
+    const nombre = num(valeur);
+    return nombre != null && Math.abs(nombre) <= 180 ? nombre : null;
   };
-const distanceM = (a, b) => {
+const distanceM = (pointA, pointB) => {
   const k = Math.PI / 180,
-    x = (b.lon - a.lon) * Math.cos(((a.lat + b.lat) / 2) * k),
-    y = b.lat - a.lat;
-  return Math.hypot(x, y) * 111195;
+    ecartX = (pointB.lon - pointA.lon) * Math.cos(((pointA.lat + pointB.lat) / 2) * k),
+    ecartY = pointB.lat - pointA.lat;
+  return Math.hypot(ecartX, ecartY) * 111195;
 };
-const km = (m) => (m == null ? "" : m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`);
+const km = (metres) =>
+  metres == null
+    ? ""
+    : metres < 1000
+      ? `${Math.round(metres)} m`
+      : `${(metres / 1000).toFixed(metres < 10000 ? 1 : 0)} km`;
 const GEOCODAGE = "https://data.geopf.fr/geocodage";
 const OVERPASS = "https://overpass-api.de/api/interpreter";
 const FOND_PLAN =
@@ -93,48 +98,48 @@ let carte = null,
   coucheCands = null,
   coucheEtab = null,
   placement = null;
-const attendrePlacement = (f) => {
-  placement = f;
+const attendrePlacement = (rappel) => {
+  placement = rappel;
   carte.closePopup();
   carte.getContainer().style.cursor = "crosshair";
 };
 
-function statut(t, type) {
-  const e = $("statut");
-  e.textContent = t || "";
-  e.className = `statut ${type || ""}`;
+function statut(texte, type) {
+  const element = $("statut");
+  element.textContent = texte || "";
+  element.className = `statut ${type || ""}`;
 }
 async function lireJson(url, opts) {
-  let r;
+  let reponse;
   try {
-    r = await fetch(url, opts);
+    reponse = await fetch(url, opts);
   } catch (_) {
     throw new Error(`${new URL(url).host} injoignable depuis votre navigateur (réseau, pare-feu ou proxy)`);
   }
-  if (!r.ok) {
+  if (!reponse.ok) {
     // message du service (Géoplateforme : { code, message, detail }) : affiché tel quel
     let det = "";
     try {
-      const b = await r.json();
+      const corps = await reponse.json();
       det = []
-        .concat(b.detail || b.message || b.error || [])
-        .map((x) => (typeof x === "string" ? x : JSON.stringify(x)))
+        .concat(corps.detail || corps.message || corps.error || [])
+        .map((detail) => (typeof detail === "string" ? detail : JSON.stringify(detail)))
         .join(" ; ");
     } catch (_) {
       /* corps illisible */
     }
-    const e = new Error(`${new URL(url).host} a répondu ${r.status}${det ? ` (${det.slice(0, 200)})` : ""}`);
-    e.status = r.status;
-    throw e;
+    const erreur = new Error(`${new URL(url).host} a répondu ${reponse.status}${det ? ` (${det.slice(0, 200)})` : ""}`);
+    erreur.status = reponse.status;
+    throw erreur;
   }
-  return r.json();
+  return reponse.json();
 }
 /* Géocodage de la Géoplateforme (BAN pour les adresses, BD TOPO pour les lieux) : la requête doit faire de 3 à 200 caractères
    et commencer par une lettre ou un chiffre, sinon erreur 400 ; le point de référence (lat, lon) doit être valide.
    Texte nettoyé (ponctuation et symboles en tête, espaces, guillemets, retours à la ligne collés), point de référence omis
    s'il est hors limites ; sur une erreur 400, nouvel essai sans point de référence. */
-function texteGeo(q) {
-  let t = String(q ?? "")
+function texteGeo(recherche) {
+  let texte = String(recherche ?? "")
     .normalize("NFC")
     .replace(/[\u0000-\u001f\u00a0\u2000-\u200b]+/g, " ")
     .replace(/[«»"“”„<>{}[\]|\\^`~*#@$%=+_]+/g, " ")
@@ -143,26 +148,30 @@ function texteGeo(q) {
     .trim()
     .replace(/^[^\p{L}\p{N}]+/u, "")
     .replace(/[\s,.'’-]+$/u, "");
-  if (t.length > 200) t = t.slice(0, 200).replace(/\s+\S*$/, "");
-  return t;
+  if (texte.length > 200) texte = texte.slice(0, 200).replace(/\s+\S*$/, "");
+  return texte;
 }
-const pointGeo = (c) =>
-  c && Number.isFinite(+c.lat) && Number.isFinite(+c.lon) && Math.abs(+c.lat) <= 90 && Math.abs(+c.lon) <= 180
-    ? `&lat=${(+c.lat).toFixed(6)}&lon=${(+c.lon).toFixed(6)}`
+const pointGeo = (point) =>
+  point &&
+  Number.isFinite(+point.lat) &&
+  Number.isFinite(+point.lon) &&
+  Math.abs(+point.lat) <= 90 &&
+  Math.abs(+point.lon) <= 180
+    ? `&lat=${(+point.lat).toFixed(6)}&lon=${(+point.lon).toFixed(6)}`
     : "";
-async function chercherGeo(q, index, limite) {
-  const t = texteGeo(q);
-  if (t.length < 3)
+async function chercherGeo(recherche, index, limite) {
+  const texte = texteGeo(recherche);
+  if (texte.length < 3)
     throw new Error(
       "tapez au moins 3 lettres ou chiffres (le service de géocodage refuse les recherches plus courtes)",
     );
-  const base = `${GEOCODAGE}/search?q=${encodeURIComponent(t)}&index=${index}&limit=${limite}`,
-    pt = pointGeo(centre());
+  const base = `${GEOCODAGE}/search?q=${encodeURIComponent(texte)}&index=${index}&limit=${limite}`,
+    pointRequete = pointGeo(centre());
   try {
-    return await lireJson(base + pt);
-  } catch (e) {
-    if (e.status === 400 && pt) return lireJson(base);
-    throw e;
+    return await lireJson(base + pointRequete);
+  } catch (erreur) {
+    if (erreur.status === 400 && pointRequete) return lireJson(base);
+    throw erreur;
   }
 }
 
@@ -192,157 +201,187 @@ const COLS_SITES = {
 async function contexte() {
   const meta = await Socle.lireMeta(),
     config = await Socle.lireConfig(meta);
-  const g = config ? Socle.general(config) : null,
-    esp = g ? Socle.espaces(g) : [];
-  const reps = esp.map((e) => e.reponses);
+  const general = config ? Socle.general(config) : null,
+    esp = general ? Socle.espaces(general) : [];
+  const reps = esp.map((espace) => espace.reponses);
   // référentiel des sites : table « …site… » reliée aux établissements ; s'il y en a plusieurs, la plus désignée par des
   // colonnes référence ailleurs dans le document (sous-tables de réponses, correspondances…)
   const candidatsSites = (etab) => {
-    const l = Object.keys(meta).filter(
-      (t) =>
-        !t.startsWith("_grist") &&
-        /site/i.test(t) &&
-        !/signal|correspond/i.test(t) &&
-        Object.values(meta[t].colonnes).some((c) => c.type === `Ref:${etab}`) &&
-        !Object.values(meta[t].colonnes).some(
-          (c) => reps.includes(Socle.cibleRef(c.type)) || /^Ref:Reponses/.test(c.type),
+    const tables = Object.keys(meta).filter(
+      (identifiantTable) =>
+        !identifiantTable.startsWith("_grist") &&
+        /site/i.test(identifiantTable) &&
+        !/signal|correspond/i.test(identifiantTable) &&
+        Object.values(meta[identifiantTable].colonnes).some((colonne) => colonne.type === `Ref:${etab}`) &&
+        !Object.values(meta[identifiantTable].colonnes).some(
+          (colonne) => reps.includes(Socle.cibleRef(colonne.type)) || /^Ref:Reponses/.test(colonne.type),
         ),
     );
-    const nb = (t) =>
+    const nombreReferences = (identifiantTable) =>
       Object.values(meta).reduce(
-        (a, m) =>
-          a + Object.values(m.colonnes).filter((c) => c.type === `Ref:${t}` || c.type === `RefList:${t}`).length,
+        (total, metaTable) =>
+          total +
+          Object.values(metaTable.colonnes).filter(
+            (colonne) => colonne.type === `Ref:${identifiantTable}` || colonne.type === `RefList:${identifiantTable}`,
+          ).length,
         0,
       );
-    return l.sort((a, b) => nb(b) - nb(a))[0] || null;
+    return tables.sort((tableA, tableB) => nombreReferences(tableB) - nombreReferences(tableA))[0] || null;
   };
-  let tEtab = (esp.find((e) => e.champ === "ESR" && meta[e.referentiel]) || {}).referentiel || null,
+  let tEtab = (esp.find((espace) => espace.champ === "ESR" && meta[espace.referentiel]) || {}).referentiel || null,
     tSites = tEtab ? candidatsSites(tEtab) : null;
   if (!tSites)
-    for (const t of Object.keys(meta)) {
+    for (const identifiantTable of Object.keys(meta)) {
       // référentiel des sites existant : il désigne le référentiel des établissements
-      if (t.startsWith("_grist") || !/site/i.test(t) || /signal|correspond/i.test(t)) continue;
-      const c = Object.values(meta[t].colonnes).find(
-        (x) => /^Ref:/.test(x.type) && /etab/i.test(x.colId) && !reps.includes(Socle.cibleRef(x.type)),
+      if (
+        identifiantTable.startsWith("_grist") ||
+        !/site/i.test(identifiantTable) ||
+        /signal|correspond/i.test(identifiantTable)
+      )
+        continue;
+      const colonne = Object.values(meta[identifiantTable].colonnes).find(
+        (colonne) =>
+          /^Ref:/.test(colonne.type) && /etab/i.test(colonne.colId) && !reps.includes(Socle.cibleRef(colonne.type)),
       );
-      if (c) {
-        tSites = t;
-        tEtab = Socle.cibleRef(c.type);
+      if (colonne) {
+        tSites = identifiantTable;
+        tEtab = Socle.cibleRef(colonne.type);
         break;
       }
     }
   if (!tEtab) tEtab = (esp[0] || {}).referentiel || null;
   if (!tEtab || !meta[tEtab])
     throw new Error("Référentiel des établissements introuvable : terminez l'installation du socle (administration).");
-  const tm = meta[tEtab],
+  const metaTable = meta[tEtab],
     roles = Socle.associerColonnes(
       "referentiel",
-      tm,
-      { referentiel: tEtab, reponses: (esp.find((e) => e.referentiel === tEtab) || {}).reponses },
+      metaTable,
+      { referentiel: tEtab, reponses: (esp.find((espace) => espace.referentiel === tEtab) || {}).reponses },
       {},
       {},
     );
-  const r = (k) => roles[k] && roles[k].col;
-  const ce = {
-    nom: r("Nom"),
-    commune: r("Commune"),
-    lat: r("Latitude"),
-    lon: r("Longitude"),
-    academie: r("Academie"),
-    type: r("Type"),
-    sigle: tm.colonnes.Sigle ? "Sigle" : null,
-    lib: tm.colonnes.Libelle_consolide ? "Libelle_consolide" : null,
-    mots: tm.colonnes.Mots_cles ? "Mots_cles" : null,
-    autres: tm.colonnes.Autres_noms ? "Autres_noms" : null,
-    niveau: tm.colonnes.Niveau ? "Niveau" : null,
-    etat: tm.colonnes.Etat ? "Etat" : null,
+  const colonneRole = (k) => roles[k] && roles[k].col;
+  const colonnesEtab = {
+    nom: colonneRole("Nom"),
+    commune: colonneRole("Commune"),
+    lat: colonneRole("Latitude"),
+    lon: colonneRole("Longitude"),
+    academie: colonneRole("Academie"),
+    type: colonneRole("Type"),
+    sigle: metaTable.colonnes.Sigle ? "Sigle" : null,
+    lib: metaTable.colonnes.Libelle_consolide ? "Libelle_consolide" : null,
+    mots: metaTable.colonnes.Mots_cles ? "Mots_cles" : null,
+    autres: metaTable.colonnes.Autres_noms ? "Autres_noms" : null,
+    niveau: metaTable.colonnes.Niveau ? "Niveau" : null,
+    etat: metaTable.colonnes.Etat ? "Etat" : null,
     ratt:
-      (Object.values(tm.colonnes).find((c) => c.type === `Ref:${tEtab}` && /rattach|parent/i.test(c.colId)) || {})
-        .colId || null,
+      (
+        Object.values(metaTable.colonnes).find(
+          (colonne) => colonne.type === `Ref:${tEtab}` && /rattach|parent/i.test(colonne.colId),
+        ) || {}
+      ).colId || null,
   };
-  return { meta, config, tEtab, tSites, ce };
+  return { meta, config, tEtab, tSites, ce: colonnesEtab };
 }
 function colonnesSites() {
-  const tm = ctx.tSites && ctx.meta[ctx.tSites];
+  const metaTable = ctx.tSites && ctx.meta[ctx.tSites];
   const out = {};
-  if (!tm) return out;
-  const cols = Object.values(tm.colonnes).filter((c) => !c.isFormula);
-  const versEtab = cols.filter((c) => c.type === `Ref:${ctx.tEtab}`);
+  if (!metaTable) return out;
+  const cols = Object.values(metaTable.colonnes).filter((colonne) => !colonne.isFormula);
+  const versEtab = cols.filter((colonne) => colonne.type === `Ref:${ctx.tEtab}`);
   out.etab =
-    (versEtab.find((c) => c.colId === "Etablissement") || versEtab.find((c) => !/compos/i.test(c.colId)) || {}).colId ||
-    null;
-  out.comp = (versEtab.find((c) => /compos/i.test(c.colId)) || {}).colId || null;
-  for (const [k, d] of Object.entries(COLS_SITES)) {
-    const c = cols.find((x) => d.re.test(x.colId) && (k !== "nom" || /^Text/.test(x.type)));
-    out[k] = c ? c.colId : null;
+    (
+      versEtab.find((colonne) => colonne.colId === "Etablissement") ||
+      versEtab.find((colonne) => !/compos/i.test(colonne.colId)) ||
+      {}
+    ).colId || null;
+  out.comp = (versEtab.find((colonne) => /compos/i.test(colonne.colId)) || {}).colId || null;
+  for (const [k, definition] of Object.entries(COLS_SITES)) {
+    const colonneTrouvee = cols.find(
+      (colonne) => definition.re.test(colonne.colId) && (k !== "nom" || /^Text/.test(colonne.type)),
+    );
+    out[k] = colonneTrouvee ? colonneTrouvee.colId : null;
   }
   return out;
 }
 async function lireDonnees() {
   ctx = await contexte();
-  const ce = ctx.ce,
-    te = await Donnees.lire(ctx.tEtab);
-  const v = (c, i) => (c && te[c] ? te[c][i] : null);
-  etabs = te.id
+  const colonnesEtab = ctx.ce,
+    donneesEtab = await Donnees.lire(ctx.tEtab);
+  const valeur = (identifiantColonne, i) =>
+    identifiantColonne && donneesEtab[identifiantColonne] ? donneesEtab[identifiantColonne][i] : null;
+  etabs = donneesEtab.id
     .map((id, i) => {
-      const e = {
+      const etablissement = {
         id,
-        nom: String(v(ce.nom, i) ?? ""),
-        sigle: String(v(ce.sigle, i) ?? ""),
-        lib: String(v(ce.lib, i) ?? ""),
-        commune: String(v(ce.commune, i) ?? ""),
-        lat: latN(v(ce.lat, i)) != null && lonN(v(ce.lon, i)) != null ? latN(v(ce.lat, i)) : null,
-        lon: latN(v(ce.lat, i)) != null && lonN(v(ce.lon, i)) != null ? lonN(v(ce.lon, i)) : null,
-        ratt: refId(v(ce.ratt, i)),
-        niveau: String(v(ce.niveau, i) ?? ""),
-        mots: [v(ce.mots, i), v(ce.autres, i)].filter((x) => x != null && String(x).trim()).join(" | "),
-        etat: String(v(ce.etat, i) ?? ""),
-        type: String(v(ce.type, i) ?? ""),
+        nom: String(valeur(colonnesEtab.nom, i) ?? ""),
+        sigle: String(valeur(colonnesEtab.sigle, i) ?? ""),
+        lib: String(valeur(colonnesEtab.lib, i) ?? ""),
+        commune: String(valeur(colonnesEtab.commune, i) ?? ""),
+        lat:
+          latN(valeur(colonnesEtab.lat, i)) != null && lonN(valeur(colonnesEtab.lon, i)) != null
+            ? latN(valeur(colonnesEtab.lat, i))
+            : null,
+        lon:
+          latN(valeur(colonnesEtab.lat, i)) != null && lonN(valeur(colonnesEtab.lon, i)) != null
+            ? lonN(valeur(colonnesEtab.lon, i))
+            : null,
+        ratt: refId(valeur(colonnesEtab.ratt, i)),
+        niveau: String(valeur(colonnesEtab.niveau, i) ?? ""),
+        mots: [valeur(colonnesEtab.mots, i), valeur(colonnesEtab.autres, i)]
+          .filter((valeur) => valeur != null && String(valeur).trim())
+          .join(" | "),
+        etat: String(valeur(colonnesEtab.etat, i) ?? ""),
+        type: String(valeur(colonnesEtab.type, i) ?? ""),
       };
-      e.texte = norm([e.nom, e.sigle, e.lib, e.commune, e.mots].join(" "));
-      return e;
+      etablissement.texte = norm(
+        [etablissement.nom, etablissement.sigle, etablissement.lib, etablissement.commune, etablissement.mots].join(
+          " ",
+        ),
+      );
+      return etablissement;
     })
-    .filter((e) => !/^(fusionn|retir)/i.test(e.etat)); // lignes fusionnées ou retirées (référentiel v7) : plus proposées
+    .filter((etablissement) => !/^(fusionn|retir)/i.test(etablissement.etat)); // lignes fusionnées ou retirées (référentiel v7) : plus proposées
   ctx.cols = colonnesSites();
   sites = [];
   if (ctx.tSites) {
-    const ts = await Donnees.lire(ctx.tSites),
-      c = ctx.cols,
-      w = (k, i) => (c[k] && ts[c[k]] ? ts[c[k]][i] : null);
-    sites = ts.id.map((id, i) => ({
+    const donneesSites = await Donnees.lire(ctx.tSites),
+      colonnes = ctx.cols,
+      valeurSite = (k, i) => (colonnes[k] && donneesSites[colonnes[k]] ? donneesSites[colonnes[k]][i] : null);
+    sites = donneesSites.id.map((id, i) => ({
       id,
-      code: String(w("id", i) ?? ""),
-      nom: String(w("nom", i) ?? ""),
-      etab: refId(w("etab", i)),
-      comp: refId(w("comp", i)),
-      commune: String(w("commune", i) ?? ""),
-      cp: String(w("cp", i) ?? ""),
-      adresse: String(w("adresse", i) ?? ""),
-      lat: latN(w("lat", i)) != null && lonN(w("lon", i)) != null ? latN(w("lat", i)) : null,
-      lon: latN(w("lat", i)) != null && lonN(w("lon", i)) != null ? lonN(w("lon", i)) : null,
-      statut: String(w("statut", i) ?? ""),
-      source: String(w("source", i) ?? ""),
-      mots: String(w("mots", i) ?? ""),
-      autres: String(w("autres", i) ?? ""),
-      precision: String(w("precision", i) ?? ""),
-      actif: c.actif ? w("actif", i) !== false : true,
+      code: String(valeurSite("id", i) ?? ""),
+      nom: String(valeurSite("nom", i) ?? ""),
+      etab: refId(valeurSite("etab", i)),
+      comp: refId(valeurSite("comp", i)),
+      commune: String(valeurSite("commune", i) ?? ""),
+      cp: String(valeurSite("cp", i) ?? ""),
+      adresse: String(valeurSite("adresse", i) ?? ""),
+      lat: latN(valeurSite("lat", i)) != null && lonN(valeurSite("lon", i)) != null ? latN(valeurSite("lat", i)) : null,
+      lon: latN(valeurSite("lat", i)) != null && lonN(valeurSite("lon", i)) != null ? lonN(valeurSite("lon", i)) : null,
+      statut: String(valeurSite("statut", i) ?? ""),
+      source: String(valeurSite("source", i) ?? ""),
+      mots: String(valeurSite("mots", i) ?? ""),
+      autres: String(valeurSite("autres", i) ?? ""),
+      precision: String(valeurSite("precision", i) ?? ""),
+      actif: colonnes.actif ? valeurSite("actif", i) !== false : true,
     }));
   }
   $("contexte").innerHTML = ctx.tSites
     ? `Établissements : <strong>${esc(ctx.tEtab)}</strong> (${etabs.length}) · sites : <strong>${esc(ctx.tSites)}</strong> (${sites.length})`
     : `Établissements : <strong>${esc(ctx.tEtab)}</strong>. Aucun référentiel des sites : il sera créé (table Referentiel_sites) au premier site ajouté.`;
 }
-const etabDe = (id) => etabs.find((e) => e.id === id) || null;
-const parentDe = (e) => {
-  let p = e,
+const etabDe = (id) => etabs.find((etablissement) => etablissement.id === id) || null;
+const parentDe = (etablissement) => {
+  let courant = etablissement,
     vus = new Set();
-  while (p && p.ratt && !vus.has(p.id)) {
-    vus.add(p.id);
-    const q = etabDe(p.ratt);
-    if (!q) break;
-    p = q;
+  while (courant && courant.ratt && !vus.has(courant.id)) {
+    vus.add(courant.id);
+    const parent = etabDe(courant.ratt);
+    if (!parent) break;
+    courant = parent;
   }
-  return p;
+  return courant;
 };
 
 /* ---------- Écritures ---------- */
@@ -355,25 +394,30 @@ async function preparerTable() {
       { id: "Etablissement", type: `Ref:${ctx.tEtab}` },
       { id: "Composante", type: `Ref:${ctx.tEtab}` },
       ...Object.entries(COLS_SITES)
-        .filter(([k, d]) => d.id && !["id", "nom"].includes(k))
-        .map(([, d]) => ({ id: d.id, type: d.type })),
+        .filter(([k, definition]) => definition.id && !["id", "nom"].includes(k))
+        .map(([, definition]) => ({ id: definition.id, type: definition.type })),
     ];
-    await Donnees.ecrire([["AddTable", tid, cols.map((c) => ({ ...c, isFormula: false }))]]);
+    await Donnees.ecrire([["AddTable", tid, cols.map((colonne) => ({ ...colonne, isFormula: false }))]]);
     ctx.tSites = tid;
   }
   ctx.meta = await Socle.lireMeta();
-  const tm = ctx.meta[ctx.tSites],
+  const metaTable = ctx.meta[ctx.tSites],
     acts = [];
-  for (const d of Object.values(COLS_SITES)) {
-    if (!d.id || Object.values(tm.colonnes).some((x) => d.re.test(x.colId))) continue;
+  for (const definition of Object.values(COLS_SITES)) {
+    if (!definition.id || Object.values(metaTable.colonnes).some((colonne) => definition.re.test(colonne.colId)))
+      continue;
     acts.push([
       "AddColumn",
       ctx.tSites,
-      d.id,
-      { type: d.type, isFormula: false, label: d.label, untieColIdFromLabel: true },
+      definition.id,
+      { type: definition.type, isFormula: false, label: definition.label, untieColIdFromLabel: true },
     ]);
   }
-  if (!Object.values(tm.colonnes).some((c) => /compos/i.test(c.colId) && c.type === `Ref:${ctx.tEtab}`))
+  if (
+    !Object.values(metaTable.colonnes).some(
+      (colonne) => /compos/i.test(colonne.colId) && colonne.type === `Ref:${ctx.tEtab}`,
+    )
+  )
     acts.push([
       "AddColumn",
       ctx.tSites,
@@ -385,90 +429,92 @@ async function preparerTable() {
   ctx.cols = colonnesSites();
 }
 async function etendreChoix(k, valeur) {
-  const c = ctx.cols[k];
-  if (!c || !valeur) return;
-  const m = ctx.meta[ctx.tSites].colonnes[c];
-  if (!m || !/^Choice/.test(m.type)) return;
-  let o = {};
+  const identifiantColonne = ctx.cols[k];
+  if (!identifiantColonne || !valeur) return;
+  const colonne = ctx.meta[ctx.tSites].colonnes[identifiantColonne];
+  if (!colonne || !/^Choice/.test(colonne.type)) return;
+  let options = {};
   try {
-    o = JSON.parse(m.widgetOptions || "{}") || {};
+    options = JSON.parse(colonne.widgetOptions || "{}") || {};
   } catch (_) {
-    o = {};
+    options = {};
   }
-  const ch = Array.isArray(o.choices) ? o.choices : [];
-  const manque = [...new Set([...(COLS_SITES[k].choix || []), valeur])].filter((x) => !ch.includes(x));
+  const choixExistants = Array.isArray(options.choices) ? options.choices : [];
+  const manque = [...new Set([...(COLS_SITES[k].choix || []), valeur])].filter(
+    (choix) => !choixExistants.includes(choix),
+  );
   if (!manque.length) return;
-  o.choices = ch.concat(manque);
-  m.widgetOptions = JSON.stringify(o);
-  await Donnees.ecrire([["ModifyColumn", ctx.tSites, c, { widgetOptions: m.widgetOptions }]]);
+  options.choices = choixExistants.concat(manque);
+  colonne.widgetOptions = JSON.stringify(options);
+  await Donnees.ecrire([["ModifyColumn", ctx.tSites, identifiantColonne, { widgetOptions: colonne.widgetOptions }]]);
 }
-const champs = (f) => {
+const champs = (valeurs) => {
   const out = {};
-  for (const [k, v] of Object.entries(f)) if (ctx.cols[k]) out[ctx.cols[k]] = v;
+  for (const [k, valeur] of Object.entries(valeurs)) if (ctx.cols[k]) out[ctx.cols[k]] = valeur;
   return out;
 };
 function nouveauCode() {
-  const n = sites
-    .map((s) => (/^SITE-M(\d+)$/.exec(s.code) || [])[1])
+  const numeros = sites
+    .map((site) => (/^SITE-M(\d+)$/.exec(site.code) || [])[1])
     .filter(Boolean)
     .map(Number);
-  return `SITE-M${String((n.length ? Math.max(...n) : 0) + 1).padStart(4, "0")}`;
+  return `SITE-M${String((numeros.length ? Math.max(...numeros) : 0) + 1).padStart(4, "0")}`;
 }
-async function ajouterSite(c) {
-  const e = choisi;
-  if (!e) return;
+async function ajouterSite(candidat) {
+  const etablissement = choisi;
+  if (!etablissement) return;
   try {
     statut("Enregistrement…");
     await preparerTable();
-    const p = parentDe(e),
-      estComposante = p && p.id !== e.id;
-    if (!c.commune || !c.cp) {
-      const r = await inverse(c.lat, c.lon).catch(() => null);
-      if (r) {
-        c.commune = c.commune || r.commune;
-        c.cp = c.cp || r.cp;
-        c.adresse = c.adresse || r.adresse;
+    const parent = parentDe(etablissement),
+      estComposante = parent && parent.id !== etablissement.id;
+    if (!candidat.commune || !candidat.cp) {
+      const adresse = await inverse(candidat.lat, candidat.lon).catch(() => null);
+      if (adresse) {
+        candidat.commune = candidat.commune || adresse.commune;
+        candidat.cp = candidat.cp || adresse.cp;
+        candidat.adresse = candidat.adresse || adresse.adresse;
       }
     }
-    await etendreChoix("source", c.source);
+    await etendreChoix("source", candidat.source);
     await etendreChoix("statut", "Validé");
-    const f = {
+    const valeurs = {
       id: nouveauCode(),
-      nom: c.nom,
-      commune: c.commune || "",
-      cp: c.cp || "",
-      adresse: c.adresse || "",
-      lat: c.lat,
-      lon: c.lon,
-      precision: c.precision,
+      nom: candidat.nom,
+      commune: candidat.commune || "",
+      cp: candidat.cp || "",
+      adresse: candidat.adresse || "",
+      lat: candidat.lat,
+      lon: candidat.lon,
+      precision: candidat.precision,
       statut: "Validé",
-      source: c.source,
+      source: candidat.source,
       actif: true,
-      mots: c.mots || "",
+      mots: candidat.mots || "",
     };
     const rec = {
-      ...champs(f),
-      [ctx.cols.etab]: (estComposante ? p : e).id,
-      ...(estComposante && ctx.cols.comp ? { [ctx.cols.comp]: e.id } : {}),
+      ...champs(valeurs),
+      [ctx.cols.etab]: (estComposante ? parent : etablissement).id,
+      ...(estComposante && ctx.cols.comp ? { [ctx.cols.comp]: etablissement.id } : {}),
     };
     await Donnees.ecrire([["AddRecord", ctx.tSites, null, rec]]);
     await lireDonnees();
-    const s = sites.find((x) => x.code === f.id);
-    siteChoisi = s ? s.id : null;
+    const site = sites.find((unSite) => unSite.code === valeurs.id);
+    siteChoisi = site ? site.id : null;
     dessinerSites();
     dessinerCandidats();
-    statut(`Site « ${c.nom} » ajouté (${f.id}).`, "ok");
+    statut(`Site « ${candidat.nom} » ajouté (${valeurs.id}).`, "ok");
   } catch (err) {
     statut(`Site non ajouté : ${err.message || err}`, "err");
   }
 }
-async function modifierSite(id, f, quoi) {
+async function modifierSite(id, valeurs, quoi) {
   try {
     await preparerTable();
-    if (f.source) await etendreChoix("source", f.source);
-    await Donnees.ecrire([["UpdateRecord", ctx.tSites, id, champs(f)]]);
-    const s = sites.find((x) => x.id === id);
-    if (s) Object.assign(s, f);
+    if (valeurs.source) await etendreChoix("source", valeurs.source);
+    await Donnees.ecrire([["UpdateRecord", ctx.tSites, id, champs(valeurs)]]);
+    const site = sites.find((unSite) => unSite.id === id);
+    if (site) Object.assign(site, valeurs);
     statut(quoi || "Enregistré.", "ok");
   } catch (err) {
     statut(`Non enregistré : ${err.message || err}`, "err");
@@ -477,125 +523,141 @@ async function modifierSite(id, f, quoi) {
 
 /* ---------- Géocodage (Géoplateforme) et OpenStreetMap ---------- */
 async function inverse(lat, lon) {
-  const pt = pointGeo({ lat, lon });
-  if (!pt) return null;
-  const d = await lireJson(`${GEOCODAGE}/reverse?index=address&limit=1${pt}`);
-  const p = d.features && d.features[0] && d.features[0].properties;
-  if (!p) return null;
-  return { commune: p.city || "", cp: p.postcode || "", adresse: p.name || p.label || "" };
+  const point = pointGeo({ lat, lon });
+  if (!point) return null;
+  const reponse = await lireJson(`${GEOCODAGE}/reverse?index=address&limit=1${point}`);
+  const proprietes = reponse.features && reponse.features[0] && reponse.features[0].properties;
+  if (!proprietes) return null;
+  return {
+    commune: proprietes.city || "",
+    cp: proprietes.postcode || "",
+    adresse: proprietes.name || proprietes.label || "",
+  };
 }
 const centre = () => {
-  const e = choisi;
-  if (!e) return null;
-  const pts = sitesDe(e).filter((s) => s.lat != null && s.lon != null);
-  if (e.lat != null && e.lon != null) return { lat: e.lat, lon: e.lon };
+  const etablissement = choisi;
+  if (!etablissement) return null;
+  const pts = sitesDe(etablissement).filter((site) => site.lat != null && site.lon != null);
+  if (etablissement.lat != null && etablissement.lon != null) return { lat: etablissement.lat, lon: etablissement.lon };
   if (pts.length)
     return {
-      lat: pts.reduce((a, s) => a + s.lat, 0) / pts.length,
-      lon: pts.reduce((a, s) => a + s.lon, 0) / pts.length,
+      lat: pts.reduce((somme, site) => somme + site.lat, 0) / pts.length,
+      lon: pts.reduce((somme, site) => somme + site.lon, 0) / pts.length,
     };
-  const p = parentDe(e);
-  return p && p.lat != null ? { lat: p.lat, lon: p.lon } : null;
+  const parent = parentDe(etablissement);
+  return parent && parent.lat != null ? { lat: parent.lat, lon: parent.lon } : null;
 };
-function motsSignificatifs(e) {
-  const p = parentDe(e) || e;
+function motsSignificatifs(etablissement) {
+  const parent = parentDe(etablissement) || etablissement;
   const mots = new Set(
-    [e, p]
-      .flatMap((x) => norm([x.nom, x.sigle, x.lib].join(" ")).split(" "))
-      .filter((w) => w.length > 2 && !MOTS_VIDES.has(w)),
+    [etablissement, parent]
+      .flatMap((entite) => norm([entite.nom, entite.sigle, entite.lib].join(" ")).split(" "))
+      .filter((mot) => mot.length > 2 && !MOTS_VIDES.has(mot)),
   );
   return [...mots];
 }
-function dejaConnu(c) {
+function dejaConnu(candidat) {
   const proche = sitesDe(choisi)
-    .filter((s) => s.lat != null && s.lon != null)
-    .map((s) => ({ s, d: distanceM(s, c) }))
-    .sort((a, b) => a.d - b.d)[0];
+    .filter((site) => site.lat != null && site.lon != null)
+    .map((site) => ({ s: site, d: distanceM(site, candidat) }))
+    .sort((procheA, procheB) => procheA.d - procheB.d)[0];
   if (proche && proche.d < DOUBLON_M) return proche.s;
-  return sitesDe(choisi).find((s) => norm(s.nom) === norm(c.nom)) || null;
+  return sitesDe(choisi).find((site) => norm(site.nom) === norm(candidat.nom)) || null;
 }
-async function chercherIgn(q) {
-  const d = await chercherGeo(q, "poi", 40);
-  return (d.features || [])
-    .map((f) => {
-      const p = f.properties || {},
-        [lon, lat] = (f.geometry && f.geometry.coordinates) || [];
-      const cat = [].concat(p.category || []).join(", "),
-        ville = [].concat(p.city || [])[0] || "",
-        cp = [].concat(p.postcode || [])[0] || "";
+async function chercherIgn(recherche) {
+  const reponse = await chercherGeo(recherche, "poi", 40);
+  return (reponse.features || [])
+    .map((lieu) => {
+      const proprietes = lieu.properties || {},
+        [lon, lat] = (lieu.geometry && lieu.geometry.coordinates) || [];
+      const cat = [].concat(proprietes.category || []).join(", "),
+        ville = [].concat(proprietes.city || [])[0] || "",
+        codePostal = [].concat(proprietes.postcode || [])[0] || "";
       return {
-        nom: p.toponym || [].concat(p.name || [])[0] || "",
+        nom: proprietes.toponym || [].concat(proprietes.name || [])[0] || "",
         lat,
         lon,
         detail: [cat, ville].filter(Boolean).join(" · "),
         commune: ville,
-        cp,
+        cp: codePostal,
         source: "IGN",
         precision: "Lieu IGN (BD TOPO)",
         probable: /enseignement|universit|recherche|formation/i.test(cat),
       };
     })
-    .filter((x) => x.nom && Number.isFinite(x.lat));
+    .filter((candidat) => candidat.nom && Number.isFinite(candidat.lat));
 }
-async function chercherOsm(q, rayonKm) {
-  const c = centre();
-  if (!c)
+async function chercherOsm(recherche, rayonKm) {
+  const pointCentre = centre();
+  if (!pointCentre)
     throw new Error(
       "établissement sans coordonnées : ajoutez d'abord un site, ou cherchez par adresse ou dans les lieux IGN",
     );
-  const r = Math.round(rayonKm * 1000);
+  const rayonM = Math.round(rayonKm * 1000);
   const requete =
-    `[out:json][timeout:25];(nwr["amenity"~"^(university|college|research_institute)$"](around:${r},${c.lat},${c.lon});` +
-    `nwr["building"~"^(university|college)$"]["name"](around:${r},${c.lat},${c.lon}););out center tags 300;`;
-  const d = await lireJson(OVERPASS, {
+    `[out:json][timeout:25];(nwr["amenity"~"^(university|college|research_institute)$"](around:${rayonM},${pointCentre.lat},${pointCentre.lon});` +
+    `nwr["building"~"^(university|college)$"]["name"](around:${rayonM},${pointCentre.lat},${pointCentre.lon}););out center tags 300;`;
+  const reponse = await lireJson(OVERPASS, {
     method: "POST",
     body: "data=" + encodeURIComponent(requete),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
   });
   const mots = motsSignificatifs(choisi),
-    filtre = norm(q).split(" ").filter(Boolean);
-  return (d.elements || [])
-    .map((el) => {
-      const t = el.tags || {},
-        lat = el.lat ?? (el.center && el.center.lat),
-        lon = el.lon ?? (el.center && el.center.lon);
-      const nom = t.name || t["name:fr"] || t.official_name || "";
-      const texte = norm([nom, t.operator, t.short_name, t.alt_name, t.official_name].join(" "));
+    filtre = norm(recherche).split(" ").filter(Boolean);
+  return (reponse.elements || [])
+    .map((element) => {
+      const balises = element.tags || {},
+        lat = element.lat ?? (element.center && element.center.lat),
+        lon = element.lon ?? (element.center && element.center.lon);
+      const nom = balises.name || balises["name:fr"] || balises.official_name || "";
+      const texte = norm(
+        [nom, balises.operator, balises.short_name, balises.alt_name, balises.official_name].join(" "),
+      );
       return {
         nom,
         lat,
         lon,
-        detail: [t.amenity || t.building, t.operator, t["addr:city"]].filter(Boolean).join(" · "),
-        commune: t["addr:city"] || "",
-        cp: t["addr:postcode"] || "",
-        adresse: [t["addr:housenumber"], t["addr:street"]].filter(Boolean).join(" "),
+        detail: [balises.amenity || balises.building, balises.operator, balises["addr:city"]]
+          .filter(Boolean)
+          .join(" · "),
+        commune: balises["addr:city"] || "",
+        cp: balises["addr:postcode"] || "",
+        adresse: [balises["addr:housenumber"], balises["addr:street"]].filter(Boolean).join(" "),
         source: "OpenStreetMap",
         precision: "OpenStreetMap",
-        probable: mots.some((m) => texte.includes(m)),
+        probable: mots.some((mot) => texte.includes(mot)),
         texte,
       };
     })
-    .filter((x) => x.nom && Number.isFinite(x.lat) && (!filtre.length || filtre.every((m) => x.texte.includes(m))))
-    .filter((x, i, a) => a.findIndex((y) => norm(y.nom) === norm(x.nom) && distanceM(x, y) < 100) === i);
+    .filter(
+      (candidat) =>
+        candidat.nom &&
+        Number.isFinite(candidat.lat) &&
+        (!filtre.length || filtre.every((mot) => candidat.texte.includes(mot))),
+    )
+    .filter(
+      (candidat, i, tous) =>
+        tous.findIndex((autre) => norm(autre.nom) === norm(candidat.nom) && distanceM(candidat, autre) < 100) === i,
+    );
 }
-async function chercherAdresse(q) {
-  const d = await chercherGeo(q, "address", 10);
-  return (d.features || [])
-    .filter((f) => f.geometry && Array.isArray(f.geometry.coordinates))
-    .map((f) => {
-      const p = f.properties || {},
-        [lon, lat] = f.geometry.coordinates;
+async function chercherAdresse(recherche) {
+  const reponse = await chercherGeo(recherche, "address", 10);
+  return (reponse.features || [])
+    .filter((lieu) => lieu.geometry && Array.isArray(lieu.geometry.coordinates))
+    .map((lieu) => {
+      const proprietes = lieu.properties || {},
+        [lon, lat] = lieu.geometry.coordinates;
       return {
         nom: "",
-        libelleAdresse: p.label,
+        libelleAdresse: proprietes.label,
         lat,
         lon,
-        detail: `${p.type === "housenumber" ? "adresse" : p.type || ""} · score ${Math.round((p.score || 0) * 100)} %`,
-        commune: p.city || "",
-        cp: p.postcode || "",
-        adresse: p.name || "",
+        detail: `${proprietes.type === "housenumber" ? "adresse" : proprietes.type || ""} · score ${Math.round((proprietes.score || 0) * 100)} %`,
+        commune: proprietes.city || "",
+        cp: proprietes.postcode || "",
+        adresse: proprietes.name || "",
         source: "Adresse",
-        precision: p.type === "housenumber" ? "Adresse (numéro)" : "Adresse (rue ou commune)",
+        precision: proprietes.type === "housenumber" ? "Adresse (numéro)" : "Adresse (rue ou commune)",
         probable: false,
       };
     });
@@ -610,23 +672,23 @@ function initCarte() {
   coucheEtab = L.layerGroup().addTo(carte);
   coucheSites = L.layerGroup().addTo(carte);
   coucheCands = L.layerGroup().addTo(carte);
-  carte.on("click", (ev) => {
+  carte.on("click", (evenement) => {
     if (placement) {
-      const f = placement;
+      const rappel = placement;
       placement = null;
       carte.getContainer().style.cursor = "";
-      f(ev.latlng);
+      rappel(evenement.latlng);
       return;
     } // « placer » en attente
     if (!choisi) return;
-    const { lat, lng } = ev.latlng;
+    const { lat, lng } = evenement.latlng;
     const div = document.createElement("div");
     div.className = "popup-ajout";
     div.innerHTML = `<strong>Ajouter un site ici</strong><br><input type="text" placeholder="Nom du site" aria-label="Nom du site"><br><button type="button" class="primaire">Ajouter à ${esc(choisi.sigle || choisi.nom)}</button>`;
-    const pop = L.popup().setLatLng(ev.latlng).setContent(div).openOn(carte);
+    const pop = L.popup().setLatLng(evenement.latlng).setContent(div).openOn(carte);
     const inp = div.querySelector("input");
     setTimeout(() => inp.focus(), 50);
-    const go = () => {
+    const valider = () => {
       const nom = inp.value.trim();
       if (!nom) {
         inp.focus();
@@ -641,9 +703,9 @@ function initCarte() {
         precision: "Placé sur la carte",
       });
     };
-    div.querySelector("button").addEventListener("click", go);
-    inp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") go();
+    div.querySelector("button").addEventListener("click", valider);
+    inp.addEventListener("keydown", (evenement) => {
+      if (evenement.key === "Enter") valider();
     });
   });
 }
@@ -662,14 +724,14 @@ function icone(couleur, lettre) {
     html: `<div style="width:22px;height:22px;border-radius:50%;background:${couleur};border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35);color:#fff;font:700 11px/18px Arial;text-align:center">${lettre || ""}</div>`,
   });
 }
-const couleur = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || "#000091";
+const couleur = (variable) => getComputedStyle(document.documentElement).getPropertyValue(variable).trim() || "#000091";
 function dessinerCarte(cadrer) {
   coucheSites.clearLayers();
   coucheEtab.clearLayers();
   if (!choisi) return;
   const pts = [];
   if (choisi.lat != null && choisi.lon != null) {
-    const me = L.marker([choisi.lat, choisi.lon], {
+    const reperEtab = L.marker([choisi.lat, choisi.lon], {
       draggable: etabGeolocalisable(),
       icon: icone(couleur("--muted"), "É"),
       title: `${choisi.nom} (position de l'établissement)`,
@@ -678,44 +740,44 @@ function dessinerCarte(cadrer) {
       .bindTooltip(
         `${esc(choisi.nom)} — position de l'établissement${etabGeolocalisable() ? '<br><span style="font-size:11px">Glissez pour corriger la position</span>' : ""}`,
       );
-    me.on("dragend", () => {
-      const q = me.getLatLng();
-      placerEtab(q.lat, q.lng, "repère déplacé");
+    reperEtab.on("dragend", () => {
+      const position = reperEtab.getLatLng();
+      placerEtab(position.lat, position.lng, "repère déplacé");
     });
     pts.push([choisi.lat, choisi.lon]);
   }
-  sitesDe(choisi).forEach((s, k) => {
-    if (s.lat == null || s.lon == null) return;
-    const m = L.marker([s.lat, s.lon], {
+  sitesDe(choisi).forEach((site, k) => {
+    if (site.lat == null || site.lon == null) return;
+    const repere = L.marker([site.lat, site.lon], {
       draggable: true,
       icon: icone(
-        !s.actif ? couleur("--off") : /propos/i.test(s.statut) ? couleur("--propose") : couleur("--site"),
+        !site.actif ? couleur("--off") : /propos/i.test(site.statut) ? couleur("--propose") : couleur("--site"),
         String(k + 1),
       ),
-      title: s.nom,
+      title: site.nom,
     })
       .addTo(coucheSites)
       .bindTooltip(
-        `${k + 1}. ${esc(s.nom)}${s.statut ? ` (${esc(s.statut)})` : ""}<br><span style="font-size:11px">Glissez pour corriger la position</span>`,
+        `${k + 1}. ${esc(site.nom)}${site.statut ? ` (${esc(site.statut)})` : ""}<br><span style="font-size:11px">Glissez pour corriger la position</span>`,
       );
-    m.on("click", () => {
-      siteChoisi = s.id;
+    repere.on("click", () => {
+      siteChoisi = site.id;
       dessinerSites();
-      const el = document.querySelector(`[data-site="${s.id}"]`);
-      if (el) el.scrollIntoView({ block: "nearest" });
+      const element = document.querySelector(`[data-site="${site.id}"]`);
+      if (element) element.scrollIntoView({ block: "nearest" });
     });
-    m.on("dragend", () => {
-      const p = m.getLatLng();
-      s.lat = +p.lat.toFixed(6);
-      s.lon = +p.lng.toFixed(6);
+    repere.on("dragend", () => {
+      const position = repere.getLatLng();
+      site.lat = +position.lat.toFixed(6);
+      site.lon = +position.lng.toFixed(6);
       modifierSite(
-        s.id,
-        { lat: s.lat, lon: s.lon, precision: "Placé sur la carte" },
-        `Position de « ${s.nom} » enregistrée.`,
+        site.id,
+        { lat: site.lat, lon: site.lon, precision: "Placé sur la carte" },
+        `Position de « ${site.nom} » enregistrée.`,
       );
       dessinerSites(false);
     });
-    pts.push([s.lat, s.lon]);
+    pts.push([site.lat, site.lon]);
   });
   if (cadrer) {
     if (pts.length > 1) carte.fitBounds(pts, { padding: [40, 40], maxZoom: 16 });
@@ -724,17 +786,17 @@ function dessinerCarte(cadrer) {
 }
 function dessinerCandidatsCarte() {
   coucheCands.clearLayers();
-  candidats.forEach((c, i) => {
-    L.circleMarker([c.lat, c.lon], rond(couleur("--cand"), c.probable))
+  candidats.forEach((candidat, i) => {
+    L.circleMarker([candidat.lat, candidat.lon], rond(couleur("--cand"), candidat.probable))
       .addTo(coucheCands)
       .bindTooltip(
-        `${esc(c.nom || c.libelleAdresse)}<br><span style="font-size:11px">${esc(c.source)}${c.detail ? " · " + esc(c.detail) : ""}</span>`,
+        `${esc(candidat.nom || candidat.libelleAdresse)}<br><span style="font-size:11px">${esc(candidat.source)}${candidat.detail ? " · " + esc(candidat.detail) : ""}</span>`,
       )
       .on("click", () => {
-        const el = document.querySelector(`[data-cand="${i}"]`);
-        if (el) {
-          el.scrollIntoView({ block: "nearest" });
-          el.querySelector("input,button").focus();
+        const element = document.querySelector(`[data-cand="${i}"]`);
+        if (element) {
+          element.scrollIntoView({ block: "nearest" });
+          element.querySelector("input,button").focus();
         }
       });
   });
@@ -742,106 +804,109 @@ function dessinerCandidatsCarte() {
 /* File de vérification : objets d'un point entourés (anneau orange, étiquette ; pointillé : position proposée), carte cadrée
    dessus. Renvoie les objets sans coordonnées. focaliser({}) efface. */
 let coucheFocus = null;
-function focaliser(f) {
+function focaliser(objets) {
   if (!carte) return [];
   if (!coucheFocus) coucheFocus = L.layerGroup().addTo(carte);
   coucheFocus.clearLayers();
   const pts = [],
     sansCoord = [],
-    n = (f.sites || []).length + (f.etabs || []).length + (f.points || []).length;
+    nombre = (objets.sites || []).length + (objets.etabs || []).length + (objets.points || []).length;
   const anneau = (lat, lon, txt, pointille) => {
-    const m = L.circleMarker([lat, lon], {
+    const cercle = L.circleMarker([lat, lon], {
       radius: 17,
       color: "#e8590c",
       weight: 3,
       fill: false,
       dashArray: pointille ? "5 5" : null,
     }).addTo(coucheFocus);
-    m.bindTooltip(
+    cercle.bindTooltip(
       esc(txt),
-      n <= 8
+      nombre <= 8
         ? { permanent: true, direction: "top", offset: [0, -16], className: "fv-etiquette" }
         : { direction: "top" },
     );
     pts.push([lat, lon]);
   };
-  for (const id of f.sites || []) {
-    const s = sites.find((x) => x.id === id);
-    if (!s) continue;
-    if (s.lat == null) sansCoord.push(s.code || s.nom);
-    else anneau(s.lat, s.lon, `${s.code ? s.code + " – " : ""}${s.nom}${s.actif ? "" : " (inactif)"}`);
+  for (const id of objets.sites || []) {
+    const site = sites.find((unSite) => unSite.id === id);
+    if (!site) continue;
+    if (site.lat == null) sansCoord.push(site.code || site.nom);
+    else
+      anneau(site.lat, site.lon, `${site.code ? site.code + " – " : ""}${site.nom}${site.actif ? "" : " (inactif)"}`);
   }
-  for (const id of f.etabs || []) {
-    const e = etabDe(id);
-    if (!e) continue;
-    if (e.lat == null) sansCoord.push(e.nom);
-    else anneau(e.lat, e.lon, `${e.nom} (position de l'établissement)`);
+  for (const id of objets.etabs || []) {
+    const etablissement = etabDe(id);
+    if (!etablissement) continue;
+    if (etablissement.lat == null) sansCoord.push(etablissement.nom);
+    else anneau(etablissement.lat, etablissement.lon, `${etablissement.nom} (position de l'établissement)`);
   }
-  for (const p of f.points || [])
-    if (p.lat != null && p.lon != null) anneau(+p.lat, +p.lon, p.libelle || "position proposée", true);
+  for (const point of objets.points || [])
+    if (point.lat != null && point.lon != null)
+      anneau(+point.lat, +point.lon, point.libelle || "position proposée", true);
   if (pts.length === 1) carte.setView(pts[0], 17);
   else if (pts.length) carte.fitBounds(pts, { padding: [70, 70], maxZoom: 17 });
   return sansCoord;
 }
 
 /* ---------- Établissement ---------- */
-function sitesDe(e) {
-  if (!e) return [];
-  const p = parentDe(e),
-    comp = p && p.id !== e.id;
+function sitesDe(etablissement) {
+  if (!etablissement) return [];
+  const parent = parentDe(etablissement),
+    comp = parent && parent.id !== etablissement.id;
   return sites
-    .filter((s) => (comp ? s.comp === e.id : s.etab === e.id))
-    .sort((a, b) => b.actif - a.actif || a.nom.localeCompare(b.nom, "fr"));
+    .filter((site) => (comp ? site.comp === etablissement.id : site.etab === etablissement.id))
+    .sort((siteA, siteB) => siteB.actif - siteA.actif || siteA.nom.localeCompare(siteB.nom, "fr"));
 }
 function rechercherEtab() {
-  const q = norm($("etab-q").value),
-    ul = $("etab-res");
-  if (q.length < 2) {
-    ul.hidden = true;
+  const recherche = norm($("etab-q").value),
+    liste = $("etab-res");
+  if (recherche.length < 2) {
+    liste.hidden = true;
     $("etab-q").setAttribute("aria-expanded", "false");
     return;
   }
-  const mots = q.split(" ");
+  const mots = recherche.split(" ");
   const res = etabs
-    .filter((e) => mots.every((m) => e.texte.includes(m)))
-    .map((e) => ({
-      e,
-      n: sites.filter((s) => s.etab === e.id || s.comp === e.id).length,
-      titre: norm([e.nom, e.sigle, e.lib].join(" ")),
+    .filter((etablissement) => mots.every((mot) => etablissement.texte.includes(mot)))
+    .map((etablissement) => ({
+      e: etablissement,
+      n: sites.filter((site) => site.etab === etablissement.id || site.comp === etablissement.id).length,
+      titre: norm([etablissement.nom, etablissement.sigle, etablissement.lib].join(" ")),
     }))
     .sort(
-      (a, b) =>
-        mots.filter((m) => b.titre.includes(m)).length - mots.filter((m) => a.titre.includes(m)).length || b.n - a.n,
+      (resultatA, resultatB) =>
+        mots.filter((mot) => resultatB.titre.includes(mot)).length -
+          mots.filter((mot) => resultatA.titre.includes(mot)).length || resultatB.n - resultatA.n,
     )
     .slice(0, 25);
-  ul.innerHTML = res.length
+  liste.innerHTML = res.length
     ? res
         .map(
           ({
-            e,
-            n,
-          }) => `<li role="option" data-etab="${e.id}"><div>${esc(e.nom)}${e.sigle && !e.nom.includes(e.sigle) ? ` (${esc(e.sigle)})` : ""}</div>
-    <div class="meta">${esc([e.niveau && e.niveau !== "Établissement" ? e.niveau : e.type, e.commune].filter(Boolean).join(" · "))} · ${n} site${n > 1 ? "s" : ""}</div></li>`,
+            e: etablissement,
+            n: nombreSites,
+          }) => `<li role="option" data-etab="${etablissement.id}"><div>${esc(etablissement.nom)}${etablissement.sigle && !etablissement.nom.includes(etablissement.sigle) ? ` (${esc(etablissement.sigle)})` : ""}</div>
+    <div class="meta">${esc([etablissement.niveau && etablissement.niveau !== "Établissement" ? etablissement.niveau : etablissement.type, etablissement.commune].filter(Boolean).join(" · "))} · ${nombreSites} site${nombreSites > 1 ? "s" : ""}</div></li>`,
         )
         .join("")
     : `<li class="meta" aria-disabled="true">Aucun établissement trouvé.</li>`;
-  ul.hidden = false;
+  liste.hidden = false;
   $("etab-q").setAttribute("aria-expanded", "true");
 }
-const colFormule = (t, c) => {
-  const m = ctx.meta[t] && ctx.meta[t].colonnes[c];
-  return !!(m && m.isFormula);
+const colFormule = (identifiantTable, identifiantColonne) => {
+  const colonne = ctx.meta[identifiantTable] && ctx.meta[identifiantTable].colonnes[identifiantColonne];
+  return !!(colonne && colonne.isFormula);
 };
 // boutons de l'en-tête de l'établissement (rattachement, placement sur la carte)
-function lierEntete(f) {
-  const b2 = f.querySelector("[data-etab-parent]");
-  if (b2) b2.addEventListener("click", () => choisirEtab(+b2.dataset.etabParent));
-  const pl = f.querySelector("[data-placer-etab]");
-  if (pl)
-    pl.addEventListener("click", () => {
-      const e = choisi;
-      statut(`Cliquez sur la carte pour placer « ${e.nom} ».`);
-      attendrePlacement((q) => placerEtab(q.lat, q.lng, "placé sur la carte"));
+function lierEntete(conteneur) {
+  const boutonParent = conteneur.querySelector("[data-etab-parent]");
+  if (boutonParent) boutonParent.addEventListener("click", () => choisirEtab(+boutonParent.dataset.etabParent));
+  const boutonPlacer = conteneur.querySelector("[data-placer-etab]");
+  if (boutonPlacer)
+    boutonPlacer.addEventListener("click", () => {
+      const etablissement = choisi;
+      statut(`Cliquez sur la carte pour placer « ${etablissement.nom} ».`);
+      attendrePlacement((position) => placerEtab(position.lat, position.lng, "placé sur la carte"));
     });
 }
 /* Géolocalisation de l'établissement (comme un site) : clic sur la carte, repère « É » glissé, résultat des lieux IGN,
@@ -849,37 +914,38 @@ function lierEntete(f) {
 const etabGeolocalisable = () =>
   !!(ctx && ctx.ce.lat && ctx.ce.lon && !colFormule(ctx.tEtab, ctx.ce.lat) && !colFormule(ctx.tEtab, ctx.ce.lon));
 async function placerEtab(lat, lon, origine, commune) {
-  const e = choisi;
-  if (!e || !etabGeolocalisable()) return;
+  const etablissement = choisi;
+  if (!etablissement || !etabGeolocalisable()) return;
   try {
-    const f = { [ctx.ce.lat]: +(+lat).toFixed(6), [ctx.ce.lon]: +(+lon).toFixed(6) };
-    if (commune && ctx.ce.commune && !e.commune && !colFormule(ctx.tEtab, ctx.ce.commune)) f[ctx.ce.commune] = commune;
-    await Donnees.ecrire([["UpdateRecord", ctx.tEtab, e.id, f]]);
+    const valeurs = { [ctx.ce.lat]: +(+lat).toFixed(6), [ctx.ce.lon]: +(+lon).toFixed(6) };
+    if (commune && ctx.ce.commune && !etablissement.commune && !colFormule(ctx.tEtab, ctx.ce.commune))
+      valeurs[ctx.ce.commune] = commune;
+    await Donnees.ecrire([["UpdateRecord", ctx.tEtab, etablissement.id, valeurs]]);
     await lireDonnees();
-    const n = etabDe(e.id);
-    if (n) {
-      choisi = n;
-      const fi = document.querySelector(".fiche");
-      if (fi) {
-        fi.innerHTML = enteteEtab(n);
-        lierEntete(fi);
+    const etablissementMaj = etabDe(etablissement.id);
+    if (etablissementMaj) {
+      choisi = etablissementMaj;
+      const fiche = document.querySelector(".fiche");
+      if (fiche) {
+        fiche.innerHTML = enteteEtab(etablissementMaj);
+        lierEntete(fiche);
       }
     }
     ficheEtab = null;
     if ($("fe-bloc") && $("fe-bloc").open) dessinerFicheEtab();
     dessinerCarte(false);
     dessinerCandidats();
-    statut(`Position de « ${e.nom} » enregistrée (${origine}).`, "ok");
+    statut(`Position de « ${etablissement.nom} » enregistrée (${origine}).`, "ok");
   } catch (err) {
     statut(`Position non enregistrée : ${err.message || err}`, "err");
   }
 }
-function enteteEtab(e) {
-  const p = parentDe(e);
-  return `<strong>${esc(e.nom)}</strong>${e.sigle && !e.nom.includes(e.sigle) ? ` (${esc(e.sigle)})` : ""}
-    <div class="aide">${esc([e.niveau, e.type, e.commune].filter(Boolean).join(" · "))}${e.lat == null ? " · sans coordonnées" : ""}</div>
-    ${etabGeolocalisable() ? `<div><button type="button" class="lien" data-placer-etab>${e.lat == null ? "Placer" : "Déplacer"} l'établissement d'un clic sur la carte</button>${e.lat == null ? `<div class="aide">ou cherchez-le ci-contre (lieux IGN, OpenStreetMap, adresse) : « Géolocaliser l'établissement ici », ou « Position de l'établissement » sur l'un de ses sites.</div>` : ` <span class="aide">(ou glissez le repère « É »)</span>`}</div>` : ""}
-    ${p && p.id !== e.id ? `<div class="aide">Composante de <button type="button" class="lien" data-etab-parent="${p.id}">${esc(p.nom)}</button> : les sites ajoutés sont rattachés à l'établissement, avec cette composante.</div>` : ""}`;
+function enteteEtab(etablissement) {
+  const parent = parentDe(etablissement);
+  return `<strong>${esc(etablissement.nom)}</strong>${etablissement.sigle && !etablissement.nom.includes(etablissement.sigle) ? ` (${esc(etablissement.sigle)})` : ""}
+    <div class="aide">${esc([etablissement.niveau, etablissement.type, etablissement.commune].filter(Boolean).join(" · "))}${etablissement.lat == null ? " · sans coordonnées" : ""}</div>
+    ${etabGeolocalisable() ? `<div><button type="button" class="lien" data-placer-etab>${etablissement.lat == null ? "Placer" : "Déplacer"} l'établissement d'un clic sur la carte</button>${etablissement.lat == null ? `<div class="aide">ou cherchez-le ci-contre (lieux IGN, OpenStreetMap, adresse) : « Géolocaliser l'établissement ici », ou « Position de l'établissement » sur l'un de ses sites.</div>` : ` <span class="aide">(ou glissez le repère « É »)</span>`}</div>` : ""}
+    ${parent && parent.id !== etablissement.id ? `<div class="aide">Composante de <button type="button" class="lien" data-etab-parent="${parent.id}">${esc(parent.nom)}</button> : les sites ajoutés sont rattachés à l'établissement, avec cette composante.</div>` : ""}`;
 }
 function choisirEtab(id) {
   choisi = etabDe(id);
@@ -922,41 +988,41 @@ function choisirEtab(id) {
 /* Fiche de l'établissement : toutes les informations du référentiel, modifiables (commun/fiche-etab.js) ; chargée à l'ouverture */
 let ficheEtab = null;
 async function dessinerFicheEtab() {
-  const z = $("fe-zone");
-  if (!z || !choisi) return;
-  const e = choisi;
+  const zone = $("fe-zone");
+  if (!zone || !choisi) return;
+  const etablissement = choisi;
   try {
     if (!ficheEtab) ficheEtab = await window.FicheEtab.charger(await Socle.lireMeta(), ctx.tEtab);
   } catch (err) {
-    z.innerHTML = `<p class="statut err">Fiche illisible : ${esc(err.message || err)}</p>`;
+    zone.innerHTML = `<p class="statut err">Fiche illisible : ${esc(err.message || err)}</p>`;
     return;
   }
-  if (choisi !== e || !$("fe-zone")) return;
-  z.innerHTML =
-    window.FicheEtab.html(ficheEtab, e.id, "fe-") ||
+  if (choisi !== etablissement || !$("fe-zone")) return;
+  zone.innerHTML =
+    window.FicheEtab.html(ficheEtab, etablissement.id, "fe-") ||
     `<p class="aide">Établissement introuvable dans « ${esc(ctx.tEtab)} ».</p>`;
-  const dire = (t, err) => {
-    const st = $("fe-statut");
-    if (st) {
-      st.textContent = t;
-      st.className = `statut ${err ? "err" : "ok"}`;
+  const dire = (texte, err) => {
+    const element = $("fe-statut");
+    if (element) {
+      element.textContent = texte;
+      element.className = `statut ${err ? "err" : "ok"}`;
     }
   };
-  window.FicheEtab.lier(z, ficheEtab, e.id, {
+  window.FicheEtab.lier(zone, ficheEtab, etablissement.id, {
     prefixe: "fe-",
     dire,
     // nom, sigle, commune, coordonnées : la liste des établissements et la carte suivent
     apresModif: async (col) => {
       if (Object.values(ctx.ce).includes(col)) {
         await lireDonnees();
-        const n = etabDe(e.id);
-        if (n) {
-          choisi = n;
-          $("etab-q").value = n.nom;
-          const f = document.querySelector(".fiche");
-          if (f) {
-            f.innerHTML = enteteEtab(n);
-            lierEntete(f);
+        const etablissementMaj = etabDe(etablissement.id);
+        if (etablissementMaj) {
+          choisi = etablissementMaj;
+          $("etab-q").value = etablissementMaj.nom;
+          const fiche = document.querySelector(".fiche");
+          if (fiche) {
+            fiche.innerHTML = enteteEtab(etablissementMaj);
+            lierEntete(fiche);
           }
           dessinerCarte(false);
         }
@@ -976,49 +1042,49 @@ async function dessinerFicheEtab() {
    il reprend des coordonnées s'il n'en a pas ; les autres sont désactivés, statut « Fusionné ». */
 const selection = new Set();
 let fusionGarde = null;
-const homonymes = (l) => {
-  const g = new Map();
-  l.forEach((s) => {
-    const k = norm(s.nom);
+const homonymes = (listeSites) => {
+  const groupes = new Map();
+  listeSites.forEach((site) => {
+    const k = norm(site.nom);
     if (!k) return;
-    if (!g.has(k)) g.set(k, []);
-    g.get(k).push(s);
+    if (!groupes.has(k)) groupes.set(k, []);
+    groupes.get(k).push(site);
   });
-  return [...g.values()].filter((x) => x.length > 1);
+  return [...groupes.values()].filter((groupe) => groupe.length > 1);
 };
-function barreLotHtml(l) {
-  const sel = l.filter((s) => selection.has(s.id)),
-    h = homonymes(l),
-    n = sel.length;
-  if (fusionGarde && !sel.some((s) => s.id === fusionGarde)) fusionGarde = null;
+function barreLotHtml(listeSites) {
+  const sel = listeSites.filter((site) => selection.has(site.id)),
+    groupesHomonymes = homonymes(listeSites),
+    nombre = sel.length;
+  if (fusionGarde && !sel.some((site) => site.id === fusionGarde)) fusionGarde = null;
   const garde =
     fusionGarde ||
     (
       sel
         .slice()
         .sort(
-          (a, b) =>
-            b.actif - a.actif ||
-            (b.lat != null) - (a.lat != null) ||
-            /valid/i.test(b.statut) - /valid/i.test(a.statut) ||
-            a.id - b.id,
+          (siteA, siteB) =>
+            siteB.actif - siteA.actif ||
+            (siteB.lat != null) - (siteA.lat != null) ||
+            /valid/i.test(siteB.statut) - /valid/i.test(siteA.statut) ||
+            siteA.id - siteB.id,
         )[0] || {}
     ).id;
   return `<div class="lot">
-    <div class="outils"><label><input type="checkbox" id="lot-tout"${n === l.length ? " checked" : ""}> Tout</label>
-      ${h.map((g) => `<button type="button" class="lien" data-homonymes="${esc(norm(g[0].nom))}" title="Sélectionner les sites nommés « ${esc(g[0].nom)} »">${g.length} × « ${esc(g[0].nom)} »</button>`).join(" ")}
-      <span class="aide">${n ? `${n} sélectionné${n > 1 ? "s" : ""}` : "Cochez des sites pour les modifier ensemble."}</span></div>
+    <div class="outils"><label><input type="checkbox" id="lot-tout"${nombre === listeSites.length ? " checked" : ""}> Tout</label>
+      ${groupesHomonymes.map((groupe) => `<button type="button" class="lien" data-homonymes="${esc(norm(groupe[0].nom))}" title="Sélectionner les sites nommés « ${esc(groupe[0].nom)} »">${groupe.length} × « ${esc(groupe[0].nom)} »</button>`).join(" ")}
+      <span class="aide">${nombre ? `${nombre} sélectionné${nombre > 1 ? "s" : ""}` : "Cochez des sites pour les modifier ensemble."}</span></div>
     ${
-      n
+      nombre
         ? `<div class="lot-actions">
       <div class="outils"><input type="text" id="lot-nom" placeholder="Nouveau nom" aria-label="Nouveau nom des sites sélectionnés"><button type="button" data-lot="nom">Renommer</button></div>
       <div class="outils"><select id="lot-statut" aria-label="Statut"><option>Validé</option><option>Proposé</option></select><button type="button" data-lot="statut">Changer le statut</button></div>
       <div class="outils"><input type="text" id="lot-mots" placeholder="Mots-clés à ajouter, séparés par des virgules" aria-label="Mots-clés à ajouter"><button type="button" data-lot="mots">Ajouter</button></div>
       <div class="outils"><button type="button" data-lot="desactiver">Désactiver</button><button type="button" data-lot="reactiver">Réactiver</button></div>
       ${
-        n > 1
-          ? `<div class="fusion"><strong>Fusionner les ${n} sites</strong> <span class="aide">site gardé :</span>
-        ${sel.map((s) => `<label><input type="radio" name="lot-garde" value="${s.id}"${s.id === garde ? " checked" : ""}> ${esc(s.nom)} <span class="aide">${esc([s.code, s.commune, s.lat == null ? "sans coordonnées" : "", s.actif ? "" : "désactivé"].filter(Boolean).join(" · "))}</span></label>`).join("")}
+        nombre > 1
+          ? `<div class="fusion"><strong>Fusionner les ${nombre} sites</strong> <span class="aide">site gardé :</span>
+        ${sel.map((site) => `<label><input type="radio" name="lot-garde" value="${site.id}"${site.id === garde ? " checked" : ""}> ${esc(site.nom)} <span class="aide">${esc([site.code, site.commune, site.lat == null ? "sans coordonnées" : "", site.actif ? "" : "désactivé"].filter(Boolean).join(" · "))}</span></label>`).join("")}
         <div class="outils"><button type="button" class="primaire" data-lot="fusion">Fusionner dans le site gardé</button></div></div>`
           : ""
       }
@@ -1026,31 +1092,33 @@ function barreLotHtml(l) {
         : ""
     }</div>`;
 }
-function lierLot(z, l) {
-  const t = z.querySelector("#lot-tout");
-  if (t)
-    t.addEventListener("change", () => {
-      if (t.checked) l.forEach((s) => selection.add(s.id));
+function lierLot(zone, listeSites) {
+  const caseTout = zone.querySelector("#lot-tout");
+  if (caseTout)
+    caseTout.addEventListener("change", () => {
+      if (caseTout.checked) listeSites.forEach((site) => selection.add(site.id));
       else selection.clear();
       dessinerSites(false);
     });
-  z.querySelectorAll("[data-homonymes]").forEach((b) =>
-    b.addEventListener("click", () => {
+  zone.querySelectorAll("[data-homonymes]").forEach((bouton) =>
+    bouton.addEventListener("click", () => {
       selection.clear();
-      l.filter((s) => norm(s.nom) === b.dataset.homonymes).forEach((s) => selection.add(s.id));
+      listeSites
+        .filter((site) => norm(site.nom) === bouton.dataset.homonymes)
+        .forEach((site) => selection.add(site.id));
       dessinerSites(false);
     }),
   );
-  z.querySelectorAll("[name=lot-garde]").forEach((r) =>
-    r.addEventListener("change", () => {
-      fusionGarde = +r.value;
+  zone.querySelectorAll("[name=lot-garde]").forEach((radio) =>
+    radio.addEventListener("change", () => {
+      fusionGarde = +radio.value;
     }),
   );
-  z.querySelectorAll("[data-lot]").forEach((b) =>
-    b.addEventListener("click", () =>
+  zone.querySelectorAll("[data-lot]").forEach((bouton) =>
+    bouton.addEventListener("click", () =>
       actionLot(
-        b.dataset.lot,
-        l.filter((s) => selection.has(s.id)),
+        bouton.dataset.lot,
+        listeSites.filter((site) => selection.has(site.id)),
       ),
     ),
   );
@@ -1066,41 +1134,41 @@ async function actionLot(quoi, sel) {
     }
     const maj = new Map(); // id → champs
     if (quoi === "nom") {
-      const v = $("lot-nom").value.trim();
-      if (!v) {
+      const nom = $("lot-nom").value.trim();
+      if (!nom) {
         $("lot-nom").focus();
         return;
       }
-      sel.forEach((s) => maj.set(s.id, { nom: v }));
+      sel.forEach((site) => maj.set(site.id, { nom: nom }));
     }
     if (quoi === "statut") {
-      const v = $("lot-statut").value;
-      await etendreChoix("statut", v);
-      sel.forEach((s) => maj.set(s.id, { statut: v }));
+      const valeur = $("lot-statut").value;
+      await etendreChoix("statut", valeur);
+      sel.forEach((site) => maj.set(site.id, { statut: valeur }));
     }
     if (quoi === "mots") {
       const ajout = $("lot-mots")
         .value.split(/\s*[,;|]\s*/)
-        .map((x) => x.trim())
+        .map((mot) => mot.trim())
         .filter(Boolean);
       if (!ajout.length) {
         $("lot-mots").focus();
         return;
       }
-      sel.forEach((s) => {
-        const l = s.mots.split(/\s*,\s*/).filter(Boolean);
-        ajout.forEach((m) => {
-          if (!l.some((x) => norm(x) === norm(m))) l.push(m);
+      sel.forEach((site) => {
+        const motsActuels = site.mots.split(/\s*,\s*/).filter(Boolean);
+        ajout.forEach((mot) => {
+          if (!motsActuels.some((motActuel) => norm(motActuel) === norm(mot))) motsActuels.push(mot);
         });
-        maj.set(s.id, { mots: l.join(", ") });
+        maj.set(site.id, { mots: motsActuels.join(", ") });
       });
     }
     if (quoi === "desactiver" || quoi === "reactiver")
-      sel.forEach((s) => maj.set(s.id, { actif: quoi === "reactiver" }));
-    await Donnees.ecrire([...maj].map(([id, f]) => ["UpdateRecord", ctx.tSites, id, champs(f)]));
-    maj.forEach((f, id) => {
-      const s = sites.find((x) => x.id === id);
-      if (s) Object.assign(s, f);
+      sel.forEach((site) => maj.set(site.id, { actif: quoi === "reactiver" }));
+    await Donnees.ecrire([...maj].map(([id, valeurs]) => ["UpdateRecord", ctx.tSites, id, champs(valeurs)]));
+    maj.forEach((valeurs, id) => {
+      const site = sites.find((unSite) => unSite.id === id);
+      if (site) Object.assign(site, valeurs);
     });
     statut(`${maj.size} site(s) modifié(s).`, "ok");
     dessinerSites(false);
@@ -1110,32 +1178,39 @@ async function actionLot(quoi, sel) {
 }
 async function fusionner(sel) {
   const gid = fusionGarde || +((document.querySelector("[name=lot-garde]:checked") || {}).value || 0);
-  const garde = sel.find((s) => s.id === gid);
+  const garde = sel.find((site) => site.id === gid);
   if (!garde) return;
-  const autres = sel.filter((s) => s.id !== garde.id),
-    ids = new Set(autres.map((s) => s.id));
+  const autres = sel.filter((site) => site.id !== garde.id),
+    ids = new Set(autres.map((site) => site.id));
   // références vers les sites fusionnés, dans toutes les tables
   const meta = await Socle.lireMeta(),
     refs = [];
-  for (const [t, m] of Object.entries(meta)) {
-    if (t.startsWith("_grist")) continue;
-    const cols = Object.values(m.colonnes).filter(
-      (c) => !c.isFormula && (c.type === `Ref:${ctx.tSites}` || c.type === `RefList:${ctx.tSites}`),
+  for (const [identifiantTable, metaTable] of Object.entries(meta)) {
+    if (identifiantTable.startsWith("_grist")) continue;
+    const cols = Object.values(metaTable.colonnes).filter(
+      (colonne) =>
+        !colonne.isFormula && (colonne.type === `Ref:${ctx.tSites}` || colonne.type === `RefList:${ctx.tSites}`),
     );
     if (!cols.length) continue;
-    const d = await Donnees.lire(t);
-    for (const c of cols)
-      (d[c.colId] || []).forEach((v, i) => {
-        if (c.type.startsWith("RefList")) {
-          const l = Array.isArray(v) ? v.slice(v[0] === "L" ? 1 : 0) : [];
-          if (l.some((x) => ids.has(x)))
+    const donnees = await Donnees.lire(identifiantTable);
+    for (const colonne of cols)
+      (donnees[colonne.colId] || []).forEach((valeur, i) => {
+        if (colonne.type.startsWith("RefList")) {
+          const identifiants = Array.isArray(valeur) ? valeur.slice(valeur[0] === "L" ? 1 : 0) : [];
+          if (identifiants.some((identifiant) => ids.has(identifiant)))
             refs.push([
               "UpdateRecord",
-              t,
-              d.id[i],
-              { [c.colId]: ["L", ...new Set(l.map((x) => (ids.has(x) ? garde.id : x)))] },
+              identifiantTable,
+              donnees.id[i],
+              {
+                [colonne.colId]: [
+                  "L",
+                  ...new Set(identifiants.map((identifiant) => (ids.has(identifiant) ? garde.id : identifiant))),
+                ],
+              },
             ]);
-        } else if (ids.has(refId(v))) refs.push(["UpdateRecord", t, d.id[i], { [c.colId]: garde.id }]);
+        } else if (ids.has(refId(valeur)))
+          refs.push(["UpdateRecord", identifiantTable, donnees.id[i], { [colonne.colId]: garde.id }]);
       });
   }
   if (
@@ -1146,21 +1221,26 @@ async function fusionner(sel) {
     return;
   const mots = garde.mots.split(/\s*,\s*/).filter(Boolean);
   autres
-    .flatMap((s) => [s.nom, ...s.mots.split(/\s*,\s*/)])
-    .map((x) => String(x || "").trim())
+    .flatMap((site) => [site.nom, ...site.mots.split(/\s*,\s*/)])
+    .map((mot) => String(mot || "").trim())
     .filter(Boolean)
-    .forEach((m) => {
-      if (norm(m) !== norm(garde.nom) && !mots.some((x) => norm(x) === norm(m))) mots.push(m);
+    .forEach((mot) => {
+      if (norm(mot) !== norm(garde.nom) && !mots.some((motExistant) => norm(motExistant) === norm(mot))) mots.push(mot);
     });
-  const fg = { mots: mots.join(", ") };
+  const valeursGarde = { mots: mots.join(", ") };
   if (garde.lat == null) {
-    const c = autres.find((s) => s.lat != null);
-    if (c) Object.assign(fg, { lat: c.lat, lon: c.lon, precision: c.precision || "repris d'un site fusionné" });
+    const siteAvecCoord = autres.find((site) => site.lat != null);
+    if (siteAvecCoord)
+      Object.assign(valeursGarde, {
+        lat: siteAvecCoord.lat,
+        lon: siteAvecCoord.lon,
+        precision: siteAvecCoord.precision || "repris d'un site fusionné",
+      });
   }
   await etendreChoix("statut", "Fusionné");
   const acts = [
-    ["UpdateRecord", ctx.tSites, garde.id, champs(fg)],
-    ...autres.map((s) => ["UpdateRecord", ctx.tSites, s.id, champs({ actif: false, statut: "Fusionné" })]),
+    ["UpdateRecord", ctx.tSites, garde.id, champs(valeursGarde)],
+    ...autres.map((site) => ["UpdateRecord", ctx.tSites, site.id, champs({ actif: false, statut: "Fusionné" })]),
     ...refs,
   ];
   for (let k = 0; k < acts.length; k += 400) await Donnees.ecrire(acts.slice(k, k + 400));
@@ -1172,103 +1252,103 @@ async function fusionner(sel) {
   statut(`${autres.length} site(s) fusionné(s) dans « ${garde.nom} » ; ${refs.length} référence(s) reportée(s).`, "ok");
 }
 function dessinerSites(cadrer) {
-  const z = $("liste");
+  const zone = $("liste");
   if (!choisi) {
-    z.innerHTML = "";
+    zone.innerHTML = "";
     dessinerCarte(false);
     return;
   }
-  const l = sitesDe(choisi);
-  for (const id of [...selection]) if (!l.some((x) => x.id === id)) selection.delete(id);
-  z.innerHTML = `<h2>${l.length} site${l.length > 1 ? "s" : ""} au référentiel</h2>
-    ${l.length > 1 ? barreLotHtml(l) : ""}
+  const listeSites = sitesDe(choisi);
+  for (const id of [...selection]) if (!listeSites.some((unSite) => unSite.id === id)) selection.delete(id);
+  zone.innerHTML = `<h2>${listeSites.length} site${listeSites.length > 1 ? "s" : ""} au référentiel</h2>
+    ${listeSites.length > 1 ? barreLotHtml(listeSites) : ""}
     ${
-      l.length
-        ? `<ul class="sites">${l
+      listeSites.length
+        ? `<ul class="sites">${listeSites
             .map(
               (
-                s,
+                site,
                 k,
-              ) => `<li class="site${s.id === siteChoisi ? " choisi" : ""}${s.actif ? "" : " inactif"}${selection.has(s.id) ? " coche" : ""}" data-site="${s.id}">
-      <div class="ligne">${l.length > 1 ? `<input type="checkbox" class="sel" aria-label="Sélectionner le site ${k + 1}"${selection.has(s.id) ? " checked" : ""}>` : ""}<span class="pastille">${k + 1}</span><input type="text" class="nom" value="${esc(s.nom)}" aria-label="Nom du site ${k + 1}">
+              ) => `<li class="site${site.id === siteChoisi ? " choisi" : ""}${site.actif ? "" : " inactif"}${selection.has(site.id) ? " coche" : ""}" data-site="${site.id}">
+      <div class="ligne">${listeSites.length > 1 ? `<input type="checkbox" class="sel" aria-label="Sélectionner le site ${k + 1}"${selection.has(site.id) ? " checked" : ""}>` : ""}<span class="pastille">${k + 1}</span><input type="text" class="nom" value="${esc(site.nom)}" aria-label="Nom du site ${k + 1}">
         <select class="st" aria-label="Statut du site ${k + 1}">${["Validé", "Proposé"]
-          .concat(s.statut && !["Validé", "Proposé"].includes(s.statut) ? [s.statut] : [])
-          .map((x) => `<option${x === s.statut ? " selected" : ""}>${esc(x)}</option>`)
+          .concat(site.statut && !["Validé", "Proposé"].includes(site.statut) ? [site.statut] : [])
+          .map((libelle) => `<option${libelle === site.statut ? " selected" : ""}>${esc(libelle)}</option>`)
           .join("")}</select></div>
-      <div class="meta">${esc([s.commune, s.code, s.source].filter(Boolean).join(" · "))}${s.lat == null ? ` · <span class="pastille warn">sans coordonnées : cliquez « Placer », puis sur la carte</span>` : ` · ${esc(s.precision || "coordonnées")}`}</div>
-      ${s.autres ? `<div class="meta" title="${esc(s.autres)}">Autres noms : ${esc(s.autres.length > 120 ? s.autres.slice(0, 120) + "…" : s.autres)}</div>` : ""}
-      <input type="text" class="mots" value="${esc(s.mots)}" placeholder="Mots-clés (bâtiment, ancien nom, rue…), séparés par des virgules" aria-label="Mots-clés du site ${k + 1}">
+      <div class="meta">${esc([site.commune, site.code, site.source].filter(Boolean).join(" · "))}${site.lat == null ? ` · <span class="pastille warn">sans coordonnées : cliquez « Placer », puis sur la carte</span>` : ` · ${esc(site.precision || "coordonnées")}`}</div>
+      ${site.autres ? `<div class="meta" title="${esc(site.autres)}">Autres noms : ${esc(site.autres.length > 120 ? site.autres.slice(0, 120) + "…" : site.autres)}</div>` : ""}
+      <input type="text" class="mots" value="${esc(site.mots)}" placeholder="Mots-clés (bâtiment, ancien nom, rue…), séparés par des virgules" aria-label="Mots-clés du site ${k + 1}">
       <div class="outils"><button type="button" class="lien" data-action="centrer">Voir sur la carte</button>
-        <button type="button" class="lien" data-action="placer">${s.lat == null ? "Placer" : "Replacer"} d'un clic sur la carte</button>
-        <button type="button" class="lien" data-action="actif">${s.actif ? "Désactiver" : "Réactiver"}</button>
-        ${s.lat != null && etabGeolocalisable() && !(choisi.lat === s.lat && choisi.lon === s.lon) ? `<button type="button" class="lien" data-action="etab-ici" title="L'établissement prend les coordonnées de ce site">Position de l'établissement</button>` : ""}</div></li>`,
+        <button type="button" class="lien" data-action="placer">${site.lat == null ? "Placer" : "Replacer"} d'un clic sur la carte</button>
+        <button type="button" class="lien" data-action="actif">${site.actif ? "Désactiver" : "Réactiver"}</button>
+        ${site.lat != null && etabGeolocalisable() && !(choisi.lat === site.lat && choisi.lon === site.lon) ? `<button type="button" class="lien" data-action="etab-ici" title="L'établissement prend les coordonnées de ce site">Position de l'établissement</button>` : ""}</div></li>`,
             )
             .join("")}</ul>`
         : `<p class="vide">Aucun site : cherchez-en dans les lieux IGN ou OpenStreetMap ci-contre, ou cliquez sur la carte pour en ajouter un.</p>`
     }`;
-  lierLot(z, l);
-  z.querySelectorAll(".site").forEach((li) => {
-    const s = sites.find((x) => x.id === +li.dataset.site);
-    const sel = li.querySelector(".sel");
+  lierLot(zone, listeSites);
+  zone.querySelectorAll(".site").forEach((item) => {
+    const site = sites.find((unSite) => unSite.id === +item.dataset.site);
+    const sel = item.querySelector(".sel");
     if (sel)
       sel.addEventListener("change", () => {
-        if (sel.checked) selection.add(s.id);
-        else selection.delete(s.id);
+        if (sel.checked) selection.add(site.id);
+        else selection.delete(site.id);
         dessinerSites(false);
       });
-    li.querySelector(".nom").addEventListener("change", (ev) => {
-      const v = ev.target.value.trim();
-      if (!v) {
-        ev.target.value = s.nom;
+    item.querySelector(".nom").addEventListener("change", (evenement) => {
+      const nom = evenement.target.value.trim();
+      if (!nom) {
+        evenement.target.value = site.nom;
         return;
       }
-      s.nom = v;
-      modifierSite(s.id, { nom: v }, "Nom enregistré.");
+      site.nom = nom;
+      modifierSite(site.id, { nom: nom }, "Nom enregistré.");
       dessinerCarte(false);
     });
-    li.querySelector(".st").addEventListener("change", (ev) => {
-      s.statut = ev.target.value;
-      modifierSite(s.id, { statut: s.statut }, "Statut enregistré.");
+    item.querySelector(".st").addEventListener("change", (evenement) => {
+      site.statut = evenement.target.value;
+      modifierSite(site.id, { statut: site.statut }, "Statut enregistré.");
       dessinerCarte(false);
     });
-    li.querySelector(".mots").addEventListener("change", (ev) => {
-      const v = ev.target.value
+    item.querySelector(".mots").addEventListener("change", (evenement) => {
+      const mots = evenement.target.value
         .split(/\s*[,;|]\s*/)
-        .map((x) => x.trim())
+        .map((mot) => mot.trim())
         .filter(Boolean)
         .join(", ");
-      ev.target.value = v;
-      s.mots = v;
-      modifierSite(s.id, { mots: v }, "Mots-clés enregistrés.");
+      evenement.target.value = mots;
+      site.mots = mots;
+      modifierSite(site.id, { mots: mots }, "Mots-clés enregistrés.");
     });
-    li.querySelectorAll("[data-action]").forEach((b) =>
-      b.addEventListener("click", () => {
-        siteChoisi = s.id;
-        if (b.dataset.action === "centrer" && s.lat != null)
-          carte.setView([s.lat, s.lon], Math.max(carte.getZoom(), 16));
-        if (b.dataset.action === "etab-ici") {
-          placerEtab(s.lat, s.lon, `site « ${s.nom} »`, s.commune);
+    item.querySelectorAll("[data-action]").forEach((bouton) =>
+      bouton.addEventListener("click", () => {
+        siteChoisi = site.id;
+        if (bouton.dataset.action === "centrer" && site.lat != null)
+          carte.setView([site.lat, site.lon], Math.max(carte.getZoom(), 16));
+        if (bouton.dataset.action === "etab-ici") {
+          placerEtab(site.lat, site.lon, `site « ${site.nom} »`, site.commune);
           return;
         }
-        if (b.dataset.action === "actif") {
-          s.actif = !s.actif;
+        if (bouton.dataset.action === "actif") {
+          site.actif = !site.actif;
           modifierSite(
-            s.id,
-            { actif: s.actif },
-            s.actif
+            site.id,
+            { actif: site.actif },
+            site.actif
               ? "Site réactivé."
               : "Site désactivé : il n'est plus proposé dans les formulaires (les signalements qui y renvoient restent).",
           );
         }
-        if (b.dataset.action === "placer") {
-          statut(`Cliquez sur la carte pour placer « ${s.nom} ».`);
-          attendrePlacement((p) => {
-            s.lat = +p.lat.toFixed(6);
-            s.lon = +p.lng.toFixed(6);
+        if (bouton.dataset.action === "placer") {
+          statut(`Cliquez sur la carte pour placer « ${site.nom} ».`);
+          attendrePlacement((position) => {
+            site.lat = +position.lat.toFixed(6);
+            site.lon = +position.lng.toFixed(6);
             modifierSite(
-              s.id,
-              { lat: s.lat, lon: s.lon, precision: "Placé sur la carte" },
-              `Position de « ${s.nom} » enregistrée.`,
+              site.id,
+              { lat: site.lat, lon: site.lon, precision: "Placé sur la carte" },
+              `Position de « ${site.nom} » enregistrée.`,
             );
             dessinerSites(false);
           });
@@ -1289,7 +1369,7 @@ const AIDES = {
 function majAideSource() {
   document
     .querySelectorAll(".onglets [data-source]")
-    .forEach((b) => b.setAttribute("aria-selected", String(b.dataset.source === source)));
+    .forEach((onglet) => onglet.setAttribute("aria-selected", String(onglet.dataset.source === source)));
   $("trouver-aide").textContent = AIDES[source];
   $("trouver-q").placeholder =
     source === "adresse"
@@ -1300,101 +1380,113 @@ function majAideSource() {
 }
 async function chercher() {
   if (!choisi) return;
-  const q = $("trouver-q").value.trim(),
-    ul = $("cands");
-  if (!q && source !== "osm") {
+  const recherche = $("trouver-q").value.trim(),
+    liste = $("cands");
+  if (!recherche && source !== "osm") {
     $("trouver-q").focus();
     return;
   }
-  ul.innerHTML = `<li class="vide">Recherche…</li>`;
+  liste.innerHTML = `<li class="vide">Recherche…</li>`;
   try {
     candidats =
-      source === "ign" ? await chercherIgn(q) : source === "osm" ? await chercherOsm(q, 15) : await chercherAdresse(q);
-    const c = centre();
-    candidats.forEach((x) => {
-      x.distance = c ? distanceM(c, x) : null;
-      x.deja = dejaConnu(x);
+      source === "ign"
+        ? await chercherIgn(recherche)
+        : source === "osm"
+          ? await chercherOsm(recherche, 15)
+          : await chercherAdresse(recherche);
+    const pointCentre = centre();
+    candidats.forEach((candidat) => {
+      candidat.distance = pointCentre ? distanceM(pointCentre, candidat) : null;
+      candidat.deja = dejaConnu(candidat);
     });
     candidats.sort(
-      (a, b) => !!a.deja - !!b.deja || b.probable - a.probable || (a.distance ?? 1e12) - (b.distance ?? 1e12),
+      (candidatA, candidatB) =>
+        !!candidatA.deja - !!candidatB.deja ||
+        candidatB.probable - candidatA.probable ||
+        (candidatA.distance ?? 1e12) - (candidatB.distance ?? 1e12),
     );
-    if (source === "ign" && c) candidats = candidats.filter((x) => x.distance == null || x.distance < 80000);
+    if (source === "ign" && pointCentre)
+      candidats = candidats.filter((candidat) => candidat.distance == null || candidat.distance < 80000);
     candidats = candidats.slice(0, 60);
   } catch (err) {
     candidats = [];
-    ul.innerHTML = `<li class="vide">Recherche impossible : ${esc(err.message || err)}.</li>`;
+    liste.innerHTML = `<li class="vide">Recherche impossible : ${esc(err.message || err)}.</li>`;
     coucheCands.clearLayers();
     return;
   }
   dessinerCandidats(true);
 }
 function dessinerCandidats(cadrer) {
-  const ul = $("cands");
+  const liste = $("cands");
   if (!candidats.length) {
-    ul.innerHTML = choisi && document.activeElement === $("trouver-go") ? `<li class="vide">Aucun résultat.</li>` : "";
+    liste.innerHTML =
+      choisi && document.activeElement === $("trouver-go") ? `<li class="vide">Aucun résultat.</li>` : "";
     coucheCands.clearLayers();
     return;
   }
-  candidats.forEach((x) => {
-    x.deja = dejaConnu(x);
+  candidats.forEach((candidat) => {
+    candidat.deja = dejaConnu(candidat);
   });
-  ul.innerHTML = candidats
+  liste.innerHTML = candidats
     .map(
-      (c, i) => `<li class="cand${c.probable ? " probable" : ""}${c.deja ? " deja" : ""}" data-cand="${i}">
-    <div><strong>${esc(c.nom || c.libelleAdresse)}</strong>${c.probable ? ` <span class="pastille warn">probable</span>` : ""}</div>
-    <div class="meta">${esc(c.source)}${c.detail ? " · " + esc(c.detail) : ""}${c.distance != null ? ` · à ${km(c.distance)}` : ""}</div>
-    ${c.deja ? `<div class="meta">Déjà au référentiel : ${esc(c.deja.nom)}</div>` : ""}
-    <div class="actions">${source === "adresse" || !c.nom ? `<input type="text" class="nom-cand" placeholder="Nom du site" style="flex:1;min-width:120px" aria-label="Nom du site à cette adresse">` : ""}
+      (
+        candidat,
+        i,
+      ) => `<li class="cand${candidat.probable ? " probable" : ""}${candidat.deja ? " deja" : ""}" data-cand="${i}">
+    <div><strong>${esc(candidat.nom || candidat.libelleAdresse)}</strong>${candidat.probable ? ` <span class="pastille warn">probable</span>` : ""}</div>
+    <div class="meta">${esc(candidat.source)}${candidat.detail ? " · " + esc(candidat.detail) : ""}${candidat.distance != null ? ` · à ${km(candidat.distance)}` : ""}</div>
+    ${candidat.deja ? `<div class="meta">Déjà au référentiel : ${esc(candidat.deja.nom)}</div>` : ""}
+    <div class="actions">${source === "adresse" || !candidat.nom ? `<input type="text" class="nom-cand" placeholder="Nom du site" style="flex:1;min-width:120px" aria-label="Nom du site à cette adresse">` : ""}
       <button type="button" data-action="voir">Voir</button>
-      <button type="button" class="primaire" data-action="ajouter">${c.deja ? "Ajouter quand même" : "Ajouter"}</button>
-      ${c.deja ? `<button type="button" data-action="mots" title="Ajoute « ${esc(c.nom || c.libelleAdresse)} » aux mots-clés de « ${esc(c.deja.nom)} »">Mot-clé du site existant</button>` : ""}
+      <button type="button" class="primaire" data-action="ajouter">${candidat.deja ? "Ajouter quand même" : "Ajouter"}</button>
+      ${candidat.deja ? `<button type="button" data-action="mots" title="Ajoute « ${esc(candidat.nom || candidat.libelleAdresse)} » aux mots-clés de « ${esc(candidat.deja.nom)} »">Mot-clé du site existant</button>` : ""}
       ${etabGeolocalisable() ? `<button type="button" data-action="etab" title="Enregistre ces coordonnées comme position de l'établissement">${choisi.lat == null ? "Géolocaliser l'établissement ici" : "Déplacer l'établissement ici"}</button>` : ""}</div></li>`,
     )
     .join("");
-  ul.querySelectorAll(".cand").forEach((li) => {
-    const c = candidats[+li.dataset.cand];
-    li.querySelectorAll("[data-action]").forEach((b) =>
-      b.addEventListener("click", () => {
-        if (b.dataset.action === "voir") {
-          carte.setView([c.lat, c.lon], 17);
+  liste.querySelectorAll(".cand").forEach((item) => {
+    const candidat = candidats[+item.dataset.cand];
+    item.querySelectorAll("[data-action]").forEach((bouton) =>
+      bouton.addEventListener("click", () => {
+        if (bouton.dataset.action === "voir") {
+          carte.setView([candidat.lat, candidat.lon], 17);
           return;
         }
-        if (b.dataset.action === "etab") {
+        if (bouton.dataset.action === "etab") {
           placerEtab(
-            c.lat,
-            c.lon,
-            `${c.source}${c.nom ? ` : ${c.nom}` : c.libelleAdresse ? ` : ${c.libelleAdresse}` : ""}`,
-            c.commune,
+            candidat.lat,
+            candidat.lon,
+            `${candidat.source}${candidat.nom ? ` : ${candidat.nom}` : candidat.libelleAdresse ? ` : ${candidat.libelleAdresse}` : ""}`,
+            candidat.commune,
           );
           return;
         }
-        if (b.dataset.action === "mots") {
-          const s = c.deja,
-            v = [s.mots, c.nom].filter(Boolean).join(", ");
-          s.mots = v;
-          modifierSite(s.id, { mots: v }, `« ${c.nom} » ajouté aux mots-clés de « ${s.nom} ».`);
+        if (bouton.dataset.action === "mots") {
+          const site = candidat.deja,
+            mots = [site.mots, candidat.nom].filter(Boolean).join(", ");
+          site.mots = mots;
+          modifierSite(site.id, { mots: mots }, `« ${candidat.nom} » ajouté aux mots-clés de « ${site.nom} ».`);
           dessinerSites(false);
           return;
         }
-        const champ = li.querySelector(".nom-cand"),
-          nom = (champ ? champ.value.trim() : "") || c.nom;
+        const champ = item.querySelector(".nom-cand"),
+          nom = (champ ? champ.value.trim() : "") || candidat.nom;
         if (!nom) {
           champ.focus();
           statut("Donnez un nom au site.", "err");
           return;
         }
-        ajouterSite({ ...c, nom });
+        ajouterSite({ ...candidat, nom });
       }),
     );
   });
   dessinerCandidatsCarte();
   if (cadrer) {
     const pts = candidats
-      .map((c) => [c.lat, c.lon])
+      .map((candidat) => [candidat.lat, candidat.lon])
       .concat(
         sitesDe(choisi)
-          .filter((s) => s.lat != null)
-          .map((s) => [s.lat, s.lon]),
+          .filter((site) => site.lat != null)
+          .map((site) => [site.lat, site.lon]),
       );
     if (pts.length) carte.fitBounds(pts, { padding: [40, 40], maxZoom: 16 });
   }
@@ -1418,24 +1510,24 @@ let vue = "etab",
   qaEdition = null,
   qaChoixEtab = {};
 qaFiltre = { ...qaFiltre, ...Outils.stockage.lireJSON("socle-v2-sites-qa", {}) };
-const qaStatut = (a) => Q.statuts(qa.config)[a.cle] || null;
-const qaToutes = () => (qa && qa.espaces ? qa.espaces.flatMap((x) => x.anomalies) : []);
-function changerVue(v) {
-  vue = v;
+const qaStatut = (anomalie) => Q.statuts(qa.config)[anomalie.cle] || null;
+const qaToutes = () => (qa && qa.espaces ? qa.espaces.flatMap((espace) => espace.anomalies) : []);
+function changerVue(vueCible) {
+  vue = vueCible;
   document
     .querySelectorAll(".vues [data-vue]")
-    .forEach((b) => b.setAttribute("aria-selected", String(b.dataset.vue === v)));
-  $("vue-etab").hidden = v !== "etab";
-  $("vue-qa").hidden = v !== "qa";
-  $("vue-saisies").hidden = v !== "saisies";
-  $("vue-fv").hidden = v !== "fv";
-  if (v === "fv" && window.FileVerif) window.FileVerif.afficher();
+    .forEach((onglet) => onglet.setAttribute("aria-selected", String(onglet.dataset.vue === vueCible)));
+  $("vue-etab").hidden = vueCible !== "etab";
+  $("vue-qa").hidden = vueCible !== "qa";
+  $("vue-saisies").hidden = vueCible !== "saisies";
+  $("vue-fv").hidden = vueCible !== "fv";
+  if (vueCible === "fv" && window.FileVerif) window.FileVerif.afficher();
   // analyse refaite si une correction a été écrite depuis (ici ou ailleurs : au plus tard après une minute)
-  if (v === "qa") {
+  if (vueCible === "qa") {
     if (!qa || qaPerime || Date.now() - qaLe > 60000) analyserQa(!!qa);
     else dessinerQa();
   }
-  if (v === "saisies") afficherSaisies();
+  if (vueCible === "saisies") afficherSaisies();
 }
 async function analyserQa(garder, sansRendu) {
   if (qaEnCours) {
@@ -1459,44 +1551,46 @@ async function analyserQa(garder, sansRendu) {
   if (qaPerime) {
     setTimeout(() => analyserQa(true), 0);
   } // écriture pendant l'analyse : on recommence
-  const n = qa.erreur ? 0 : qaToutes().filter((a) => !qaStatut(a)).length;
-  $("badge-qa").textContent = n ? String(n) : "";
-  if (qaEdition && !qa.erreur) qaEdition = qaToutes().find((a) => a.cle === qaEdition.cle) || { resolue: qaEdition };
+  const nombre = qa.erreur ? 0 : qaToutes().filter((anomalie) => !qaStatut(anomalie)).length;
+  $("badge-qa").textContent = nombre ? String(nombre) : "";
+  if (qaEdition && !qa.erreur)
+    qaEdition = qaToutes().find((anomalie) => anomalie.cle === qaEdition.cle) || { resolue: qaEdition };
   if (vue === "qa" && !sansRendu) dessinerQa();
 }
-const dateHeure = (s) =>
-  typeof s === "number"
-    ? Outils.dates.dateHeure(s, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+const dateHeure = (instant) =>
+  typeof instant === "number"
+    ? Outils.dates.dateHeure(instant, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
     : "";
 function dessinerQa() {
-  const z = $("vue-qa");
+  const zone = $("vue-qa");
   if (!qa) {
-    z.innerHTML = `<p class="aide">Analyse des signalements…</p>`;
+    zone.innerHTML = `<p class="aide">Analyse des signalements…</p>`;
     return;
   }
   if (qa.erreur) {
-    z.innerHTML = `<p class="statut err">${esc(qa.erreur)}</p>`;
+    zone.innerHTML = `<p class="statut err">${esc(qa.erreur)}</p>`;
     return;
   }
   if (qaEdition) {
-    dessinerEdition(z);
+    dessinerEdition(zone);
     return;
   }
   const toutes = qaToutes(),
     vis = toutes
       .filter(
-        (a) =>
-          (!qaFiltre.type || a.type === qaFiltre.type) &&
-          (qaFiltre.statut === "tous" || (qaFiltre.statut === "traites" ? !!qaStatut(a) : !qaStatut(a))),
+        (anomalie) =>
+          (!qaFiltre.type || anomalie.type === qaFiltre.type) &&
+          (qaFiltre.statut === "tous" || (qaFiltre.statut === "traites" ? !!qaStatut(anomalie) : !qaStatut(anomalie))),
       )
-      .sort((a, b) => b.gravite - a.gravite);
-  const nb = (k) => toutes.filter((a) => a.type === k && !qaStatut(a)).length;
-  z.innerHTML = `<p class="aide">Contrôle des signalements enregistrés. « Corriger » ouvre l'établissement ou le dossier en cause pour le modifier ici ; « Vérifié » range l'anomalie (statuts communs avec l'administration).</p>
+      .sort((anomalieA, anomalieB) => anomalieB.gravite - anomalieA.gravite);
+  const nombreAnomalies = (k) => toutes.filter((anomalie) => anomalie.type === k && !qaStatut(anomalie)).length;
+  zone.innerHTML = `<p class="aide">Contrôle des signalements enregistrés. « Corriger » ouvre l'établissement ou le dossier en cause pour le modifier ici ; « Vérifié » range l'anomalie (statuts communs avec l'administration).</p>
     <div class="outils"><select id="qa-type" aria-label="Contrôle"><option value="">Tous les contrôles</option>${Object.entries(
       Q.TYPES,
     )
       .map(
-        ([k, t]) => `<option value="${k}"${qaFiltre.type === k ? " selected" : ""}>${esc(t.titre)} (${nb(k)})</option>`,
+        ([k, controle]) =>
+          `<option value="${k}"${qaFiltre.type === k ? " selected" : ""}>${esc(controle.titre)} (${nombreAnomalies(k)})</option>`,
       )
       .join("")}</select>
       <select id="qa-statut" aria-label="Statut">${[
@@ -1504,7 +1598,10 @@ function dessinerQa() {
         ["traites", "vérifiés ou corrigés"],
         ["tous", "tous"],
       ]
-        .map(([v, l]) => `<option value="${v}"${qaFiltre.statut === v ? " selected" : ""}>${l}</option>`)
+        .map(
+          ([valeur, libelle]) =>
+            `<option value="${valeur}"${qaFiltre.statut === valeur ? " selected" : ""}>${libelle}</option>`,
+        )
         .join("")}</select>
       <button type="button" id="qa-relancer">Relancer l'analyse</button></div>
     <p class="statut" id="qa-msg" role="status"></p>
@@ -1512,17 +1609,17 @@ function dessinerQa() {
       vis.length
         ? `<ul class="qa-liste">${vis
             .slice(0, 200)
-            .map((a) => {
-              const g = Q.GRAVITES[a.gravite],
-                st = qaStatut(a);
-              return `<li class="qa-item${st ? " traite" : ""}" data-cle="${esc(a.cle)}"><div><span class="qa-g ${g[0]}">${g[1]}</span><strong>${esc(a.titre)}</strong></div>
-        ${a.detail ? `<div class="aide">${esc(a.detail)}</div>` : ""}
-        <ul class="qa-dossiers">${a.fiches.map((f) => `<li>Dossier n° ${f.id} · ${esc(Q.dateFr(f.jour))}${f.derniere.qualif ? ` · ${esc(f.derniere.qualif)}` : ""}${f.derniere.desc ? `<br><span class="qa-extrait">${esc(f.derniere.desc.slice(0, 120))}${f.derniere.desc.length > 120 ? "…" : ""}</span>` : ""}</li>`).join("")}</ul>
+            .map((anomalie) => {
+              const gravite = Q.GRAVITES[anomalie.gravite],
+                statutAnomalie = qaStatut(anomalie);
+              return `<li class="qa-item${statutAnomalie ? " traite" : ""}" data-cle="${esc(anomalie.cle)}"><div><span class="qa-g ${gravite[0]}">${gravite[1]}</span><strong>${esc(anomalie.titre)}</strong></div>
+        ${anomalie.detail ? `<div class="aide">${esc(anomalie.detail)}</div>` : ""}
+        <ul class="qa-dossiers">${anomalie.fiches.map((fiche) => `<li>Dossier n° ${fiche.id} · ${esc(Q.dateFr(fiche.jour))}${fiche.derniere.qualif ? ` · ${esc(fiche.derniere.qualif)}` : ""}${fiche.derniere.desc ? `<br><span class="qa-extrait">${esc(fiche.derniere.desc.slice(0, 120))}${fiche.derniere.desc.length > 120 ? "…" : ""}</span>` : ""}</li>`).join("")}</ul>
         <div class="outils">${
-          st
-            ? `<span class="pastille ok">${st.s === "corrige" ? "corrigé" : "vérifié"} le ${Outils.dates.date(st.le)}</span> <button type="button" class="lien" data-qa="rouvrir">Rouvrir</button>`
-            : `<button type="button" class="primaire" data-qa="corriger">Corriger</button>${a.action ? `<button type="button" data-qa="action">${esc(a.action.libelle)}</button>` : ""}
-             <button type="button" data-qa="ok">${a.type === "doublon" || a.type === "voisin" ? "Faits distincts : vérifié" : "Vérifié, c'est correct"}</button>`
+          statutAnomalie
+            ? `<span class="pastille ok">${statutAnomalie.s === "corrige" ? "corrigé" : "vérifié"} le ${Outils.dates.date(statutAnomalie.le)}</span> <button type="button" class="lien" data-qa="rouvrir">Rouvrir</button>`
+            : `<button type="button" class="primaire" data-qa="corriger">Corriger</button>${anomalie.action ? `<button type="button" data-qa="action">${esc(anomalie.action.libelle)}</button>` : ""}
+             <button type="button" data-qa="ok">${anomalie.type === "doublon" || anomalie.type === "voisin" ? "Faits distincts : vérifié" : "Vérifié, c'est correct"}</button>`
         }</div></li>`;
             })
             .join(
@@ -1533,89 +1630,91 @@ function dessinerQa() {
   const memo = () => {
     Outils.stockage.ecrireJSON("socle-v2-sites-qa", qaFiltre);
   };
-  $("qa-type").addEventListener("change", (e) => {
-    qaFiltre.type = e.target.value;
+  $("qa-type").addEventListener("change", (evenement) => {
+    qaFiltre.type = evenement.target.value;
     memo();
     dessinerQa();
   });
-  $("qa-statut").addEventListener("change", (e) => {
-    qaFiltre.statut = e.target.value;
+  $("qa-statut").addEventListener("change", (evenement) => {
+    qaFiltre.statut = evenement.target.value;
     memo();
     dessinerQa();
   });
   $("qa-relancer").addEventListener("click", () => analyserQa());
-  z.querySelectorAll(".qa-item").forEach((li) => {
-    const a = toutes.find((x) => x.cle === li.dataset.cle);
-    li.querySelectorAll("[data-qa]").forEach((b) => b.addEventListener("click", () => actionQa(a, b.dataset.qa)));
+  zone.querySelectorAll(".qa-item").forEach((item) => {
+    const anomalie = toutes.find((uneAnomalie) => uneAnomalie.cle === item.dataset.cle);
+    item
+      .querySelectorAll("[data-qa]")
+      .forEach((bouton) => bouton.addEventListener("click", () => actionQa(anomalie, bouton.dataset.qa)));
   });
 }
 let qaMsg = "";
-const qaDire = (t, err) => {
-  qaMsg = err ? "" : t;
-  const e = $("qa-msg");
-  if (e) {
-    e.textContent = t;
-    e.className = `statut ${err ? "err" : "ok"}`;
+const qaDire = (texte, err) => {
+  qaMsg = err ? "" : texte;
+  const element = $("qa-msg");
+  if (element) {
+    element.textContent = texte;
+    element.className = `statut ${err ? "err" : "ok"}`;
   }
 };
-async function actionQa(a, quoi) {
+async function actionQa(anomalie, quoi) {
   try {
     if (quoi === "ok") {
-      qa.config = await Q.marquer([a], "ok");
+      qa.config = await Q.marquer([anomalie], "ok");
     } else if (quoi === "rouvrir") {
-      qa.config = await Q.marquer([a], null);
+      qa.config = await Q.marquer([anomalie], null);
     } else if (quoi === "action") {
-      const n = await Q.rattacher(qa, [a]);
-      qa.config = await Q.marquer([a], "corrige", "rattaché à l'établissement");
+      const nombre = await Q.rattacher(qa, [anomalie]);
+      qa.config = await Q.marquer([anomalie], "corrige", "rattaché à l'établissement");
       await analyserQa(true);
-      qaDire(`${n} ligne(s) rattachée(s).`);
+      qaDire(`${nombre} ligne(s) rattachée(s).`);
       return;
     } else if (quoi === "corriger") {
-      if (QA_ETAB.has(a.type)) {
-        ouvrirEtabQa(a, a.fiches[0].etab);
+      if (QA_ETAB.has(anomalie.type)) {
+        ouvrirEtabQa(anomalie, anomalie.fiches[0].etab);
         return;
       }
-      qaEdition = a;
+      qaEdition = anomalie;
       qaChoixEtab = {};
       dessinerQa();
       return;
     } else if (quoi === "corrige") {
-      qa.config = await Q.marquer([a], "corrige", "corrigé dans le widget des sites");
+      qa.config = await Q.marquer([anomalie], "corrige", "corrigé dans le widget des sites");
     }
-    const n = qaToutes().filter((x) => !qaStatut(x)).length;
-    $("badge-qa").textContent = n ? String(n) : "";
+    const nombre = qaToutes().filter((uneAnomalie) => !qaStatut(uneAnomalie)).length;
+    $("badge-qa").textContent = nombre ? String(nombre) : "";
     dessinerQa();
   } catch (err) {
     qaDire(`Écriture refusée par Grist (${err.message || err}).`, true);
   }
 }
 // anomalie d'établissement : vue « Établissements et sites » sur l'établissement, bandeau de retour
-function ouvrirEtabQa(a, etabId) {
+function ouvrirEtabQa(anomalie, etabId) {
   changerVue("etab");
   if (!etabDe(etabId)) {
     statut(`Établissement ${etabId} absent du référentiel « ${ctx.tEtab} » (autre référentiel ?).`, "err");
   } else choisirEtab(etabId);
   const conseil =
-    a.type === "sans_coord"
+    anomalie.type === "sans_coord"
       ? "Cliquez sur « Placer l'établissement d'un clic sur la carte », ou renseignez latitude et longitude dans les informations de l'établissement."
-      : a.type === "hors_perimetre"
+      : anomalie.type === "hors_perimetre"
         ? "Vérifiez l'académie dans les informations de l'établissement ; un homonyme a peut-être été choisi : dans ce cas, rattachez le signalement au bon établissement (À vérifier › Corriger le dossier)."
         : "Vérifiez le niveau et l'établissement de rattachement dans les informations de l'établissement, ou rattachez les signalements à l'établissement.";
   $("qa-retour").innerHTML =
-    `<div class="qa-bandeau"><strong>${esc(a.titre)}</strong>${a.detail ? ` — ${esc(a.detail)}` : ""}<br>${esc(conseil)}
+    `<div class="qa-bandeau"><strong>${esc(anomalie.titre)}</strong>${anomalie.detail ? ` — ${esc(anomalie.detail)}` : ""}<br>${esc(conseil)}
     <div class="outils"><button type="button" class="lien" data-qr="retour">← Retour à « À vérifier »</button><button type="button" data-qr="corrige">Marquer corrigé</button>
-      ${a.type !== "sans_coord" ? `<button type="button" data-qr="dossier">Voir le${a.fiches.length > 1 ? "s" : ""} dossier${a.fiches.length > 1 ? "s" : ""}</button>` : ""}</div></div>`;
-  const fb = $("fe-bloc");
-  if (fb && !fb.open) fb.open = true;
+      ${anomalie.type !== "sans_coord" ? `<button type="button" data-qr="dossier">Voir le${anomalie.fiches.length > 1 ? "s" : ""} dossier${anomalie.fiches.length > 1 ? "s" : ""}</button>` : ""}</div></div>`;
+  const blocFiche = $("fe-bloc");
+  if (blocFiche && !blocFiche.open) blocFiche.open = true;
   $("qa-retour")
     .querySelectorAll("[data-qr]")
-    .forEach((b) =>
-      b.addEventListener("click", async () => {
-        if (b.dataset.qr === "corrige") {
-          await actionQa(a, "corrige");
+    .forEach((bouton) =>
+      bouton.addEventListener("click", async () => {
+        if (bouton.dataset.qr === "corrige") {
+          await actionQa(anomalie, "corrige");
         }
-        if (b.dataset.qr === "dossier") {
-          qaEdition = a;
+        if (bouton.dataset.qr === "dossier") {
+          qaEdition = anomalie;
           qaChoixEtab = {};
         }
         $("qa-retour").innerHTML = "";
@@ -1624,57 +1723,57 @@ function ouvrirEtabQa(a, etabId) {
     );
 }
 // anomalie de signalement : versions des dossiers, corrections de la dernière version, rattachement
-function dessinerEdition(z) {
-  const a = qaEdition;
-  if (a.resolue) {
-    z.innerHTML = `<p class="statut ok" id="qa-msg">${qaMsg ? `${esc(qaMsg)} ` : ""}Anomalie résolue : « ${esc(a.resolue.titre)} » n'apparaît plus.</p><button type="button" class="lien" id="qa-liste">← Retour à la liste</button>`;
+function dessinerEdition(zone) {
+  const anomalie = qaEdition;
+  if (anomalie.resolue) {
+    zone.innerHTML = `<p class="statut ok" id="qa-msg">${qaMsg ? `${esc(qaMsg)} ` : ""}Anomalie résolue : « ${esc(anomalie.resolue.titre)} » n'apparaît plus.</p><button type="button" class="lien" id="qa-liste">← Retour à la liste</button>`;
     $("qa-liste").addEventListener("click", () => {
       qaEdition = null;
       dessinerQa();
     });
     return;
   }
-  const esp = qa.espaces.find((x) => x.espace.reponses === a.espace.reponses),
-    C = esp.colonnes,
-    rr = C.rr,
-    col = (r) => rr[r] && rr[r].col;
-  const cQ = col("Qualification"),
-    cD = col("Description"),
-    mQ = cQ && C.tMeta.colonnes[cQ];
+  const esp = qa.espaces.find((unEspace) => unEspace.espace.reponses === anomalie.espace.reponses),
+    colonnesEspace = esp.colonnes,
+    roles = colonnesEspace.rr,
+    col = (role) => roles[role] && roles[role].col;
+  const colonneQualification = col("Qualification"),
+    colonneDescription = col("Description"),
+    metaQualification = colonneQualification && colonnesEspace.tMeta.colonnes[colonneQualification];
   let choix = [];
   try {
-    choix = JSON.parse((mQ && mQ.widgetOptions) || "{}").choices || [];
+    choix = JSON.parse((metaQualification && metaQualification.widgetOptions) || "{}").choices || [];
   } catch (_) {
     choix = [];
   }
-  const multiple = mQ && /^ChoiceList/.test(mQ.type),
-    memeRef = C.refTable === ctx.tEtab;
+  const multiple = metaQualification && /^ChoiceList/.test(metaQualification.type),
+    memeRef = colonnesEspace.refTable === ctx.tEtab;
   const libEtab = (id) => {
-    const x = esp.info(id);
-    return x ? `${x.nom}${x.commune ? ` (${x.commune})` : ""}` : id ? `n° ${id}` : "—";
+    const info = esp.info(id);
+    return info ? `${info.nom}${info.commune ? ` (${info.commune})` : ""}` : id ? `n° ${id}` : "—";
   };
-  z.innerHTML = `<button type="button" class="lien" id="qa-liste">← Retour à la liste</button>
-    <div class="qa-bandeau"><strong>${esc(a.titre)}</strong>${a.detail ? `<br>${esc(a.detail)}` : ""}</div>
+  zone.innerHTML = `<button type="button" class="lien" id="qa-liste">← Retour à la liste</button>
+    <div class="qa-bandeau"><strong>${esc(anomalie.titre)}</strong>${anomalie.detail ? `<br>${esc(anomalie.detail)}` : ""}</div>
     <p class="statut" id="qa-msg" role="status"></p>
-    ${a.fiches
-      .map((f) => {
-        const d = f.derniere;
-        return `<div class="qa-dossier" data-dossier="${f.id}"><strong>Dossier n° ${f.id}</strong> · ${esc(libEtab(f.etab))}
-        ${f.lignes.some((l) => l.etab !== f.etab) ? `<div class="aide">Établissements des saisies : ${f.lignes.map((l) => `n° ${l.id} → ${esc(libEtab(l.etab))}`).join(" ; ")}</div>` : ""}
-        ${window.QualiteEdition ? window.QualiteEdition.html(esp, f) : ""}
-        <div class="aide">Dernière version (saisie le ${esc(dateHeure(d.cree))}) :</div>
+    ${anomalie.fiches
+      .map((fiche) => {
+        const derniere = fiche.derniere;
+        return `<div class="qa-dossier" data-dossier="${fiche.id}"><strong>Dossier n° ${fiche.id}</strong> · ${esc(libEtab(fiche.etab))}
+        ${fiche.lignes.some((ligne) => ligne.etab !== fiche.etab) ? `<div class="aide">Établissements des saisies : ${fiche.lignes.map((ligne) => `n° ${ligne.id} → ${esc(libEtab(ligne.etab))}`).join(" ; ")}</div>` : ""}
+        ${window.QualiteEdition ? window.QualiteEdition.html(esp, fiche) : ""}
+        <div class="aide">Dernière version (saisie le ${esc(dateHeure(derniere.cree))}) :</div>
         ${
-          cQ && !mQ.isFormula
+          colonneQualification && !metaQualification.isFormula
             ? `<label>Qualification<select data-champ="q">${multiple ? "" : `<option value="">—</option>`}${choix
-                .concat(d.qualif && !multiple && !choix.includes(d.qualif) ? [d.qualif] : [])
+                .concat(derniere.qualif && !multiple && !choix.includes(derniere.qualif) ? [derniere.qualif] : [])
                 .map(
-                  (x) =>
-                    `<option${(multiple ? d.qualif.split(", ").includes(x) : x === d.qualif) ? " selected" : ""}>${esc(x)}</option>`,
+                  (option) =>
+                    `<option${(multiple ? derniere.qualif.split(", ").includes(option) : option === derniere.qualif) ? " selected" : ""}>${esc(option)}</option>`,
                 )
                 .join("")}</select></label>`
             : ""
         }
-        ${cD && !C.tMeta.colonnes[cD].isFormula ? `<label>Description<textarea data-champ="d" rows="4">${esc(d.desc)}</textarea></label>` : ""}
+        ${colonneDescription && !colonnesEspace.tMeta.colonnes[colonneDescription].isFormula ? `<label>Description<textarea data-champ="d" rows="4">${esc(derniere.desc)}</textarea></label>` : ""}
         <div class="outils"><button type="button" class="primaire" data-ed="enregistrer">Enregistrer la dernière version</button></div>
         ${
           memeRef
@@ -1686,35 +1785,37 @@ function dessinerEdition(z) {
         <div class="outils"><button type="button" class="lien" data-ed="etab">Voir l'établissement sur la carte</button></div></div>`;
       })
       .join("")}
-    <div class="outils"><button type="button" data-ed="corrige">Marquer corrigé</button><button type="button" data-ed="ok">${a.type === "doublon" || a.type === "voisin" ? "Faits distincts : vérifié" : "Vérifié, c'est correct"}</button></div>`;
+    <div class="outils"><button type="button" data-ed="corrige">Marquer corrigé</button><button type="button" data-ed="ok">${anomalie.type === "doublon" || anomalie.type === "voisin" ? "Faits distincts : vérifié" : "Vérifié, c'est correct"}</button></div>`;
   $("qa-liste").addEventListener("click", () => {
     qaEdition = null;
     dessinerQa();
   });
-  z.querySelectorAll("[data-ed=corrige], [data-ed=ok]").forEach((b) => {
-    if (!b.closest(".qa-dossier"))
-      b.addEventListener("click", async () => {
-        await actionQa(a, b.dataset.ed);
+  zone.querySelectorAll("[data-ed=corrige], [data-ed=ok]").forEach((bouton) => {
+    if (!bouton.closest(".qa-dossier"))
+      bouton.addEventListener("click", async () => {
+        await actionQa(anomalie, bouton.dataset.ed);
         qaEdition = null;
         dessinerQa();
       });
   });
-  z.querySelectorAll(".qa-dossier").forEach((div) => {
-    const f = a.fiches.find((x) => x.id === +div.dataset.dossier),
-      d = f.derniere;
-    const btn = (q) => div.querySelector(`[data-ed=${q}]`);
+  zone.querySelectorAll(".qa-dossier").forEach((div) => {
+    const fiche = anomalie.fiches.find((uneFiche) => uneFiche.id === +div.dataset.dossier),
+      derniere = fiche.derniere;
+    const btn = (action) => div.querySelector(`[data-ed=${action}]`);
     btn("enregistrer").addEventListener("click", async () => {
       const champs = {},
-        sq = div.querySelector("[data-champ=q]"),
-        td = div.querySelector("[data-champ=d]");
-      if (sq) {
-        const v = multiple ? [...sq.selectedOptions].map((o) => o.value) : sq.value;
-        champs[cQ] = multiple ? (v.length ? ["L", ...v] : null) : v || null;
+        selectQualification = div.querySelector("[data-champ=q]"),
+        zoneDescription = div.querySelector("[data-champ=d]");
+      if (selectQualification) {
+        const valeurs = multiple
+          ? [...selectQualification.selectedOptions].map((option) => option.value)
+          : selectQualification.value;
+        champs[colonneQualification] = multiple ? (valeurs.length ? ["L", ...valeurs] : null) : valeurs || null;
       }
-      if (td) champs[cD] = td.value;
+      if (zoneDescription) champs[colonneDescription] = zoneDescription.value;
       try {
-        await Donnees.ecrire([["UpdateRecord", esp.espace.reponses, d.id, champs]]);
-        qaMsg = `Dossier n° ${f.id} : dernière version enregistrée.`;
+        await Donnees.ecrire([["UpdateRecord", esp.espace.reponses, derniere.id, champs]]);
+        qaMsg = `Dossier n° ${fiche.id} : dernière version enregistrée.`;
         await analyserQa(true);
         if (!(qaEdition && qaEdition.resolue)) qaDire(qaMsg);
       } catch (err) {
@@ -1722,14 +1823,14 @@ function dessinerEdition(z) {
       }
     });
     if (multiple) {
-      const sq = div.querySelector("[data-champ=q]");
-      if (sq) sq.multiple = true;
+      const selectQualification = div.querySelector("[data-champ=q]");
+      if (selectQualification) selectQualification.multiple = true;
     }
-    btn("etab").addEventListener("click", () => ouvrirEtabQa(a, f.etab));
+    btn("etab").addEventListener("click", () => ouvrirEtabQa(anomalie, fiche.etab));
     // saisies : modifier sur place, supprimer une saisie ou le dossier (commun/qualite-edition.js)
-    const qe = div.querySelector(".qe");
-    if (qe)
-      window.QualiteEdition.lier(qe, esp, f, {
+    const blocEdition = div.querySelector(".qe");
+    if (blocEdition)
+      window.QualiteEdition.lier(blocEdition, esp, fiche, {
         dire: qaDire,
         apres: async (message) => {
           qaMsg = message;
@@ -1739,47 +1840,49 @@ function dessinerEdition(z) {
       });
     const inp = div.querySelector("[data-champ=e]");
     if (inp) {
-      const ul = inp.parentNode.querySelector(".resultats"),
-        r = btn("rattacher"),
+      const liste = inp.parentNode.querySelector(".resultats"),
+        boutonRattacher = btn("rattacher"),
         info = div.querySelector("[data-choisi]");
       inp.addEventListener("input", () => {
         const mots = norm(inp.value).split(" ").filter(Boolean);
         if (mots.length < 1 || norm(inp.value).length < 2) {
-          ul.hidden = true;
+          liste.hidden = true;
           return;
         }
-        const res = etabs.filter((e) => mots.every((m) => e.texte.includes(m))).slice(0, 15);
-        ul.innerHTML =
+        const res = etabs
+          .filter((etablissement) => mots.every((mot) => etablissement.texte.includes(mot)))
+          .slice(0, 15);
+        liste.innerHTML =
           res
             .map(
-              (e) =>
-                `<li data-etab="${e.id}">${esc(e.nom)}<div class="meta">${esc([e.type, e.commune].filter(Boolean).join(" · "))}</div></li>`,
+              (etablissement) =>
+                `<li data-etab="${etablissement.id}">${esc(etablissement.nom)}<div class="meta">${esc([etablissement.type, etablissement.commune].filter(Boolean).join(" · "))}</div></li>`,
             )
             .join("") || `<li class="meta">Aucun établissement.</li>`;
-        ul.hidden = false;
+        liste.hidden = false;
       });
       inp.addEventListener("blur", () =>
         setTimeout(() => {
-          ul.hidden = true;
+          liste.hidden = true;
         }, 150),
       );
-      ul.addEventListener("mousedown", (ev) => {
-        const li = ev.target.closest("li[data-etab]");
-        if (!li) return;
-        ev.preventDefault();
-        qaChoixEtab[f.id] = +li.dataset.etab;
-        inp.value = etabDe(+li.dataset.etab).nom;
-        ul.hidden = true;
-        r.disabled = false;
+      liste.addEventListener("mousedown", (evenement) => {
+        const item = evenement.target.closest("li[data-etab]");
+        if (!item) return;
+        evenement.preventDefault();
+        qaChoixEtab[fiche.id] = +item.dataset.etab;
+        inp.value = etabDe(+item.dataset.etab).nom;
+        liste.hidden = true;
+        boutonRattacher.disabled = false;
         info.textContent = "";
       });
-      r.addEventListener("click", async () => {
-        const vers = qaChoixEtab[f.id];
+      boutonRattacher.addEventListener("click", async () => {
+        const vers = qaChoixEtab[fiche.id];
         if (!vers) return;
-        if (!confirm(`Rattacher toutes les versions du dossier n° ${f.id} à « ${etabDe(vers).nom} » ?`)) return;
+        if (!confirm(`Rattacher toutes les versions du dossier n° ${fiche.id} à « ${etabDe(vers).nom} » ?`)) return;
         try {
-          const n = await Q.rattacher(qa, [{ ...a, fiches: [f] }], vers);
-          qaMsg = `Dossier n° ${f.id} rattaché à « ${etabDe(vers).nom} » (${n} version(s)).`;
+          const nombre = await Q.rattacher(qa, [{ ...anomalie, fiches: [fiche] }], vers);
+          qaMsg = `Dossier n° ${fiche.id} rattaché à « ${etabDe(vers).nom} » (${nombre} version(s)).`;
           await analyserQa(true);
           if (!(qaEdition && qaEdition.resolue)) qaDire(qaMsg);
         } catch (err) {
@@ -1801,9 +1904,9 @@ let sx = null,
   sxRemplacer = true,
   sxCoches = new Set();
 {
-  const m = Outils.stockage.lireJSON("socle-v2-sites-saisies", {});
-  sxSource = m.source || "";
-  if (m.remplacer === false) sxRemplacer = false;
+  const reglages = Outils.stockage.lireJSON("socle-v2-sites-saisies", {});
+  sxSource = reglages.source || "";
+  if (reglages.remplacer === false) sxRemplacer = false;
 }
 const memoSaisies = () => {
   Outils.stockage.ecrireJSON("socle-v2-sites-saisies", { source: sxSource, remplacer: sxRemplacer });
@@ -1837,194 +1940,222 @@ const MOTS_SITE_VIDES = new Set([
   "av",
   "bd",
 ]);
-const motsSite = (x) =>
+const motsSite = (texte) =>
   new Set(
-    norm(x)
+    norm(texte)
       .split(" ")
-      .filter((w) => w.length > 1 && !MOTS_SITE_VIDES.has(w)),
+      .filter((mot) => mot.length > 1 && !MOTS_SITE_VIDES.has(mot)),
   );
 // colonne référence vers un référentiel des sites (le référentiel du widget, ou une autre table de sites reliée aux établissements)
-function estRefSites(meta, c) {
-  const t = Socle.cibleRef(c.type);
-  if (!t || !/^Ref:/.test(c.type) || !meta[t]) return false;
+function estRefSites(meta, colonne) {
+  const identifiantTable = Socle.cibleRef(colonne.type);
+  if (!identifiantTable || !/^Ref:/.test(colonne.type) || !meta[identifiantTable]) return false;
   return (
-    t === ctx.tSites ||
-    (Object.values(meta[t].colonnes).some((x) => x.type === `Ref:${ctx.tEtab}`) &&
-      !Object.values(meta[t].colonnes).some((x) => /^Ref:/.test(x.type) && x.colId === "Dossier"))
+    identifiantTable === ctx.tSites ||
+    (Object.values(meta[identifiantTable].colonnes).some((colonne) => colonne.type === `Ref:${ctx.tEtab}`) &&
+      !Object.values(meta[identifiantTable].colonnes).some(
+        (colonne) => /^Ref:/.test(colonne.type) && colonne.colId === "Dossier",
+      ))
   );
 }
 async function sourcesSaisies() {
   const meta = await Socle.lireMeta(),
     config = await Socle.lireConfig(meta),
-    g = Socle.general(config),
-    reps = Socle.espaces(g)
-      .map((e) => e.reponses)
-      .filter((t) => meta[t]);
+    general = Socle.general(config),
+    reps = Socle.espaces(general)
+      .map((espace) => espace.reponses)
+      .filter((identifiantTable) => meta[identifiantTable]);
   const out = [];
   for (const rep of reps) {
-    const ce =
-      Object.values(meta[rep].colonnes).find((c) => c.colId === "Etablissement" && c.type === `Ref:${ctx.tEtab}`) ||
-      Object.values(meta[rep].colonnes).find((c) => c.type === `Ref:${ctx.tEtab}`);
-    if (!ce) continue;
-    const estRefSite = (c) => estRefSites(meta, c);
+    const colonneEtab =
+      Object.values(meta[rep].colonnes).find(
+        (colonne) => colonne.colId === "Etablissement" && colonne.type === `Ref:${ctx.tEtab}`,
+      ) || Object.values(meta[rep].colonnes).find((colonne) => colonne.type === `Ref:${ctx.tEtab}`);
+    if (!colonneEtab) continue;
+    const estRefSite = (colonne) => estRefSites(meta, colonne);
     Object.values(meta[rep].colonnes)
       .filter(
-        (c) =>
-          (/^Text/.test(c.type) || estRefSite(c)) &&
-          !c.isFormula &&
-          /site|batiment|campus/i.test(`${c.colId} ${c.label}`) &&
-          !/detail|json|tableau/i.test(c.colId),
+        (colonne) =>
+          (/^Text/.test(colonne.type) || estRefSite(colonne)) &&
+          !colonne.isFormula &&
+          /site|batiment|campus/i.test(`${colonne.colId} ${colonne.label}`) &&
+          !/detail|json|tableau/i.test(colonne.colId),
       )
-      .forEach((c) =>
+      .forEach((colonne) =>
         out.push({
-          cle: `${rep}.${c.colId}`,
-          libelle: `${rep} › ${c.label}${estRefSite(c) ? " (référence aux sites)" : ""}`,
+          cle: `${rep}.${colonne.colId}`,
+          libelle: `${rep} › ${colonne.label}${estRefSite(colonne) ? " (référence aux sites)" : ""}`,
           table: rep,
-          col: c.colId,
+          col: colonne.colId,
           rep,
-          etabCol: ce.colId,
+          etabCol: colonneEtab.colId,
           viaDossier: null,
-          estRef: estRefSite(c),
-          cible: Socle.cibleRef(c.type),
-          type: c.type,
+          estRef: estRefSite(colonne),
+          cible: Socle.cibleRef(colonne.type),
+          type: colonne.type,
         }),
       );
-    for (const [t, tm] of Object.entries(meta)) {
-      if (t === rep || t.startsWith("_grist")) continue;
-      const d =
-        Object.values(tm.colonnes).find((c) => c.type === `Ref:${rep}` && c.colId === "Dossier") ||
-        Object.values(tm.colonnes).find((c) => c.type === `Ref:${rep}` && c.colId !== "Version");
-      if (!d) continue;
-      const estRefSiteT = (c) => estRefSites(meta, c);
-      Object.values(tm.colonnes)
+    for (const [identifiantTable, metaTable] of Object.entries(meta)) {
+      if (identifiantTable === rep || identifiantTable.startsWith("_grist")) continue;
+      const colonneDossier =
+        Object.values(metaTable.colonnes).find(
+          (colonne) => colonne.type === `Ref:${rep}` && colonne.colId === "Dossier",
+        ) ||
+        Object.values(metaTable.colonnes).find(
+          (colonne) => colonne.type === `Ref:${rep}` && colonne.colId !== "Version",
+        );
+      if (!colonneDossier) continue;
+      const estRefSiteT = (colonne) => estRefSites(meta, colonne);
+      Object.values(metaTable.colonnes)
         .filter(
-          (c) =>
-            (/^Text/.test(c.type) || estRefSiteT(c)) &&
-            !c.isFormula &&
-            /site|nom|libre|batiment/i.test(`${c.colId} ${c.label}`) &&
-            !/^Dossier_|Ligne_id/.test(c.colId),
+          (colonne) =>
+            (/^Text/.test(colonne.type) || estRefSiteT(colonne)) &&
+            !colonne.isFormula &&
+            /site|nom|libre|batiment/i.test(`${colonne.colId} ${colonne.label}`) &&
+            !/^Dossier_|Ligne_id/.test(colonne.colId),
         )
-        .forEach((c) =>
+        .forEach((colonne) =>
           out.push({
-            cle: `${t}.${c.colId}`,
-            libelle: `${t} › ${c.label}${estRefSiteT(c) ? " (référence aux sites)" : ""}`,
-            table: t,
-            col: c.colId,
+            cle: `${identifiantTable}.${colonne.colId}`,
+            libelle: `${identifiantTable} › ${colonne.label}${estRefSiteT(colonne) ? " (référence aux sites)" : ""}`,
+            table: identifiantTable,
+            col: colonne.colId,
             rep,
-            etabCol: ce.colId,
-            viaDossier: d.colId,
-            estRef: estRefSiteT(c),
-            cible: Socle.cibleRef(c.type),
-            type: c.type,
+            etabCol: colonneEtab.colId,
+            viaDossier: colonneDossier.colId,
+            estRef: estRefSiteT(colonne),
+            cible: Socle.cibleRef(colonne.type),
+            type: colonne.type,
           }),
         );
     }
   }
   // colonne référence aux sites d'abord : elle garde les anciens noms tant qu'ils ne sont pas rattachés
-  out.sort((a, b) => (b.estRef ? 1 : 0) - (a.estRef ? 1 : 0));
+  out.sort((sourceA, sourceB) => (sourceB.estRef ? 1 : 0) - (sourceA.estRef ? 1 : 0));
   return { meta, sources: out };
 }
 async function analyserSaisies() {
   const { meta, sources } = await sourcesSaisies();
   const src =
-    sources.find((x) => x.cle === sxSource) ||
-    sources.find((x) => /libre|nom_du_site/i.test(x.col)) ||
+    sources.find((uneSource) => uneSource.cle === sxSource) ||
+    sources.find((uneSource) => /libre|nom_du_site/i.test(uneSource.col)) ||
     sources[0] ||
     null;
   if (!src) return { meta, sources, src: null, groupes: [] };
-  const [t, trep] = await Promise.all([Donnees.lire(src.table), src.viaDossier ? Donnees.lire(src.rep) : null]);
+  const [donneesTable, trep] = await Promise.all([
+    Donnees.lire(src.table),
+    src.viaDossier ? Donnees.lire(src.rep) : null,
+  ]);
   const idxRep = trep ? Donnees.positions(trep) : null;
   const etabDeLigne = (i) =>
     src.viaDossier
-      ? ((k) => (k === undefined ? null : refId(trep[src.etabCol][k])))(idxRep.get(refId(t[src.viaDossier][i])))
-      : refId(t[src.etabCol][i]);
+      ? ((k) => (k === undefined ? null : refId(trep[src.etabCol][k])))(
+          idxRep.get(refId(donneesTable[src.viaDossier][i])),
+        )
+      : refId(donneesTable[src.etabCol][i]);
   // colonne de la table qui désigne un site du référentiel (déjà présente ?)
   /* Colonne référence aux sites : un site rattaché est un numéro de ligne ; un ancien nom resté sans correspondance est
      gardé par Grist comme texte (référence non résolue, en rouge) : c'est lui qu'on rattache, dans la même colonne. */
   const refCol = src.estRef
     ? src.col
-    : (Object.values(meta[src.table].colonnes).find((c) => !c.isFormula && c.type === `Ref:${ctx.tSites}`) || {})
-        .colId || null;
-  const texteDe = (v) =>
-    typeof v === "string" ? v : Array.isArray(v) && typeof v[v.length - 1] === "string" ? v[v.length - 1] : "";
+    : (
+        Object.values(meta[src.table].colonnes).find(
+          (colonne) => !colonne.isFormula && colonne.type === `Ref:${ctx.tSites}`,
+        ) || {}
+      ).colId || null;
+  const texteDe = (valeur) =>
+    typeof valeur === "string"
+      ? valeur
+      : Array.isArray(valeur) && typeof valeur[valeur.length - 1] === "string"
+        ? valeur[valeur.length - 1]
+        : "";
   let nbRelies = 0;
-  const ids = new Set([choisi.id, ...etabs.filter((e) => e.ratt === choisi.id).map((e) => e.id)]); // l'établissement et ses composantes
+  const ids = new Set([
+    choisi.id,
+    ...etabs.filter((etablissement) => etablissement.ratt === choisi.id).map((etablissement) => etablissement.id),
+  ]); // l'établissement et ses composantes
   // contexte de chaque occurrence (date des faits, qualification, description du signalement) : admin/sites.js
-  const O = window.OngletSitesESR,
-    colsCtx = O && O.colsContexte ? O.colsContexte(meta[src.rep], meta[src.table]) : null;
+  const ongletSites = window.OngletSitesESR,
+    colsCtx = ongletSites && ongletSites.colsContexte ? ongletSites.colsContexte(meta[src.rep], meta[src.table]) : null;
   const groupes = new Map();
-  t.id.forEach((rid, i) => {
+  donneesTable.id.forEach((rid, i) => {
     if (!ids.has(etabDeLigne(i))) return;
-    if (src.estRef && typeof t[src.col][i] === "number" && t[src.col][i]) {
+    if (src.estRef && typeof donneesTable[src.col][i] === "number" && donneesTable[src.col][i]) {
       nbRelies++;
       return;
     }
-    const lib = String(src.estRef ? texteDe(t[src.col][i]) : (t[src.col][i] ?? "")).trim();
+    const lib = String(src.estRef ? texteDe(donneesTable[src.col][i]) : (donneesTable[src.col][i] ?? "")).trim();
     if (!lib) return;
     const k = norm(lib);
     if (!k) return;
     if (!groupes.has(k)) groupes.set(k, { cle: k, libelles: new Map(), lignes: [], relies: new Map(), occs: [] });
-    const g = groupes.get(k);
-    g.lignes.push(rid);
-    g.libelles.set(lib, (g.libelles.get(lib) || 0) + 1);
+    const groupe = groupes.get(k);
+    groupe.lignes.push(rid);
+    groupe.libelles.set(lib, (groupe.libelles.get(lib) || 0) + 1);
     if (colsCtx)
-      g.occs.push(
-        O.occurrence(
+      groupe.occs.push(
+        ongletSites.occurrence(
           colsCtx,
-          src.viaDossier ? trep : t,
-          src.viaDossier ? idxRep.get(refId(t[src.viaDossier][i])) : i,
-          t,
+          src.viaDossier ? trep : donneesTable,
+          src.viaDossier ? idxRep.get(refId(donneesTable[src.viaDossier][i])) : i,
+          donneesTable,
           i,
         ),
       );
-    const r = refCol ? refId(t[refCol][i]) : null;
-    if (r) g.relies.set(r, (g.relies.get(r) || 0) + 1);
+    const idSite = refCol ? refId(donneesTable[refCol][i]) : null;
+    if (idSite) groupe.relies.set(idSite, (groupe.relies.get(idSite) || 0) + 1);
   });
-  const lesSites = sitesDe(choisi).filter((x) => x.actif);
+  const lesSites = sitesDe(choisi).filter((unSite) => unSite.actif);
   const liste = [...groupes.values()]
-    .map((g) => {
-      g.libelle = [...g.libelles].sort((a, b) => b[1] - a[1])[0][0];
-      const m = motsSite(g.libelle);
+    .map((groupe) => {
+      groupe.libelle = [...groupe.libelles].sort((entreeA, entreeB) => entreeB[1] - entreeA[1])[0][0];
+      const motsGroupe = motsSite(groupe.libelle);
       const notes = lesSites
-        .map((x) => {
-          const n = motsSite(x.nom + " " + x.mots),
-            c = [...m].filter((w) => n.has(w)).length;
-          return { x, n: c ? c / Math.max(1, Math.min(m.size, motsSite(x.nom).size || 1)) : 0 };
+        .map((site) => {
+          const motsDuSite = motsSite(site.nom + " " + site.mots),
+            communs = [...motsGroupe].filter((mot) => motsDuSite.has(mot)).length;
+          return {
+            x: site,
+            n: communs ? communs / Math.max(1, Math.min(motsGroupe.size, motsSite(site.nom).size || 1)) : 0,
+          };
         })
-        .sort((a, b) => b.n - a.n);
-      g.propose = notes[0] && notes[0].n >= 0.5 ? notes[0].x.id : null;
-      g.relie = g.relies.size === 1 && [...g.relies.values()][0] === g.lignes.length ? [...g.relies.keys()][0] : null;
-      return g;
+        .sort((noteA, noteB) => noteB.n - noteA.n);
+      groupe.propose = notes[0] && notes[0].n >= 0.5 ? notes[0].x.id : null;
+      groupe.relie =
+        groupe.relies.size === 1 && [...groupe.relies.values()][0] === groupe.lignes.length
+          ? [...groupe.relies.keys()][0]
+          : null;
+      return groupe;
     })
-    .sort((a, b) => !!a.relie - !!b.relie || b.lignes.length - a.lignes.length);
+    .sort((groupeA, groupeB) => !!groupeA.relie - !!groupeB.relie || groupeB.lignes.length - groupeA.lignes.length);
   return { meta, sources, src, refCol, groupes: liste, nbRelies };
 }
 /* deux modes : l'établissement choisi (rattachement par lot ci-dessous), ou tous les établissements (rapprochement des
    libellés saisis avec site proposé, comme dans l'administration > Référentiel : admin/sites.js en mode compact) */
 let sxMode = Outils.stockage.lire("socle-v2-sites-mode") === "tous" ? "tous" : "etab";
 async function afficherSaisies() {
-  const v = $("vue-saisies");
+  const conteneur = $("vue-saisies");
   if (!$("sx-corps")) {
-    v.innerHTML = `<div class="sx-modes" role="group" aria-label="Saisies à corriger"><button type="button" data-sx-mode="etab">Établissement choisi</button><button type="button" data-sx-mode="tous">Tous les établissements</button></div><div id="sx-corps"></div>`;
-    v.querySelectorAll("[data-sx-mode]").forEach((b) =>
-      b.addEventListener("click", () => {
-        sxMode = b.dataset.sxMode;
+    conteneur.innerHTML = `<div class="sx-modes" role="group" aria-label="Saisies à corriger"><button type="button" data-sx-mode="etab">Établissement choisi</button><button type="button" data-sx-mode="tous">Tous les établissements</button></div><div id="sx-corps"></div>`;
+    conteneur.querySelectorAll("[data-sx-mode]").forEach((bouton) =>
+      bouton.addEventListener("click", () => {
+        sxMode = bouton.dataset.sxMode;
         Outils.stockage.ecrire("socle-v2-sites-mode", sxMode);
         afficherSaisies();
       }),
     );
   }
-  v.querySelectorAll("[data-sx-mode]").forEach((b) =>
-    b.setAttribute("aria-pressed", String(b.dataset.sxMode === sxMode)),
-  );
-  const z = $("sx-corps");
+  conteneur
+    .querySelectorAll("[data-sx-mode]")
+    .forEach((bouton) => bouton.setAttribute("aria-pressed", String(bouton.dataset.sxMode === sxMode)));
+  const zone = $("sx-corps");
   if (sxMode === "tous") {
     if (!window.OngletSitesESR) {
-      z.innerHTML = `<p class="statut err">Module de rapprochement absent (admin/sites.js).</p>`;
+      zone.innerHTML = `<p class="statut err">Module de rapprochement absent (admin/sites.js).</p>`;
       return;
     }
     await window.OngletSitesESR.afficher({
-      racine: z,
+      racine: zone,
       compact: true,
       apresEcriture: async () => {
         await lireDonnees();
@@ -2034,36 +2165,38 @@ async function afficherSaisies() {
     return;
   }
   if (!choisi) {
-    z.innerHTML = `<p class="aide">Choisissez d'abord un établissement (onglet « Établissements et sites »).</p>`;
+    zone.innerHTML = `<p class="aide">Choisissez d'abord un établissement (onglet « Établissements et sites »).</p>`;
     return;
   }
-  z.innerHTML = `<p class="aide">Lecture des saisies…</p>`;
+  zone.innerHTML = `<p class="aide">Lecture des saisies…</p>`;
   try {
     sx = await analyserSaisies();
   } catch (err) {
-    z.innerHTML = `<p class="statut err">Lecture impossible : ${esc(err.message || err)}</p>`;
+    zone.innerHTML = `<p class="statut err">Lecture impossible : ${esc(err.message || err)}</p>`;
     return;
   }
   dessinerSaisies();
 }
 function dessinerSaisies() {
-  const z = $("sx-corps"),
-    e = choisi,
-    lesSites = sitesDe(e).filter((x) => x.actif);
-  const nomSite = (id) => (sites.find((x) => x.id === id) || {}).nom || `site ${id}`;
+  const zone = $("sx-corps"),
+    etablissement = choisi,
+    lesSites = sitesDe(etablissement).filter((unSite) => unSite.actif);
+  const nomSite = (id) => (sites.find((unSite) => unSite.id === id) || {}).nom || `site ${id}`;
   if (!sx.src) {
-    z.innerHTML = `<div class="fiche"><strong>${esc(e.nom)}</strong></div><p class="vide">Aucune colonne de sites saisis en texte (sous-table d'une question tableau, ou colonne « site » de la table des réponses).</p>`;
+    zone.innerHTML = `<div class="fiche"><strong>${esc(etablissement.nom)}</strong></div><p class="vide">Aucune colonne de sites saisis en texte (sous-table d'une question tableau, ou colonne « site » de la table des réponses).</p>`;
     return;
   }
-  for (const k of [...sxCoches]) if (!sx.groupes.some((g) => g.cle === k)) sxCoches.delete(k);
-  const n = sxCoches.size,
-    nl = sx.groupes.filter((g) => sxCoches.has(g.cle)).reduce((a, g) => a + g.lignes.length, 0);
+  for (const k of [...sxCoches]) if (!sx.groupes.some((groupe) => groupe.cle === k)) sxCoches.delete(k);
+  const nombre = sxCoches.size,
+    nombreLignes = sx.groupes
+      .filter((groupe) => sxCoches.has(groupe.cle))
+      .reduce((total, groupe) => total + groupe.lignes.length, 0);
   const propose = sx.groupes
-    .filter((g) => sxCoches.has(g.cle))
-    .map((g) => g.propose)
+    .filter((groupe) => sxCoches.has(groupe.cle))
+    .map((groupe) => groupe.propose)
     .find(Boolean);
-  z.innerHTML = `<div class="fiche"><strong>${esc(e.nom)}</strong><div class="aide">Sites saisis dans les signalements de l'établissement${etabs.some((x) => x.ratt === e.id) ? " et de ses composantes" : ""}, à rattacher au référentiel (${lesSites.length} site${lesSites.length > 1 ? "s" : ""} actif${lesSites.length > 1 ? "s" : ""}).</div></div>
-    <div class="outils"><label class="aide">Saisies lues dans <select id="sx-source">${sx.sources.map((x) => `<option value="${esc(x.cle)}"${x.cle === sx.src.cle ? " selected" : ""}>${esc(x.libelle)}</option>`).join("")}</select></label></div>
+  zone.innerHTML = `<div class="fiche"><strong>${esc(etablissement.nom)}</strong><div class="aide">Sites saisis dans les signalements de l'établissement${etabs.some((unEtablissement) => unEtablissement.ratt === etablissement.id) ? " et de ses composantes" : ""}, à rattacher au référentiel (${lesSites.length} site${lesSites.length > 1 ? "s" : ""} actif${lesSites.length > 1 ? "s" : ""}).</div></div>
+    <div class="outils"><label class="aide">Saisies lues dans <select id="sx-source">${sx.sources.map((uneSource) => `<option value="${esc(uneSource.cle)}"${uneSource.cle === sx.src.cle ? " selected" : ""}>${esc(uneSource.libelle)}</option>`).join("")}</select></label></div>
     ${sx.src.estRef && sx.src.cible !== ctx.tSites ? `<p class="statut err">La colonne « ${esc(sx.src.col)} » renvoie vers la table « ${esc(sx.src.cible)} », alors que ce widget utilise « ${esc(ctx.tSites)} » comme référentiel des sites : rattachement impossible ici. Dans Grist, faites pointer la colonne vers « ${esc(ctx.tSites)} » (type Référence), ou dites-nous quelle table est le bon référentiel.</p>` : ""}
     <p class="aide">Colonne lue : <code>${esc(sx.src.table)}.${esc(sx.src.col)}</code> (${esc(sx.src.type || "")}). ${
       sx.src.estRef
@@ -2073,13 +2206,13 @@ function dessinerSaisies() {
           : `${esc(sx.src.table)} n'a pas encore de colonne vers le référentiel des sites : elle sera créée (« Site du référentiel ») au premier rattachement.`
     }</p>
     <div class="lot">
-      <div class="outils"><label><input type="checkbox" id="sx-tout"${n && n === sx.groupes.filter((g) => !g.relie).length ? " checked" : ""}> Tous les non rattachés</label><span class="aide">${n ? `${n} libellé${n > 1 ? "s" : ""} coché${n > 1 ? "s" : ""}, ${nl} ligne${nl > 1 ? "s" : ""}` : "Cochez les libellés qui désignent le même site."}</span></div>
+      <div class="outils"><label><input type="checkbox" id="sx-tout"${nombre && nombre === sx.groupes.filter((groupe) => !groupe.relie).length ? " checked" : ""}> Tous les non rattachés</label><span class="aide">${nombre ? `${nombre} libellé${nombre > 1 ? "s" : ""} coché${nombre > 1 ? "s" : ""}, ${nombreLignes} ligne${nombreLignes > 1 ? "s" : ""}` : "Cochez les libellés qui désignent le même site."}</span></div>
       ${
-        n
-          ? `<div class="outils"><select id="sx-site" aria-label="Site du référentiel">${lesSites.map((x) => `<option value="${x.id}"${x.id === propose ? " selected" : ""}>${esc(x.nom)}</option>`).join("")}<option value="nouveau">+ Nouveau site du référentiel…</option></select>
+        nombre
+          ? `<div class="outils"><select id="sx-site" aria-label="Site du référentiel">${lesSites.map((unSite) => `<option value="${unSite.id}"${unSite.id === propose ? " selected" : ""}>${esc(unSite.nom)}</option>`).join("")}<option value="nouveau">+ Nouveau site du référentiel…</option></select>
           <input type="text" id="sx-nouveau" placeholder="Nom du nouveau site" hidden style="flex:1;min-width:140px"></div>
         ${sx.src.estRef ? "" : `<label class="aide"><input type="checkbox" id="sx-remplacer"${sxRemplacer ? " checked" : ""}> Remplacer aussi le texte saisi par le nom du site</label>`}
-        <div class="outils"><button type="button" class="primaire" id="sx-appliquer">Rattacher les ${nl} ligne${nl > 1 ? "s" : ""} au site</button></div>`
+        <div class="outils"><button type="button" class="primaire" id="sx-appliquer">Rattacher les ${nombreLignes} ligne${nombreLignes > 1 ? "s" : ""} au site</button></div>`
           : ""
       }
     </div>
@@ -2089,66 +2222,67 @@ function dessinerSaisies() {
         ? `<ul class="sites">${sx.groupes
             .map(
               (
-                g,
-              ) => `<li class="site${sxCoches.has(g.cle) ? " coche" : ""}${g.relie ? " inactif" : ""}" data-sx="${esc(g.cle)}">
-        <div class="ligne"><input type="checkbox" class="sx-coche"${sxCoches.has(g.cle) ? " checked" : ""} aria-label="Sélectionner « ${esc(g.libelle)} »"><strong>${esc(g.libelle)}</strong> <span class="pastille">${g.lignes.length} ligne${g.lignes.length > 1 ? "s" : ""}</span></div>
-        ${g.libelles.size > 1 ? `<div class="meta">Variantes : ${[...g.libelles.keys()].map(esc).join(" ; ")}</div>` : ""}
-        ${window.OngletSitesESR && window.OngletSitesESR.contexteHtml ? window.OngletSitesESR.contexteHtml(g.occs) : ""}
-        <div class="meta">${g.relie ? `Rattaché à « ${esc(nomSite(g.relie))} »` : g.relies.size ? `Rattaché en partie : ${[...g.relies].map(([id, c]) => `${esc(nomSite(id))} (${c})`).join(", ")}` : g.propose ? `Proposé : « ${esc(nomSite(g.propose))} »` : "Aucun site proposé"}</div></li>`,
+                groupe,
+              ) => `<li class="site${sxCoches.has(groupe.cle) ? " coche" : ""}${groupe.relie ? " inactif" : ""}" data-sx="${esc(groupe.cle)}">
+        <div class="ligne"><input type="checkbox" class="sx-coche"${sxCoches.has(groupe.cle) ? " checked" : ""} aria-label="Sélectionner « ${esc(groupe.libelle)} »"><strong>${esc(groupe.libelle)}</strong> <span class="pastille">${groupe.lignes.length} ligne${groupe.lignes.length > 1 ? "s" : ""}</span></div>
+        ${groupe.libelles.size > 1 ? `<div class="meta">Variantes : ${[...groupe.libelles.keys()].map(esc).join(" ; ")}</div>` : ""}
+        ${window.OngletSitesESR && window.OngletSitesESR.contexteHtml ? window.OngletSitesESR.contexteHtml(groupe.occs) : ""}
+        <div class="meta">${groupe.relie ? `Rattaché à « ${esc(nomSite(groupe.relie))} »` : groupe.relies.size ? `Rattaché en partie : ${[...groupe.relies].map(([id, occurrences]) => `${esc(nomSite(id))} (${occurrences})`).join(", ")}` : groupe.propose ? `Proposé : « ${esc(nomSite(groupe.propose))} »` : "Aucun site proposé"}</div></li>`,
             )
             .join("")}</ul>`
         : `<p class="vide">${sx.src.estRef && sx.nbRelies ? "Toutes les lignes de cet établissement sont rattachées à un site du référentiel." : "Aucun site saisi pour cet établissement dans cette colonne."}</p>`
     }`;
-  $("sx-source").addEventListener("change", (ev) => {
-    sxSource = ev.target.value;
+  $("sx-source").addEventListener("change", (evenement) => {
+    sxSource = evenement.target.value;
     memoSaisies();
     sxCoches.clear();
     afficherSaisies();
   });
-  $("sx-tout").addEventListener("change", (ev) => {
+  $("sx-tout").addEventListener("change", (evenement) => {
     sxCoches.clear();
-    if (ev.target.checked) sx.groupes.filter((g) => !g.relie).forEach((g) => sxCoches.add(g.cle));
+    if (evenement.target.checked)
+      sx.groupes.filter((groupe) => !groupe.relie).forEach((groupe) => sxCoches.add(groupe.cle));
     dessinerSaisies();
   });
-  z.querySelectorAll(".sx-coche").forEach((c) =>
-    c.addEventListener("change", () => {
-      const k = c.closest("[data-sx]").dataset.sx;
-      if (c.checked) sxCoches.add(k);
+  zone.querySelectorAll(".sx-coche").forEach((caseACocher) =>
+    caseACocher.addEventListener("change", () => {
+      const k = caseACocher.closest("[data-sx]").dataset.sx;
+      if (caseACocher.checked) sxCoches.add(k);
       else sxCoches.delete(k);
       dessinerSaisies();
     }),
   );
-  const ss = $("sx-site");
-  if (ss) {
+  const menuSite = $("sx-site");
+  if (menuSite) {
     const maj = () => {
-      $("sx-nouveau").hidden = ss.value !== "nouveau";
+      $("sx-nouveau").hidden = menuSite.value !== "nouveau";
       if (!$("sx-nouveau").hidden && !$("sx-nouveau").value)
-        $("sx-nouveau").value = sx.groupes.find((g) => sxCoches.has(g.cle)).libelle;
+        $("sx-nouveau").value = sx.groupes.find((groupe) => sxCoches.has(groupe.cle)).libelle;
     };
-    ss.addEventListener("change", maj);
+    menuSite.addEventListener("change", maj);
     if (!lesSites.length) {
-      ss.value = "nouveau";
+      menuSite.value = "nouveau";
       maj();
     }
   }
-  const rp = $("sx-remplacer");
-  if (rp)
-    rp.addEventListener("change", () => {
-      sxRemplacer = rp.checked;
+  const caseRemplacer = $("sx-remplacer");
+  if (caseRemplacer)
+    caseRemplacer.addEventListener("change", () => {
+      sxRemplacer = caseRemplacer.checked;
       memoSaisies();
     });
-  const ap = $("sx-appliquer");
-  if (ap) ap.addEventListener("click", appliquerSaisies);
+  const boutonAppliquer = $("sx-appliquer");
+  if (boutonAppliquer) boutonAppliquer.addEventListener("click", appliquerSaisies);
 }
 async function appliquerSaisies() {
-  const dire = (t, err) => {
-    const m = $("sx-msg");
-    if (m) {
-      m.textContent = t;
-      m.className = `statut ${err ? "err" : "ok"}`;
+  const dire = (texte, err) => {
+    const element = $("sx-msg");
+    if (element) {
+      element.textContent = texte;
+      element.className = `statut ${err ? "err" : "ok"}`;
     }
   };
-  const choisis = sx.groupes.filter((g) => sxCoches.has(g.cle));
+  const choisis = sx.groupes.filter((groupe) => sxCoches.has(groupe.cle));
   if (!choisis.length) return;
   const src = sx.src;
   try {
@@ -2162,25 +2296,27 @@ async function appliquerSaisies() {
         $("sx-nouveau").focus();
         return;
       }
-      const p = parentDe(choisi),
-        comp = p && p.id !== choisi.id;
+      const parent = parentDe(choisi),
+        comp = parent && parent.id !== choisi.id;
       await etendreChoix("source", "Saisie");
       await etendreChoix("statut", "Validé");
       const rec = {
         ...champs({ id: nouveauCode(), nom, statut: "Validé", source: "Saisie", actif: true }),
-        [ctx.cols.etab]: (comp ? p : choisi).id,
+        [ctx.cols.etab]: (comp ? parent : choisi).id,
         ...(comp && ctx.cols.comp ? { [ctx.cols.comp]: choisi.id } : {}),
       };
-      const r = await Donnees.ecrire([["AddRecord", ctx.tSites, null, rec]]);
-      siteId = r && r.retValues ? r.retValues[0] : null;
+      const resultat = await Donnees.ecrire([["AddRecord", ctx.tSites, null, rec]]);
+      siteId = resultat && resultat.retValues ? resultat.retValues[0] : null;
       await lireDonnees();
       if (!siteId) {
-        const x = sites.find((y) => y.nom === nom && (y.etab === choisi.id || y.comp === choisi.id));
-        siteId = x && x.id;
+        const siteTrouve = sites.find(
+          (unSite) => unSite.nom === nom && (unSite.etab === choisi.id || unSite.comp === choisi.id),
+        );
+        siteId = siteTrouve && siteTrouve.id;
       }
     } else {
       siteId = +siteId;
-      nom = (sites.find((x) => x.id === siteId) || {}).nom;
+      nom = (sites.find((unSite) => unSite.id === siteId) || {}).nom;
     }
     if (!siteId) {
       dire("Site introuvable.", true);
@@ -2219,7 +2355,7 @@ async function appliquerSaisies() {
         ],
       ]);
     }
-    const lignes = choisis.flatMap((g) => g.lignes);
+    const lignes = choisis.flatMap((groupe) => groupe.lignes);
     const acts = lignes.map((rid) => [
       "UpdateRecord",
       src.table,
@@ -2228,12 +2364,12 @@ async function appliquerSaisies() {
     ]);
     // correspondances libellé saisi → site, pour les saisies à venir
     const meta = await Socle.lireMeta(),
-      tA = "Sites_correspondances";
-    if (!meta[tA]) {
+      tableCorrespondances = "Sites_correspondances";
+    if (!meta[tableCorrespondances]) {
       await Donnees.ecrire([
         [
           "AddTable",
-          tA,
+          tableCorrespondances,
           [
             ["Etablissement", `Ref:${ctx.tEtab}`],
             ["Libelle", "Text"],
@@ -2246,7 +2382,7 @@ async function appliquerSaisies() {
       await Donnees.ecrire([
         [
           "ModifyColumn",
-          tA,
+          tableCorrespondances,
           "Statut",
           {
             widgetOptions: JSON.stringify({
@@ -2258,22 +2394,37 @@ async function appliquerSaisies() {
       ]);
     }
     // même normalisation que le formulaire (accents, casse, apostrophes, espaces ; ponctuation gardée) : une ligne par variante
-    const normA = (x) =>
-      String(x ?? "")
+    const normA = (texte) =>
+      String(texte ?? "")
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "")
         .toLowerCase()
         .replace(/[’']/g, " ")
         .replace(/\s+/g, " ")
         .trim();
-    const ta = await Donnees.lire(tA),
-      cleA = new Map(ta.id.map((id, i) => [`${refId(ta.Etablissement[i])}|${normA(ta.Libelle[i])}`, id]));
-    for (const g of choisis)
-      for (const [lib, nb] of g.libelles) {
-        const f = { Etablissement: choisi.id, Libelle: lib, Site: siteId, Occurrences: nb, Statut: "Validé" },
+    const donneesCorrespondances = await Donnees.lire(tableCorrespondances),
+      cleA = new Map(
+        donneesCorrespondances.id.map((id, i) => [
+          `${refId(donneesCorrespondances.Etablissement[i])}|${normA(donneesCorrespondances.Libelle[i])}`,
+          id,
+        ]),
+      );
+    for (const groupe of choisis)
+      for (const [lib, occurrences] of groupe.libelles) {
+        const valeurs = {
+            Etablissement: choisi.id,
+            Libelle: lib,
+            Site: siteId,
+            Occurrences: occurrences,
+            Statut: "Validé",
+          },
           k = `${choisi.id}|${normA(lib)}`;
         if (cleA.get(k) === -1) continue; // variante déjà écrite dans ce lot
-        acts.push(cleA.has(k) ? ["UpdateRecord", tA, cleA.get(k), f] : ["AddRecord", tA, null, f]);
+        acts.push(
+          cleA.has(k)
+            ? ["UpdateRecord", tableCorrespondances, cleA.get(k), valeurs]
+            : ["AddRecord", tableCorrespondances, null, valeurs],
+        );
         cleA.set(k, -1);
       }
     for (let k = 0; k < acts.length; k += 400) await Donnees.ecrire(acts.slice(k, k + 400));
@@ -2290,7 +2441,7 @@ async function appliquerSaisies() {
 /* ---------- Démarrage ---------- */
 document
   .querySelectorAll(".vues [data-vue]")
-  .forEach((b) => b.addEventListener("click", () => changerVue(b.dataset.vue)));
+  .forEach((bouton) => bouton.addEventListener("click", () => changerVue(bouton.dataset.vue)));
 $("etab-q").addEventListener("input", rechercherEtab);
 $("etab-q").addEventListener("focus", rechercherEtab);
 $("etab-q").addEventListener("blur", () =>
@@ -2298,32 +2449,32 @@ $("etab-q").addEventListener("blur", () =>
     $("etab-res").hidden = true;
   }, 150),
 );
-$("etab-q").addEventListener("keydown", (ev) => {
+$("etab-q").addEventListener("keydown", (evenement) => {
   const lis = [...$("etab-res").querySelectorAll("li[data-etab]")],
-    i = lis.findIndex((x) => x.getAttribute("aria-selected") === "true");
-  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
-    ev.preventDefault();
-    const j = Math.max(0, Math.min(lis.length - 1, i + (ev.key === "ArrowDown" ? 1 : -1)));
-    lis.forEach((x, k) => x.setAttribute("aria-selected", String(k === j)));
+    i = lis.findIndex((element) => element.getAttribute("aria-selected") === "true");
+  if (evenement.key === "ArrowDown" || evenement.key === "ArrowUp") {
+    evenement.preventDefault();
+    const j = Math.max(0, Math.min(lis.length - 1, i + (evenement.key === "ArrowDown" ? 1 : -1)));
+    lis.forEach((element, k) => element.setAttribute("aria-selected", String(k === j)));
     if (lis[j]) lis[j].scrollIntoView({ block: "nearest" });
-  } else if (ev.key === "Enter") {
-    const li = lis[i] || lis[0];
-    if (li) {
-      ev.preventDefault();
-      choisirEtab(+li.dataset.etab);
+  } else if (evenement.key === "Enter") {
+    const item = lis[i] || lis[0];
+    if (item) {
+      evenement.preventDefault();
+      choisirEtab(+item.dataset.etab);
     }
-  } else if (ev.key === "Escape") $("etab-res").hidden = true;
+  } else if (evenement.key === "Escape") $("etab-res").hidden = true;
 });
-$("etab-res").addEventListener("mousedown", (ev) => {
-  const li = ev.target.closest("li[data-etab]");
-  if (li) {
-    ev.preventDefault();
-    choisirEtab(+li.dataset.etab);
+$("etab-res").addEventListener("mousedown", (evenement) => {
+  const item = evenement.target.closest("li[data-etab]");
+  if (item) {
+    evenement.preventDefault();
+    choisirEtab(+item.dataset.etab);
   }
 });
-document.querySelectorAll(".onglets [data-source]").forEach((b) =>
-  b.addEventListener("click", () => {
-    source = b.dataset.source;
+document.querySelectorAll(".onglets [data-source]").forEach((onglet) =>
+  onglet.addEventListener("click", () => {
+    source = onglet.dataset.source;
     candidats = [];
     dessinerCandidats();
     $("trouver-q").value =
@@ -2339,15 +2490,15 @@ document.querySelectorAll(".onglets [data-source]").forEach((b) =>
   }),
 );
 $("trouver-go").addEventListener("click", chercher);
-$("trouver-q").addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter") chercher();
+$("trouver-q").addEventListener("keydown", (evenement) => {
+  if (evenement.key === "Enter") chercher();
 });
 if (Socle) $("version").textContent = `· socle ${Socle.VERSION}`;
 
 // toute écriture dans le document rend l'analyse « À vérifier » périmée : recalcul (et compteur) peu après
 function suivreEcritures() {
   Donnees.surEcriture((tables, actions) => {
-    if (actions.every((a) => Array.isArray(a) && a[1] === "Config")) return; // les statuts seuls ne changent pas l'analyse
+    if (actions.every((action) => Array.isArray(action) && action[1] === "Config")) return; // les statuts seuls ne changent pas l'analyse
     qaPerime = true;
     clearTimeout(qaMinuterie);
     // en cours de correction d'un dossier : données et compteur mis à jour sans redessiner la saisie en cours
@@ -2369,10 +2520,10 @@ function hoteFileVerif() {
       if (choisi) {
         choisi = etabDe(choisi.id);
         if (choisi) {
-          const f = document.querySelector(".fiche");
-          if (f) {
-            f.innerHTML = enteteEtab(choisi);
-            lierEntete(f);
+          const fiche = document.querySelector(".fiche");
+          if (fiche) {
+            fiche.innerHTML = enteteEtab(choisi);
+            lierEntete(fiche);
           }
           ficheEtab = null;
           dessinerSites(false);
@@ -2389,20 +2540,20 @@ function hoteFileVerif() {
       return true;
     },
     ouvrirSite: (id) => {
-      const s = sites.find((x) => x.id === id),
-        e = s && (etabDe(s.comp) || etabDe(s.etab));
-      if (!e) return false;
+      const site = sites.find((unSite) => unSite.id === id),
+        etablissement = site && (etabDe(site.comp) || etabDe(site.etab));
+      if (!etablissement) return false;
       changerVue("etab");
-      choisirEtab(e.id);
-      siteChoisi = s.id;
+      choisirEtab(etablissement.id);
+      siteChoisi = site.id;
       dessinerSites(false);
-      if (s.lat != null) carte.setView([s.lat, s.lon], Math.max(carte.getZoom(), 16));
+      if (site.lat != null) carte.setView([site.lat, site.lon], Math.max(carte.getZoom(), 16));
       return true;
     },
     bandeau: () => $("qa-retour"),
     placer: (rappel) => attendrePlacement(rappel),
     versFile: () => changerVue("fv"),
-    dire: (t, c) => statut(t, c),
+    dire: (texte, type) => statut(texte, type),
     focaliser,
   };
 }
