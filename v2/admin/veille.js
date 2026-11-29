@@ -36,7 +36,7 @@
     meta,
     vigilances,
     journal,
-    ref,
+    donneesReferentiel,
     reglages,
     racine,
     echeance = Socle.ECHEANCES_VIGILANCE[0];
@@ -73,7 +73,7 @@
       } catch (_) {
         journal = [];
       }
-    ref = await referentiel();
+    donneesReferentiel = await referentiel();
   }
   // Établissements du référentiel par département (code) : { parDep: { code: { n, e, valeurs: Set, aca } }, colDep, colEff, table }
   async function referentiel() {
@@ -87,24 +87,25 @@
       assoc,
       {},
     );
-    const colDep = roles.Departement && roles.Departement.col,
-      colUai = roles.UAI && roles.UAI.col,
-      colAca = roles.Academie && roles.Academie.col;
-    const colEff = meta[table].colonnes.Effectif ? "Effectif" : null;
+    const colonneDepartement = roles.Departement && roles.Departement.col,
+      colonneUai = roles.UAI && roles.UAI.col,
+      colonneAcademie = roles.Academie && roles.Academie.col;
+    const colonneEffectif = meta[table].colonnes.Effectif ? "Effectif" : null;
     const donneesTable = await Donnees.lire(table),
-      parDep = {};
+      parDepartement = {};
     donneesTable.id.forEach((_, i) => {
-      const brut = colDep ? donneesTable[colDep][i] : null,
-        code = (brut && lireGeo().depKey(brut)) || (colUai && lireGeo().depFromUai(donneesTable[colUai][i]));
+      const brut = colonneDepartement ? donneesTable[colonneDepartement][i] : null,
+        code = (brut && lireGeo().depKey(brut)) || (colonneUai && lireGeo().depFromUai(donneesTable[colonneUai][i]));
       if (!code) return;
-      const bilanDepartement = parDep[code] || (parDep[code] = { n: 0, e: 0, valeurs: new Set(), aca: "" });
+      const bilanDepartement =
+        parDepartement[code] || (parDepartement[code] = { n: 0, e: 0, valeurs: new Set(), aca: "" });
       bilanDepartement.n++;
-      bilanDepartement.e += Number(colEff ? donneesTable[colEff][i] : 0) || 0;
+      bilanDepartement.e += Number(colonneEffectif ? donneesTable[colonneEffectif][i] : 0) || 0;
       if (brut != null && brut !== "") bilanDepartement.valeurs.add(String(brut));
-      if (!bilanDepartement.aca && colAca && donneesTable[colAca][i])
-        bilanDepartement.aca = String(donneesTable[colAca][i]);
+      if (!bilanDepartement.aca && colonneAcademie && donneesTable[colonneAcademie][i])
+        bilanDepartement.aca = String(donneesTable[colonneAcademie][i]);
     });
-    return { table, parDep, colDep, colEff };
+    return { table, parDep: parDepartement, colDep: colonneDepartement, colEff: colonneEffectif };
   }
 
   /* ---------- Calculs ---------- */
@@ -141,7 +142,7 @@
   const chiffres = (codes) =>
     codes.reduce(
       (total, code) => {
-        const bilanDepartement = ref && ref.parDep[code];
+        const bilanDepartement = donneesReferentiel && donneesReferentiel.parDep[code];
         return {
           n: total.n + (bilanDepartement ? bilanDepartement.n : 0),
           e: total.e + (bilanDepartement ? bilanDepartement.e : 0),
@@ -163,14 +164,14 @@
       lier();
       return;
     }
-    const maj = derniereMaj(),
-      age = maj ? (Date.now() / 1000 - maj) / 3600 : null;
+    const dateMiseAJour = derniereMaj(),
+      age = dateMiseAJour ? (Date.now() / 1000 - dateMiseAJour) / 3600 : null;
     const etat =
       !vigilances.length && !journal.length
         ? `<div class="bandeau info">Le relais n8n n'a encore rien écrit. Téléchargez-le ci-dessous, réglez-le dans n8n et activez-le : la carte se remplira à son premier passage.</div>`
         : age != null && age > 3
-          ? `<div class="bandeau alerte">Dernière carte de Météo-France reçue ${heure(maj)}, il y a plus de ${Math.floor(age)} heures : le relais n8n ne tourne peut-être plus (vérifiez ses exécutions).</div>`
-          : `<div class="bandeau ok">Carte de vigilance de Météo-France du ${heure(maj)}${vigilances.length ? "" : " : aucune vigilance jaune, orange ou rouge"}.</div>`;
+          ? `<div class="bandeau alerte">Dernière carte de Météo-France reçue ${heure(dateMiseAJour)}, il y a plus de ${Math.floor(age)} heures : le relais n8n ne tourne peut-être plus (vérifiez ses exécutions).</div>`
+          : `<div class="bandeau ok">Carte de vigilance de Météo-France du ${heure(dateMiseAJour)}${vigilances.length ? "" : " : aucune vigilance jaune, orange ou rouge"}.</div>`;
     racine.innerHTML = `${etat}
       <div class="sous-onglets" role="tablist">${Socle.ECHEANCES_VIGILANCE.map((nomEcheance) => {
         const nombreDepartements = departements(nomEcheance).length;
@@ -199,12 +200,16 @@
       .map(([k, departementsConcernes]) => {
         const [niveau, phen] = k.split("|"),
           totaux = chiffres(departementsConcernes.map((departement) => departement.code));
-        return `<li>${puce(+niveau)} <strong>${esc(phen)}</strong> : ${departementsConcernes.map((departement) => `${esc(departement.nom)} (${esc(departement.code)})`).join(", ")}${totaux.n ? ` <span class="aide">— ${formaterNombre(totaux.n)} établissement(s)${ref && ref.colEff ? `, ${formaterNombre(totaux.e)} élèves` : ""}</span>` : ""}</li>`;
+        return `<li>${puce(+niveau)} <strong>${esc(phen)}</strong> : ${departementsConcernes.map((departement) => `${esc(departement.nom)} (${esc(departement.code)})`).join(", ")}${totaux.n ? ` <span class="aide">— ${formaterNombre(totaux.n)} établissement(s)${donneesReferentiel && donneesReferentiel.colEff ? `, ${formaterNombre(totaux.e)} élèves` : ""}</span>` : ""}</li>`;
       })
       .join("");
-    const lignesDep = deps
+    const lignesDepartements = deps
       .map((departement) => {
-        const bilanDepartement = (ref && ref.parDep[departement.code]) || { n: 0, e: 0, aca: "" };
+        const bilanDepartement = (donneesReferentiel && donneesReferentiel.parDep[departement.code]) || {
+          n: 0,
+          e: 0,
+          aca: "",
+        };
         return `<tr><td><strong>${esc(departement.nom)}</strong> <span class="aide">${esc(departement.code)}</span></td><td>${esc(bilanDepartement.aca || lireGeo().DEP_ACA[departement.code] || "")}</td>
         <td>${departement.phenomenes
           .sort((phenomeneA, phenomeneB) => phenomeneB.niveau - phenomeneA.niveau)
@@ -213,7 +218,7 @@
               `${puce(phenomene.niveau)} ${esc(phenomene.phenomene)}${phenomene.littoral ? " (littoral)" : ""}`,
           )
           .join("<br>")}</td>
-        <td class="va-n">${formaterNombre(bilanDepartement.n)}</td>${ref && ref.colEff ? `<td class="va-n">${formaterNombre(bilanDepartement.e)}</td>` : ""}</tr>`;
+        <td class="va-n">${formaterNombre(bilanDepartement.n)}</td>${donneesReferentiel && donneesReferentiel.colEff ? `<td class="va-n">${formaterNombre(bilanDepartement.e)}</td>` : ""}</tr>`;
       })
       .join("");
     return `<section class="carte"><h2>Vigilances ${esc(ech.toLowerCase())} — ${esc(seuil.nom.toLowerCase())} et plus${reglages.phenomenes.length ? ` (${esc(reglages.phenomenes.join(", "))})` : ""}</h2>
@@ -221,13 +226,13 @@
         <div class="vg-carte">${carteSvg(deps)}</div>
         <div>
           <div class="vg-chiffres"><div><b>${formaterNombre(deps.length)}</b><span>département(s)</span></div><div><b>${formaterNombre(tot.n)}</b><span>établissement(s)</span></div>
-            ${ref && ref.colEff ? `<div><b>${formaterNombre(tot.e)}</b><span>élèves</span></div>` : ""}</div>
+            ${donneesReferentiel && donneesReferentiel.colEff ? `<div><b>${formaterNombre(tot.e)}</b><span>élèves</span></div>` : ""}</div>
           ${deps.length ? `<ul class="vg-phen">${lignesPhen}</ul>` : `<p class="vide">Aucun département ${esc(seuil.nom.toLowerCase())} ou plus${ech === "Demain" ? " demain" : " aujourd'hui"}.</p>`}
-          ${ref && !ref.colEff ? `<p class="aide">Effectifs inconnus : onglet Référentiel, carte « Effectifs ».</p>` : ""}
-          ${deps.length && ref ? `<div class="boutons"><button class="primaire" data-vg="campagne" data-ech="${esc(ech)}">Préparer une campagne pour ces ${formaterNombre(deps.length)} département(s) (${formaterNombre(tot.n)} établissements)…</button></div>` : ""}
+          ${donneesReferentiel && !donneesReferentiel.colEff ? `<p class="aide">Effectifs inconnus : onglet Référentiel, carte « Effectifs ».</p>` : ""}
+          ${deps.length && donneesReferentiel ? `<div class="boutons"><button class="primaire" data-vg="campagne" data-ech="${esc(ech)}">Préparer une campagne pour ces ${formaterNombre(deps.length)} département(s) (${formaterNombre(tot.n)} établissements)…</button></div>` : ""}
         </div>
       </div>
-      ${deps.length ? `<table class="va-table"><thead><tr><th>Département</th><th>Académie</th><th>Phénomènes</th><th class="va-n">Établissements</th>${ref && ref.colEff ? `<th class="va-n">Élèves</th>` : ""}</tr></thead><tbody>${lignesDep}</tbody></table>` : ""}
+      ${deps.length ? `<table class="va-table"><thead><tr><th>Département</th><th>Académie</th><th>Phénomènes</th><th class="va-n">Établissements</th>${donneesReferentiel && donneesReferentiel.colEff ? `<th class="va-n">Élèves</th>` : ""}</tr></thead><tbody>${lignesDepartements}</tbody></table>` : ""}
       <span class="statut" id="vg-statut" role="status"></span></section>`;
   }
   function carteSvg(deps) {
@@ -283,11 +288,11 @@
   }
 
   /* ---------- Actions ---------- */
-  const dire = (id, texte, err) => {
+  const dire = (id, texte, erreur) => {
     const statut = $(id);
     if (statut) {
       statut.textContent = texte;
-      statut.className = `statut${err ? " err" : " ok"}`;
+      statut.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
   function telecharger(nom, texte) {
@@ -321,22 +326,22 @@
       } catch (_) {}
       if (!doc) throw new Error("adresse du document indisponible (le widget doit avoir l'accès complet)");
       let codeJs = noeud.parameters.jsCode;
-      const regler = (nom, val) => {
+      const regler = (nom, valeur) => {
         const expression = new RegExp(`const ${nom} = '[^']*';`);
         if (!expression.test(codeJs)) throw new Error(`réglage ${nom} introuvable`);
         codeJs = codeJs.replace(
           expression,
-          `const ${nom} = '${String(val).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}';`,
+          `const ${nom} = '${String(valeur).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}';`,
         );
       };
       regler("API_GRIST", api);
       regler("DOC", doc);
       regler("TABLE", general.vigilances);
       regler("JOURNAL", general.vigilances_journal);
-      regler("REFERENTIEL", ref ? ref.table : general.referentiel);
-      regler("COL_DEP", (ref && ref.colDep) || "Departement");
-      regler("COL_EFFECTIF", (ref && ref.colEff) || "");
-      regler("DEPARTEMENTS", ref ? Object.keys(ref.parDep).sort().join(",") : "");
+      regler("REFERENTIEL", donneesReferentiel ? donneesReferentiel.table : general.referentiel);
+      regler("COL_DEP", (donneesReferentiel && donneesReferentiel.colDep) || "Departement");
+      regler("COL_EFFECTIF", (donneesReferentiel && donneesReferentiel.colEff) || "");
+      regler("DEPARTEMENTS", donneesReferentiel ? Object.keys(donneesReferentiel.parDep).sort().join(",") : "");
       regler("SEUIL_ALERTE", String(reglages.seuil));
       codeJs = codeJs.replace(
         /const DEP_NOMS = \{[^\n]*\};/,
@@ -347,7 +352,7 @@
       telecharger(`relais-vigilance-${doc.slice(0, 8)}.json`, JSON.stringify(workflow, null, 2));
       dire(
         "vg-statut-x",
-        `Relais téléchargé, préréglé pour ce document (${ref ? Object.keys(ref.parDep).length : "tous les"} départements suivis).`,
+        `Relais téléchargé, préréglé pour ce document (${donneesReferentiel ? Object.keys(donneesReferentiel.parDep).length : "tous les"} départements suivis).`,
       );
     } catch (erreur) {
       dire("vg-statut-x", `Échec : ${erreur.message || erreur}`, true);
@@ -356,12 +361,14 @@
   async function campagne(ech) {
     const deps = departements(ech),
       codes = new Set(deps.map((departement) => departement.code));
-    if (!ref || !ref.colDep) {
+    if (!donneesReferentiel || !donneesReferentiel.colDep) {
       dire("vg-statut", "Colonne Département du référentiel introuvable.", true);
       return;
     }
     const valeurs = [
-      ...new Set(deps.flatMap((departement) => [...((ref.parDep[departement.code] || {}).valeurs || [])])),
+      ...new Set(
+        deps.flatMap((departement) => [...((donneesReferentiel.parDep[departement.code] || {}).valeurs || [])]),
+      ),
     ];
     const niveauMax = Math.max(...deps.map((departement) => departement.niveau)),
       phens = [
@@ -375,10 +382,10 @@
       ];
     const fin = deps.reduce((maxi, departement) => Math.max(maxi, departement.fin || 0), 0);
     const jour = Outils.dates.date(ech === "Demain" ? Date.now() + 86400000 : Date.now());
-    const sel = {
-      referentiel: ref.table,
-      crit: { [ref.colDep]: valeurs },
-      libelles: { [ref.colDep]: "Département" },
+    const selection = {
+      referentiel: donneesReferentiel.table,
+      crit: { [donneesReferentiel.colDep]: valeurs },
+      libelles: { [donneesReferentiel.colDep]: "Département" },
       recherche: "",
       avecMail: false,
       n: chiffres([...codes]).n,
@@ -390,7 +397,7 @@
       dire("vg-statut", "Module des campagnes indisponible.", true);
       return;
     }
-    await window.OngletCampagnes.preparerDepuis(sel);
+    await window.OngletCampagnes.preparerDepuis(selection);
   }
   function lier() {
     racine.querySelectorAll("[data-ech]").forEach((bouton) => {
