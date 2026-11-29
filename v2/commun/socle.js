@@ -33,18 +33,24 @@
      (appelés avec ?v=<version>, outils/versionner.js) sont alors pris à jour. Rien en local (file:) ni dans le kit. */
   (function verifierVersion() {
     try {
-      const s = document.currentScript;
-      if (!s || !s.src || !/^https?:$/.test(location.protocol) || window.__KIT_WIDGET_VERSION__ || !window.fetch)
+      const script = document.currentScript;
+      if (
+        !script ||
+        !script.src ||
+        !/^https?:$/.test(location.protocol) ||
+        window.__KIT_WIDGET_VERSION__ ||
+        !window.fetch
+      )
         return;
-      fetch(new URL("../version.json", s.src).href, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
+      fetch(new URL("../version.json", script.src).href, { cache: "no-store" })
+        .then((reponse) => (reponse.ok ? reponse.json() : null))
         .then((j) => {
           if (!j || !j.version || j.version === VERSION) return;
           const num = String(j.version).split(" ")[0],
-            p = new URLSearchParams(location.search);
-          if (p.get("v") === num) return; // déjà rechargée pour cette version : le serveur n'est pas encore à jour
-          p.set("v", num);
-          location.replace(`${location.pathname}?${p}${location.hash}`);
+            parametres = new URLSearchParams(location.search);
+          if (parametres.get("v") === num) return; // déjà rechargée pour cette version : le serveur n'est pas encore à jour
+          parametres.set("v", num);
+          location.replace(`${location.pathname}?${parametres}${location.hash}`);
         })
         .catch(() => {
           /* version.json illisible : la page reste telle quelle */
@@ -704,17 +710,20 @@ return "".join(resultat)`;
     ["modification", "Modification"],
   ];
   function reglagesStructurel(config, table) {
-    const t = config && config.valeurs && config.valeurs.structurel && config.valeurs.structurel.tables;
-    const r = t && t[table];
-    if (!r || !r.colonnes || !Object.keys(r.colonnes).length) return null;
-    return { colonnes: { ...r.colonnes }, echelons: Array.isArray(r.echelons) ? r.echelons : ["dep", "aca"] };
+    const tables = config && config.valeurs && config.valeurs.structurel && config.valeurs.structurel.tables;
+    const reglages = tables && tables[table];
+    if (!reglages || !reglages.colonnes || !Object.keys(reglages.colonnes).length) return null;
+    return {
+      colonnes: { ...reglages.colonnes },
+      echelons: Array.isArray(reglages.echelons) ? reglages.echelons : ["dep", "aca"],
+    };
   }
   // Auteur d'une modification du référentiel : comme l'auteur d'un signalement, « Établissement » pour un lien d'établissement
-  function formuleAuteurStructurel(g) {
-    const l = formuleAuteur(g, null).split("\n");
-    l[0] = "# Auteur de la mise à jour (socle v2.62)";
-    l.splice(
-      l.length - 1,
+  function formuleAuteurStructurel(reglagesGeneraux) {
+    const lignes = formuleAuteur(reglagesGeneraux, null).split("\n");
+    lignes[0] = "# Auteur de la mise à jour (socle v2.62)";
+    lignes.splice(
+      lignes.length - 1,
       0,
       `if lk.get("${PARTENAIRES.attribut}"):`,
       `  p = ${PARTENAIRES.table}.lookupOne(${PARTENAIRES.cle}=lk["${PARTENAIRES.attribut}"])`,
@@ -722,7 +731,7 @@ return "".join(resultat)`;
       `if any(k.startswith("Etab") and v for k, v in lk.items()):`,
       `  return "Établissement"`,
     );
-    return l.join("\n");
+    return lignes.join("\n");
   }
 
   /* ---------- Lecture des métadonnées Grist ---------- */
