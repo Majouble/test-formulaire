@@ -15,9 +15,9 @@
   $("version").textContent = `socle ${Socle.VERSION}`;
 
   function statut(id, texte, type) {
-    const e = $(id);
-    e.textContent = texte || "";
-    e.className = `statut ${type || ""}`;
+    const element = $(id);
+    element.textContent = texte || "";
+    element.className = `statut ${type || ""}`;
   }
 
   async function charger() {
@@ -26,10 +26,10 @@
       meta = await Socle.lireMeta();
       config = await Socle.lireConfig(meta);
       plan = Socle.planInstallation(meta, config);
-    } catch (e) {
+    } catch (erreur) {
       $("bandeau").className = "bandeau alerte";
       $("bandeau").textContent =
-        `Lecture impossible : ${e.message || e}. Le widget doit avoir l'accès complet au document (panneau de droite › « Accès complet au document »).`;
+        `Lecture impossible : ${erreur.message || erreur}. Le widget doit avoir l'accès complet au document (panneau de droite › « Accès complet au document »).`;
       return;
     }
     dessinerBandeau();
@@ -45,43 +45,48 @@
      (réservée aux propriétaires par les règles d'accès), elle disparaît pour les agents, les invités et les établissements. */
   const adresseAdmin = () => {
     try {
-      const u = new URL("./", location.href);
-      return u.href;
+      const adresse = new URL("./", location.href);
+      return adresse.href;
     } catch (_) {
       return "";
     }
   };
   const estUrlAdmin = (url) => /\/admin\/?(index\.html)?(\?.*)?$/i.test(url || "");
   async function pagesAdmin() {
-    const [s, v, t] = await Promise.all(
-      ["_grist_Views_section", "_grist_Views", "_grist_Tables"].map((x) => Donnees.lire(x)),
+    const [sections, vues, tables] = await Promise.all(
+      ["_grist_Views_section", "_grist_Views", "_grist_Tables"].map((identifiantTable) =>
+        Donnees.lire(identifiantTable),
+      ),
     );
-    return s.id
+    return sections.id
       .map((id, i) => {
-        if (s.parentKey[i] !== "custom" || !s.parentId[i]) return null;
-        let cv = {};
+        if (sections.parentKey[i] !== "custom" || !sections.parentId[i]) return null;
+        let vueCustom = {};
         try {
-          const o = JSON.parse(s.options[i] || "{}") || {};
-          cv = typeof o.customView === "string" ? JSON.parse(o.customView || "{}") : o.customView || {};
+          const optionsSection = JSON.parse(sections.options[i] || "{}") || {};
+          vueCustom =
+            typeof optionsSection.customView === "string"
+              ? JSON.parse(optionsSection.customView || "{}")
+              : optionsSection.customView || {};
         } catch (_) {
-          cv = {};
+          vueCustom = {};
         }
-        const url = cv.url || (cv.widgetDef && cv.widgetDef.url) || "";
+        const url = vueCustom.url || (vueCustom.widgetDef && vueCustom.widgetDef.url) || "";
         if (!estUrlAdmin(url)) return null;
-        const vi = v.id.indexOf(s.parentId[i]);
+        const indexVue = vues.id.indexOf(sections.parentId[i]);
         return {
           sectionRef: id,
-          viewRef: s.parentId[i],
-          page: vi >= 0 ? String(v.name[vi] || "") : "",
-          table: t.tableId[t.id.indexOf(s.tableRef[i])] || "",
+          viewRef: sections.parentId[i],
+          page: indexVue >= 0 ? String(vues.name[indexVue] || "") : "",
+          table: tables.tableId[tables.id.indexOf(sections.tableRef[i])] || "",
         };
       })
       .filter(Boolean);
   }
   async function dessinerPageAdmin() {
-    const z = $("page-admin");
-    if (!z) return;
-    z.innerHTML = "";
+    const zone = $("page-admin");
+    if (!zone) return;
+    zone.innerHTML = "";
     if (!meta || !meta[Socle.TABLE_ADMIN]) return;
     let pages;
     try {
@@ -89,16 +94,16 @@
     } catch (_) {
       return;
     }
-    const protegees = pages.filter((p) => p.table === Socle.TABLE_ADMIN),
-      autres = pages.filter((p) => p.table !== Socle.TABLE_ADMIN);
+    const protegees = pages.filter((page) => page.table === Socle.TABLE_ADMIN),
+      autres = pages.filter((page) => page.table !== Socle.TABLE_ADMIN);
     if (!autres.length) return;
-    z.innerHTML = `<div class="bandeau alerte" style="margin-top:8px">
+    zone.innerHTML = `<div class="bandeau alerte" style="margin-top:8px">
       ${
         protegees.length
-          ? `La page « ${esc(protegees[0].page)} » est protégée. Supprimez l'ancienne page d'administration (${autres.map((p) => `« ${esc(p.page)} », liée à ${esc(p.table)}`).join(", ")}) : clic droit sur son nom › Supprimer.`
+          ? `La page « ${esc(protegees[0].page)} » est protégée. Supprimez l'ancienne page d'administration (${autres.map((page) => `« ${esc(page.page)} », liée à ${esc(page.table)}`).join(", ")}) : clic droit sur son nom › Supprimer.`
           : `Cette page d'administration est liée à la table ${autres
-              .map((p) => esc(p.table))
-              .filter((x, i, a) => a.indexOf(x) === i)
+              .map((page) => esc(page.table))
+              .filter((nom, i, noms) => noms.indexOf(nom) === i)
               .join(", ")} : toute personne qui lit cette table la voit, y compris les invités et les établissements.
            <button class="primaire" id="btn-page-admin" style="margin-left:8px">Créer la page protégée</button>
            <span class="aide" style="display:block;margin-top:4px">Une page « Administration » est créée, liée à la table ${Socle.TABLE_ADMIN} que les règles d'accès réservent aux propriétaires. Ouvrez-la, puis supprimez celle-ci.</span>`
@@ -107,57 +112,58 @@
     if ($("btn-page-admin")) $("btn-page-admin").addEventListener("click", creerPageAdmin);
   }
   async function creerPageAdmin() {
-    const b = $("btn-page-admin");
-    b.disabled = true;
+    const bouton = $("btn-page-admin");
+    bouton.disabled = true;
     try {
       const tref = meta[Socle.TABLE_ADMIN].ref;
       const res = await Donnees.ecrire([["CreateViewSection", tref, 0, "custom", null, null]]);
-      const rv = (res && res.retValues && res.retValues[0]) || {};
-      if (!rv.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
+      const retour = (res && res.retValues && res.retValues[0]) || {};
+      if (!retour.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
       const sec = await Donnees.lire("_grist_Views_section"),
-        i = sec.id.indexOf(rv.sectionRef);
-      let o = {};
+        i = sec.id.indexOf(retour.sectionRef);
+      let options = {};
       try {
-        o = JSON.parse((i >= 0 && sec.options[i]) || "{}") || {};
+        options = JSON.parse((i >= 0 && sec.options[i]) || "{}") || {};
       } catch (_) {
-        o = {};
+        options = {};
       }
-      o.customView = JSON.stringify({ mode: "url", url: adresseAdmin(), access: "full", widgetOptions: {} });
+      options.customView = JSON.stringify({ mode: "url", url: adresseAdmin(), access: "full", widgetOptions: {} });
       await Donnees.ecrire([
         [
           "UpdateRecord",
           "_grist_Views_section",
-          rv.sectionRef,
-          { options: JSON.stringify(o), title: "Administration" },
+          retour.sectionRef,
+          { options: JSON.stringify(options), title: "Administration" },
         ],
-        ["UpdateRecord", "_grist_Views", rv.viewRef, { name: "Administration" }],
+        ["UpdateRecord", "_grist_Views", retour.viewRef, { name: "Administration" }],
       ]);
       statut(
         "page-admin-statut",
         "Page « Administration » créée : ouvrez-la (liste des pages, à gauche), puis supprimez celle-ci. Appliquez ensuite les règles (onglet Accès).",
         "ok",
       );
-    } catch (e) {
-      b.disabled = false;
-      statut("page-admin-statut", `Création refusée par Grist (${e.message || e}).`, "err");
+    } catch (erreur) {
+      bouton.disabled = false;
+      statut("page-admin-statut", `Création refusée par Grist (${erreur.message || erreur}).`, "err");
     }
   }
 
   function dessinerBandeau() {
-    const b = $("bandeau"),
-      aFaire = plan.etapes.filter((e) => e.coche).length,
+    const bandeau = $("bandeau"),
+      aFaire = plan.etapes.filter((etape) => etape.coche).length,
       options = plan.etapes.length - aFaire;
-    if (!config && !plan.etapes.some((e) => e.id === "table-reponses")) {
-      b.className = "bandeau info";
-      b.textContent = "Document existant détecté : vérifiez les associations proposées ci-dessous avant d'appliquer.";
+    if (!config && !plan.etapes.some((etape) => etape.id === "table-reponses")) {
+      bandeau.className = "bandeau info";
+      bandeau.textContent =
+        "Document existant détecté : vérifiez les associations proposées ci-dessous avant d'appliquer.";
     } else if (!aFaire) {
-      b.className = "bandeau ok";
-      b.textContent = options
+      bandeau.className = "bandeau ok";
+      bandeau.textContent = options
         ? `Le socle est complet. ${options} action facultative reste proposée.`
         : "Le socle est complet.";
     } else {
-      b.className = "bandeau alerte";
-      b.textContent = `${aFaire} action${aFaire > 1 ? "s" : ""} à appliquer pour compléter le socle.`;
+      bandeau.className = "bandeau alerte";
+      bandeau.textContent = `${aFaire} action${aFaire > 1 ? "s" : ""} à appliquer pour compléter le socle.`;
     }
   }
 
@@ -169,17 +175,17 @@
       return;
     }
     $("btn-appliquer").disabled = false;
-    const groupes = [...new Set(plan.etapes.map((e) => e.groupe))];
+    const groupes = [...new Set(plan.etapes.map((etape) => etape.groupe))];
     zone.innerHTML = groupes
       .map(
-        (g) =>
-          `<div class="groupe">${esc(g)}</div>` +
+        (groupe) =>
+          `<div class="groupe">${esc(groupe)}</div>` +
           plan.etapes
-            .map((e, i) =>
-              e.groupe !== g
+            .map((etape, i) =>
+              etape.groupe !== groupe
                 ? ""
-                : `<label class="etape"><input type="checkbox" data-i="${i}" ${e.coche ? "checked" : ""}>
-        <span><strong>${esc(e.titre)}</strong><br><span class="detail">${esc(e.detail)}</span></span></label>`,
+                : `<label class="etape"><input type="checkbox" data-i="${i}" ${etape.coche ? "checked" : ""}>
+        <span><strong>${esc(etape.titre)}</strong><br><span class="detail">${esc(etape.detail)}</span></span></label>`,
             )
             .join(""),
       )
@@ -188,23 +194,25 @@
 
   function optionsTables(sel, valeur) {
     const noms = Object.keys(meta)
-      .filter((t) => !t.startsWith("_grist"))
+      .filter((identifiantTable) => !identifiantTable.startsWith("_grist"))
       .sort();
     if (valeur && !noms.includes(valeur)) noms.unshift(valeur);
     sel.innerHTML =
-      noms.map((n) => `<option ${n === valeur ? "selected" : ""}>${esc(n)}</option>`).join("") +
+      noms.map((nom) => `<option ${nom === valeur ? "selected" : ""}>${esc(nom)}</option>`).join("") +
       (noms.includes(valeur) && meta[valeur] ? "" : "");
   }
 
   function dessinerGeneral() {
-    const g = { ...plan.general, referentiel: plan.referentiel };
-    $("g-situation").value = g.situation || "";
-    $("g-preset").value = g.preset || "en";
-    $("g-academies").textContent = (g.academies || []).length ? g.academies.join(", ") : "toutes (aucune choisie)";
-    $("g-retour").value = (g.retour_normale || []).join(", ");
-    optionsTables($("g-reponses"), g.reponses);
-    optionsTables($("g-referentiel"), g.referentiel);
-    const autre = (g.autres_champs || [])[0];
+    const general = { ...plan.general, referentiel: plan.referentiel };
+    $("g-situation").value = general.situation || "";
+    $("g-preset").value = general.preset || "en";
+    $("g-academies").textContent = (general.academies || []).length
+      ? general.academies.join(", ")
+      : "toutes (aucune choisie)";
+    $("g-retour").value = (general.retour_normale || []).join(", ");
+    optionsTables($("g-reponses"), general.reponses);
+    optionsTables($("g-referentiel"), general.referentiel);
+    const autre = (general.autres_champs || [])[0];
     $("g-second").checked = !!autre;
     majSecond(autre);
     const sansConfig = !config;
@@ -221,24 +229,24 @@
     const ctx = { reponses: plan.general.reponses, referentiel: plan.referentiel };
     const lignes = Socle.COLONNES_ATTENDUES[famille]
       .map((def) => {
-        const r = roles[def.role] || {},
+        const association = roles[def.role] || {},
           choisi = choixRoles[famille][def.role];
-        const courant = choisi !== undefined ? choisi : r.col || "";
+        const courant = choisi !== undefined ? choisi : association.col || "";
         const compat = Socle.colonnesCompatibles(famille, def.role, tMeta, ctx);
         const opts = [
           `<option value="">— aucune —</option>`,
-          ...compat.map((c) => `<option ${c === courant ? "selected" : ""}>${esc(c)}</option>`),
+          ...compat.map((colonne) => `<option ${colonne === courant ? "selected" : ""}>${esc(colonne)}</option>`),
         ].join("");
         const pastille =
           choisi !== undefined
             ? `<span class="pastille reco">modifiée</span>`
-            : r.col
-              ? `<span class="pastille ${r.origine === "reconnaissance" ? "reco" : "ok"}">${esc(r.origine)}</span>`
+            : association.col
+              ? `<span class="pastille ${association.origine === "reconnaissance" ? "reco" : "ok"}">${esc(association.origine)}</span>`
               : def.obligatoire
                 ? `<span class="pastille manque">à créer</span>`
                 : `<span class="pastille">facultatif</span>`;
         return `<tr><td><strong>${esc(def.role)}</strong><br><span class="detail" style="color:var(--doux);font-size:12px">${esc(def.libelle)}</span></td>
-        <td><select data-famille="${famille}" data-role="${esc(def.role)}">${opts}</select>${r.alerte ? `<div class="statut err">${esc(r.alerte)}</div>` : ""}</td>
+        <td><select data-famille="${famille}" data-role="${esc(def.role)}">${opts}</select>${association.alerte ? `<div class="statut err">${esc(association.alerte)}</div>` : ""}</td>
         <td>${pastille}</td></tr>`;
       })
       .join("");
@@ -255,10 +263,13 @@
 
   function dessinerRemarques() {
     const items = [...plan.infos, ...((config && config.erreurs) || [])];
-    if (meta.Table1 && !Object.keys(meta.Table1.colonnes).some((c) => !/^[ABC]$/.test(c)))
+    if (
+      meta.Table1 &&
+      !Object.keys(meta.Table1.colonnes).some((identifiantColonne) => !/^[ABC]$/.test(identifiantColonne))
+    )
       items.push("La table « Table1 » créée par Grist avec le document semble inutilisée : vous pouvez la supprimer.");
     $("carte-remarques").hidden = !items.length;
-    $("remarques").innerHTML = items.map((t) => `<li>${esc(t)}</li>`).join("");
+    $("remarques").innerHTML = items.map((texte) => `<li>${esc(texte)}</li>`).join("");
   }
 
   /* ---------- Événements ---------- */
@@ -269,17 +280,17 @@
 
   $("btn-appliquer").addEventListener("click", async () => {
     const coches = [...document.querySelectorAll("#liste-actions input[type=checkbox]")]
-      .filter((c) => c.checked)
-      .map((c) => plan.etapes[+c.dataset.i]);
+      .filter((caseACocher) => caseACocher.checked)
+      .map((caseACocher) => plan.etapes[+caseACocher.dataset.i]);
     if (!coches.length) {
       statut("statut-actions", "Aucune action cochée.", "err");
       return;
     }
-    const sensibles = coches.filter((e) => e.groupe === "Règles métier");
+    const sensibles = coches.filter((etape) => etape.groupe === "Règles métier");
     if (
       sensibles.length &&
       !confirm(
-        `${sensibles.map((e) => e.titre).join("\n")}\n\nCette action modifie une règle métier sur des données existantes. Continuer ?`,
+        `${sensibles.map((etape) => etape.titre).join("\n")}\n\nCette action modifie une règle métier sur des données existantes. Continuer ?`,
       )
     )
       return;
@@ -288,34 +299,34 @@
     const res = await Socle.appliquer(coches);
     $("journal").innerHTML = res
       .map(
-        (r) =>
-          `<li class="${r.ok ? "" : "err"}">${r.ok ? "✓" : "✗"} ${esc(r.etape.titre)}${r.ok ? "" : ` — ${esc(r.erreur)}`}</li>`,
+        (resultat) =>
+          `<li class="${resultat.ok ? "" : "err"}">${resultat.ok ? "✓" : "✗"} ${esc(resultat.etape.titre)}${resultat.ok ? "" : ` — ${esc(resultat.erreur)}`}</li>`,
       )
       .join("");
-    const ko = res.filter((r) => !r.ok).length;
+    const echecs = res.filter((resultat) => !resultat.ok).length;
     await charger();
     statut(
       "statut-actions",
-      ko ? `${ko} action(s) en échec, voir le journal.` : "Actions appliquées.",
-      ko ? "err" : "ok",
+      echecs ? `${echecs} action(s) en échec, voir le journal.` : "Actions appliquées.",
+      echecs ? "err" : "ok",
     );
   });
 
   // Second champ : l'autre que celui du préréglage (EN ↔ ESR), noms de tables proposés
   const champSecond = () => ($("g-preset").value === "esr" ? "EN" : "ESR");
   function majSecond(autre) {
-    const c = champSecond(),
-      d = Socle.AUTRE_CHAMP_DEFAUT[c];
+    const champ = champSecond(),
+      defaut = Socle.AUTRE_CHAMP_DEFAUT[champ];
     $("g-second-lib").textContent =
-      c === "ESR"
+      champ === "ESR"
         ? "Suivre aussi l'enseignement supérieur et la recherche (MESRE)"
         : "Suivre aussi l'éducation nationale (MEN)";
-    if (autre && autre.champ === c) {
+    if (autre && autre.champ === champ) {
       $("g-second-rep").value = autre.reponses;
       $("g-second-ref").value = autre.referentiel;
     } else if (!$("g-second-rep").dataset.touche) {
-      $("g-second-rep").value = d.reponses;
-      $("g-second-ref").value = d.referentiel;
+      $("g-second-rep").value = defaut.reponses;
+      $("g-second-ref").value = defaut.referentiel;
     }
     $("g-second-tables").hidden = !$("g-second").checked;
   }
@@ -337,7 +348,7 @@
       preset: $("g-preset").value,
       retour_normale: $("g-retour")
         .value.split(",")
-        .map((s) => s.trim())
+        .map((morceau) => morceau.trim())
         .filter(Boolean),
       reponses: $("g-reponses").value,
       referentiel: $("g-referentiel").value,
@@ -352,10 +363,14 @@
                 .value.trim()
                 .replace(/[^A-Za-z0-9_]/g, "_"),
             },
-          ].filter((e) => e.reponses && e.referentiel)
+          ].filter((autre) => autre.reponses && autre.referentiel)
         : [],
     };
-    if (valeur.autres_champs.some((e) => e.reponses === valeur.reponses || e.referentiel === valeur.referentiel)) {
+    if (
+      valeur.autres_champs.some(
+        (autre) => autre.reponses === valeur.reponses || autre.referentiel === valeur.referentiel,
+      )
+    ) {
       statut("statut-general", "Le second champ doit avoir ses propres tables (réponses et référentiel).", "err");
       return;
     }
@@ -364,20 +379,20 @@
       await charger();
       statut(
         "statut-general",
-        valeur.autres_champs.length && plan.etapes.some((e) => /@/.test(e.id))
+        valeur.autres_champs.length && plan.etapes.some((etape) => /@/.test(etape.id))
           ? "Réglages enregistrés : appliquez les actions proposées en haut de l'onglet pour créer les tables du second champ."
           : "Réglages enregistrés.",
         "ok",
       );
-    } catch (e) {
-      statut("statut-general", `Échec : ${e.message || e}`, "err");
+    } catch (erreur) {
+      statut("statut-general", `Échec : ${erreur.message || erreur}`, "err");
     }
   });
 
-  document.addEventListener("change", (ev) => {
-    const s = ev.target;
-    if (s.matches && s.matches("select[data-famille]")) {
-      choixRoles[s.dataset.famille][s.dataset.role] = s.value;
+  document.addEventListener("change", (evenement) => {
+    const cible = evenement.target;
+    if (cible.matches && cible.matches("select[data-famille]")) {
+      choixRoles[cible.dataset.famille][cible.dataset.role] = cible.value;
       dessinerRoles();
     }
   });
@@ -390,7 +405,8 @@
       ["reponses", plan.rolesRep],
       ["referentiel", plan.rolesRef],
     ])
-      for (const [role, r] of Object.entries(roles)) if (r.col && r.col !== role) valeur[famille][role] = r.col;
+      for (const [role, association] of Object.entries(roles))
+        if (association.col && association.col !== role) valeur[famille][role] = association.col;
     for (const famille of ["reponses", "referentiel"])
       for (const [role, col] of Object.entries(choixRoles[famille])) {
         if (col && col !== role) valeur[famille][role] = col;
@@ -402,8 +418,8 @@
       choixRoles.referentiel = {};
       await charger();
       statut("statut-roles", "Associations enregistrées.", "ok");
-    } catch (e) {
-      statut("statut-roles", `Échec : ${e.message || e}`, "err");
+    } catch (erreur) {
+      statut("statut-roles", `Échec : ${erreur.message || erreur}`, "err");
     }
   });
 

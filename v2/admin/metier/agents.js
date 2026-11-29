@@ -81,10 +81,10 @@ return sorted(champs)`;
 
   // Réglages des partenaires (clé « partenaires » de Config) : tables ouvertes, durée de validité des liens
   function reglagesPartenaires(config) {
-    const v = (config && config.valeurs && config.valeurs.partenaires) || {};
+    const partenaires = (config && config.valeurs && config.valeurs.partenaires) || {};
     return {
-      tables: Array.isArray(v.tables) ? v.tables : [],
-      duree: DUREES_INVITE.some((d) => d[0] === v.duree) ? v.duree : "30j",
+      tables: Array.isArray(partenaires.tables) ? partenaires.tables : [],
+      duree: DUREES_INVITE.some((choix) => choix[0] === partenaires.duree) ? partenaires.duree : "30j",
     };
   }
   const nomPartenaireLieu = (echelon, lieu) => `${echelon === "Académique" ? "Rectorat" : "DSDEN"} ${lieu}`;

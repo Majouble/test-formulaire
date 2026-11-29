@@ -18,11 +18,11 @@
   "use strict";
   const { esc, $ } = Outils;
 
-  const Q = window.QualiteMoteur,
-    TYPES = Q.TYPES,
-    GRAVITES = Q.GRAVITES,
-    dateFr = Q.dateFr,
-    genreSection = Q.genreSection;
+  const moteur = window.QualiteMoteur,
+    TYPES = moteur.TYPES,
+    GRAVITES = moteur.GRAVITES,
+    dateFr = moteur.dateFr,
+    genreSection = moteur.genreSection;
 
   let racine = null,
     config = null,
@@ -36,28 +36,33 @@
   const statuts = () => ((config && config.valeurs.qualite) || {}).statuts || {};
 
   const analyser = async () => {
-    const r = await Q.analyser();
-    if (r.config) config = r.config;
-    return r;
+    const analyse = await moteur.analyser();
+    if (analyse.config) config = analyse.config;
+    return analyse;
   };
 
   /* ---------- rendu ---------- */
-  const statutDe = (a) => (statuts()[a.cle] || {}).s || "";
+  const statutDe = (anomalie) => (statuts()[anomalie.cle] || {}).s || "";
   function visibles() {
     return etat.espaces
-      .filter((x) => !filtre.espace || x.espace.reponses === filtre.espace)
-      .flatMap((x) => x.anomalies)
-      .filter((a) => !filtre.type || a.type === filtre.type)
-      .filter((a) => filtre.statut === "tous" || (filtre.statut === "traites" ? !!statutDe(a) : !statutDe(a)));
+      .filter((bilan) => !filtre.espace || bilan.espace.reponses === filtre.espace)
+      .flatMap((bilan) => bilan.anomalies)
+      .filter((anomalie) => !filtre.type || anomalie.type === filtre.type)
+      .filter(
+        (anomalie) =>
+          filtre.statut === "tous" || (filtre.statut === "traites" ? !!statutDe(anomalie) : !statutDe(anomalie)),
+      );
   }
   function compteATraiter() {
-    return etat && etat.espaces ? etat.espaces.flatMap((x) => x.anomalies).filter((a) => !statutDe(a)).length : 0;
+    return etat && etat.espaces
+      ? etat.espaces.flatMap((bilan) => bilan.anomalies).filter((anomalie) => !statutDe(anomalie)).length
+      : 0;
   }
   function majBadge() {
-    const b = document.querySelector('nav button[data-onglet="qualite"]');
-    if (!b) return;
-    const n = compteATraiter();
-    b.innerHTML = `À vérifier${n ? ` <span class="qa-badge">${n}</span>` : ""}`;
+    const onglet = document.querySelector('nav button[data-onglet="qualite"]');
+    if (!onglet) return;
+    const nombre = compteATraiter();
+    onglet.innerHTML = `À vérifier${nombre ? ` <span class="qa-badge">${nombre}</span>` : ""}`;
   }
   function dessiner() {
     if (!etat) {
@@ -69,17 +74,20 @@
       return;
     }
     majBadge();
-    const toutes = etat.espaces.flatMap((x) => x.anomalies),
+    const toutes = etat.espaces.flatMap((bilan) => bilan.anomalies),
       liste = visibles();
     const parType = Object.keys(TYPES)
-      .map((k) => ({ k, l: liste.filter((a) => a.type === k) }))
-      .filter((x) => x.l.length);
+      .map((k) => ({ k, l: liste.filter((anomalie) => anomalie.type === k) }))
+      .filter((groupe) => groupe.l.length);
     const nbType = (k) =>
       toutes.filter(
-        (a) =>
-          a.type === k && (filtre.statut === "tous" || (filtre.statut === "traites" ? !!statutDe(a) : !statutDe(a))),
+        (anomalie) =>
+          anomalie.type === k &&
+          (filtre.statut === "tous" || (filtre.statut === "traites" ? !!statutDe(anomalie) : !statutDe(anomalie))),
       ).length;
-    const sectionsCorrigibles = liste.filter((a) => a.type === "section" && a.action && !statutDe(a));
+    const sectionsCorrigibles = liste.filter(
+      (anomalie) => anomalie.type === "section" && anomalie.action && !statutDe(anomalie),
+    );
     racine.innerHTML = `<section class="carte">
       <h2>À vérifier</h2>
       <p class="aide">Contrôle des signalements enregistrés : sections ou composantes choisies au lieu de l'établissement, doublons, établissements mal identifiés, champs manquants.
@@ -88,11 +96,11 @@
         Deux dossiers pour la même affaire (blocage le matin, occupation l'après-midi) : « Rattacher le dossier … au dossier … » en fait un seul.
         Pour placer un établissement, modifier sa fiche ou rattacher un dossier à un autre établissement : widget « Référentiel des sites », vue « À vérifier » (mêmes anomalies, mêmes statuts).</p>
       <div class="qa-outils">
-        ${etat.espaces.length > 1 ? `<label>Champ <select id="qa-espace"><option value="">tous</option>${etat.espaces.map((x) => `<option value="${esc(x.espace.reponses)}"${filtre.espace === x.espace.reponses ? " selected" : ""}>${esc(x.espace.libelle || x.espace.champ)}</option>`).join("")}</select></label>` : ""}
+        ${etat.espaces.length > 1 ? `<label>Champ <select id="qa-espace"><option value="">tous</option>${etat.espaces.map((bilan) => `<option value="${esc(bilan.espace.reponses)}"${filtre.espace === bilan.espace.reponses ? " selected" : ""}>${esc(bilan.espace.libelle || bilan.espace.champ)}</option>`).join("")}</select></label>` : ""}
         <label>Contrôle <select id="qa-type"><option value="">tous</option>${Object.entries(TYPES)
           .map(
-            ([k, t]) =>
-              `<option value="${k}"${filtre.type === k ? " selected" : ""}>${esc(t.titre)} (${nbType(k)})</option>`,
+            ([k, type]) =>
+              `<option value="${k}"${filtre.type === k ? " selected" : ""}>${esc(type.titre)} (${nbType(k)})</option>`,
           )
           .join("")}</select></label>
         <label>Statut <select id="qa-statut">${[
@@ -100,10 +108,13 @@
           ["traites", "vérifiés ou corrigés"],
           ["tous", "tous"],
         ]
-          .map(([v, l]) => `<option value="${v}"${filtre.statut === v ? " selected" : ""}>${l}</option>`)
+          .map(
+            ([valeur, libelle]) =>
+              `<option value="${valeur}"${filtre.statut === valeur ? " selected" : ""}>${libelle}</option>`,
+          )
           .join("")}</select></label>
         <button type="button" class="secondaire" id="qa-relancer">Relancer l'analyse</button>
-        <span class="aide">${etat.espaces.map((x) => `${x.nbDossiers} dossier(s)${etat.espaces.length > 1 ? ` (${esc(x.espace.libelle || x.espace.champ)})` : ""}`).join(", ")} analysés à ${Outils.dates.heure(etat.le, { hour: "2-digit", minute: "2-digit" })}.</span>
+        <span class="aide">${etat.espaces.map((bilan) => `${bilan.nbDossiers} dossier(s)${etat.espaces.length > 1 ? ` (${esc(bilan.espace.libelle || bilan.espace.champ)})` : ""}`).join(", ")} analysés à ${Outils.dates.heure(etat.le, { hour: "2-digit", minute: "2-digit" })}.</span>
       </div>
       ${
         sectionsCorrigibles.length > 1
@@ -118,11 +129,11 @@
               .map(
                 ({
                   k,
-                  l,
-                }) => `<div class="qa-groupe"><h3>${esc(TYPES[k].titre)} <span class="pastille">${l.length}</span></h3>
+                  l: anomalies,
+                }) => `<div class="qa-groupe"><h3>${esc(TYPES[k].titre)} <span class="pastille">${anomalies.length}</span></h3>
           <p class="aide">${esc(TYPES[k].aide)}</p>
-          <ul class="qa-liste">${l
-            .sort((a, b) => b.gravite - a.gravite)
+          <ul class="qa-liste">${anomalies
+            .sort((anomalieA, anomalieB) => anomalieB.gravite - anomalieA.gravite)
             .map(carteAnomalie)
             .join("")}</ul></div>`,
               )
@@ -132,56 +143,66 @@
     </section>`;
     lier();
   }
-  const espaceDe = (a) => etat.espaces.find((x) => x.anomalies.includes(a));
-  function carteAnomalie(a) {
-    const st = statuts()[a.cle],
-      g = GRAVITES[a.gravite],
-      esp = espaceDe(a);
-    const fiches = a.fiches
-      .map((f) => {
-        const d = f.derniere;
-        return `<li>Dossier n° ${f.id} · ${esc(dateFr(f.jour))}${d.qualif ? ` · ${esc(d.qualif)}` : ""}${d.auteur ? ` · <span class="aide">${esc(d.auteur)}</span>` : ""}${d.desc ? `<br><span class="qa-extrait">${esc(d.desc.slice(0, 160))}${d.desc.length > 160 ? "…" : ""}</span>` : ""}
-        ${window.QualiteEdition && esp ? `<details class="qe-details" data-dossier="${f.id}"><summary>Modifier ou supprimer une saisie…</summary>${window.QualiteEdition.html(esp, f)}</details>` : ""}</li>`;
+  const espaceDe = (anomalie) => etat.espaces.find((bilan) => bilan.anomalies.includes(anomalie));
+  function carteAnomalie(anomalie) {
+    const statut = statuts()[anomalie.cle],
+      gravite = GRAVITES[anomalie.gravite],
+      esp = espaceDe(anomalie);
+    const fiches = anomalie.fiches
+      .map((fiche) => {
+        const derniere = fiche.derniere;
+        return `<li>Dossier n° ${fiche.id} · ${esc(dateFr(fiche.jour))}${derniere.qualif ? ` · ${esc(derniere.qualif)}` : ""}${derniere.auteur ? ` · <span class="aide">${esc(derniere.auteur)}</span>` : ""}${derniere.desc ? `<br><span class="qa-extrait">${esc(derniere.desc.slice(0, 160))}${derniere.desc.length > 160 ? "…" : ""}</span>` : ""}
+        ${window.QualiteEdition && esp ? `<details class="qe-details" data-dossier="${fiche.id}"><summary>Modifier ou supprimer une saisie…</summary>${window.QualiteEdition.html(esp, fiche)}</details>` : ""}</li>`;
       })
       .join("");
-    return `<li class="qa-item${st ? " traite" : ""}" data-cle="${esc(a.cle)}">
-      <div class="qa-tete"><span class="pastille qa-${g[0]}">${g[1]}</span> <strong>${esc(a.titre)}</strong></div>
-      ${a.detail ? `<div class="qa-detail">${esc(a.detail)}</div>` : ""}
+    return `<li class="qa-item${statut ? " traite" : ""}" data-cle="${esc(anomalie.cle)}">
+      <div class="qa-tete"><span class="pastille qa-${gravite[0]}">${gravite[1]}</span> <strong>${esc(anomalie.titre)}</strong></div>
+      ${anomalie.detail ? `<div class="qa-detail">${esc(anomalie.detail)}</div>` : ""}
       <ul class="qa-fiches">${fiches}</ul>
-      ${!st && a.fiches.length > 1 ? fusionHtml(a) : ""}
+      ${!statut && anomalie.fiches.length > 1 ? fusionHtml(anomalie) : ""}
       <div class="qa-actions">
         ${
-          st
-            ? `<span class="pastille ok">${st.s === "corrige" ? "corrigé" : "vérifié"} le ${Outils.dates.date(st.le)}</span>${st.note ? ` <span class="aide">${esc(st.note)}</span>` : ""} <button type="button" class="lien-btn" data-rouvrir>Rouvrir</button>`
-            : `${a.action ? `<button type="button" class="primaire petit" data-corriger>${esc(a.action.libelle)}</button>` : ""}
-             <button type="button" class="secondaire petit" data-verifie>${a.type === "doublon" || a.type === "voisin" ? "Faits distincts : vérifié" : "Vérifié, c'est correct"}</button>`
+          statut
+            ? `<span class="pastille ok">${statut.s === "corrige" ? "corrigé" : "vérifié"} le ${Outils.dates.date(statut.le)}</span>${statut.note ? ` <span class="aide">${esc(statut.note)}</span>` : ""} <button type="button" class="lien-btn" data-rouvrir>Rouvrir</button>`
+            : `${anomalie.action ? `<button type="button" class="primaire petit" data-corriger>${esc(anomalie.action.libelle)}</button>` : ""}
+             <button type="button" class="secondaire petit" data-verifie>${anomalie.type === "doublon" || anomalie.type === "voisin" ? "Faits distincts : vérifié" : "Vérifié, c'est correct"}</button>`
         }
       </div></li>`;
   }
   // rattacher un dossier à un autre : par défaut, le plus ancien au plus récent (blocage le matin → occupation l'après-midi)
-  const heureDe = (f) =>
-    typeof f.initiale.cree === "number"
-      ? Outils.dates.dateHeure(f.initiale.cree, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+  const heureDe = (fiche) =>
+    typeof fiche.initiale.cree === "number"
+      ? Outils.dates.dateHeure(fiche.initiale.cree, {
+          day: "numeric",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
       : "";
-  const libDossier = (f) =>
-    `n° ${f.id}${f.derniere.qualif ? ` · ${f.derniere.qualif}` : ""}${heureDe(f) ? ` · ${heureDe(f)}` : ""}${f.lignes.length > 1 ? ` · ${f.lignes.length} saisies` : ""}`;
-  const parDate = (a) =>
-    a.fiches.slice().sort((x, y) => (x.initiale.cree || 0) - (y.initiale.cree || 0) || x.id - y.id);
-  function fusionHtml(a) {
-    const l = parDate(a),
+  const libDossier = (fiche) =>
+    `n° ${fiche.id}${fiche.derniere.qualif ? ` · ${fiche.derniere.qualif}` : ""}${heureDe(fiche) ? ` · ${heureDe(fiche)}` : ""}${fiche.lignes.length > 1 ? ` · ${fiche.lignes.length} saisies` : ""}`;
+  const parDate = (anomalie) =>
+    anomalie.fiches
+      .slice()
+      .sort((ficheA, ficheB) => (ficheA.initiale.cree || 0) - (ficheB.initiale.cree || 0) || ficheA.id - ficheB.id);
+  function fusionHtml(anomalie) {
+    const fichesTriees = parDate(anomalie),
       opts = (choisi) =>
-        l
-          .map((f) => `<option value="${f.id}"${f === choisi ? " selected" : ""}>${esc(libDossier(f))}</option>`)
+        fichesTriees
+          .map(
+            (fiche) =>
+              `<option value="${fiche.id}"${fiche === choisi ? " selected" : ""}>${esc(libDossier(fiche))}</option>`,
+          )
           .join("");
-    return `<div class="qa-fusion"><span>Même affaire ? Rattacher le dossier</span> <select data-fus-src aria-label="Dossier à rattacher">${opts(l[0])}</select>
-      <span>au dossier</span> <select data-fus-cible aria-label="Dossier qui le reçoit">${opts(l[l.length - 1])}</select>
+    return `<div class="qa-fusion"><span>Même affaire ? Rattacher le dossier</span> <select data-fus-src aria-label="Dossier à rattacher">${opts(fichesTriees[0])}</select>
+      <span>au dossier</span> <select data-fus-cible aria-label="Dossier qui le reçoit">${opts(fichesTriees[fichesTriees.length - 1])}</select>
       <button type="button" class="secondaire petit" data-fusionner>Rattacher</button>
       <span class="aide">Ses saisies deviennent des versions de l'autre dossier, rangées par date.</span></div>`;
   }
-  async function fusionner(a, li) {
-    const esp = espaceDe(a),
-      src = a.fiches.find((f) => f.id === +li.querySelector("[data-fus-src]").value),
-      cib = a.fiches.find((f) => f.id === +li.querySelector("[data-fus-cible]").value);
+  async function fusionner(anomalie, elementListe) {
+    const esp = espaceDe(anomalie),
+      src = anomalie.fiches.find((fiche) => fiche.id === +elementListe.querySelector("[data-fus-src]").value),
+      cib = anomalie.fiches.find((fiche) => fiche.id === +elementListe.querySelector("[data-fus-cible]").value);
     if (!esp || !src || !cib) return;
     if (src === cib) {
       dire("Choisissez deux dossiers différents.", true);
@@ -194,21 +215,21 @@
     )
       return;
     try {
-      const r = await Q.fusionner(esp, src, cib);
-      await Q.marquer([a], "corrige", `dossier n° ${src.id} rattaché au n° ${cib.id}`).catch(() => {});
+      const resultat = await moteur.fusionner(esp, src, cib);
+      await moteur.marquer([anomalie], "corrige", `dossier n° ${src.id} rattaché au n° ${cib.id}`).catch(() => {});
       Donnees.viderCache();
       await relancer(
-        `Dossier n° ${src.id} rattaché au dossier n° ${cib.id} (${r.versions} saisie(s)${r.liees.length ? `, ${r.liees.join(", ")}` : ""}).`,
+        `Dossier n° ${src.id} rattaché au dossier n° ${cib.id} (${resultat.versions} saisie(s)${resultat.liees.length ? `, ${resultat.liees.join(", ")}` : ""}).`,
       );
-    } catch (e) {
-      dire(`Rattachement refusé par Grist (${e.message || e}).`, true);
+    } catch (erreur) {
+      dire(`Rattachement refusé par Grist (${erreur.message || erreur}).`, true);
     }
   }
   function lier() {
     const sel = (id, k) => {
       if ($(id))
-        $(id).addEventListener("change", (e) => {
-          filtre[k] = e.target.value;
+        $(id).addEventListener("change", (evenement) => {
+          filtre[k] = evenement.target.value;
           memoriser();
           dessiner();
         });
@@ -222,28 +243,32 @@
     });
     if ($("qa-tout-rattacher"))
       $("qa-tout-rattacher").addEventListener("click", async () => {
-        const l = visibles().filter((a) => a.type === "section" && a.action && !statutDe(a));
-        if (!confirm(`Rattacher ${l.length} signalement(s) à l'établissement proposé ?`)) return;
-        await corriger(l);
+        const anomalies = visibles().filter(
+          (anomalie) => anomalie.type === "section" && anomalie.action && !statutDe(anomalie),
+        );
+        if (!confirm(`Rattacher ${anomalies.length} signalement(s) à l'établissement proposé ?`)) return;
+        await corriger(anomalies);
       });
-    racine.querySelectorAll(".qa-item").forEach((li) => {
-      const a = etat.espaces.flatMap((x) => x.anomalies).find((x) => x.cle === li.dataset.cle);
-      if (!a) return;
-      const b = (s, fn) => {
-        const x = li.querySelector(s);
-        if (x) x.addEventListener("click", fn);
+    racine.querySelectorAll(".qa-item").forEach((elementListe) => {
+      const anomalie = etat.espaces
+        .flatMap((bilan) => bilan.anomalies)
+        .find((anomalieTestee) => anomalieTestee.cle === elementListe.dataset.cle);
+      if (!anomalie) return;
+      const brancher = (selecteur, fonction) => {
+        const element = elementListe.querySelector(selecteur);
+        if (element) element.addEventListener("click", fonction);
       };
-      b("[data-verifie]", () => marquer([a], "ok"));
-      b("[data-rouvrir]", () => marquer([a], null));
-      b("[data-corriger]", () => corriger([a]));
-      b("[data-fusionner]", () => fusionner(a, li));
+      brancher("[data-verifie]", () => marquer([anomalie], "ok"));
+      brancher("[data-rouvrir]", () => marquer([anomalie], null));
+      brancher("[data-corriger]", () => corriger([anomalie]));
+      brancher("[data-fusionner]", () => fusionner(anomalie, elementListe));
       // saisies du dossier : modifier sur place, supprimer une saisie ou le dossier
-      const esp = espaceDe(a);
+      const esp = espaceDe(anomalie);
       if (window.QualiteEdition && esp)
-        li.querySelectorAll(".qe-details").forEach((d) => {
-          const f = a.fiches.find((x) => x.id === +d.dataset.dossier);
-          if (!f) return;
-          window.QualiteEdition.lier(d, esp, f, {
+        elementListe.querySelectorAll(".qe-details").forEach((details) => {
+          const fiche = anomalie.fiches.find((ficheTestee) => ficheTestee.id === +details.dataset.dossier);
+          if (!fiche) return;
+          window.QualiteEdition.lier(details, esp, fiche, {
             dire,
             apres: (message) => {
               Donnees.viderCache();
@@ -253,59 +278,61 @@
         });
     });
   }
-  const dire = (t, err) => {
-    const s = $("qa-statut-msg");
-    if (s) {
-      s.textContent = t;
-      s.className = `statut${err ? " err" : " ok"}`;
+  const dire = (texte, err) => {
+    const zoneMessage = $("qa-statut-msg");
+    if (zoneMessage) {
+      zoneMessage.textContent = texte;
+      zoneMessage.className = `statut${err ? " err" : " ok"}`;
     }
   };
 
   /* ---------- écritures ---------- */
-  async function marquer(liste, s, note) {
+  async function marquer(liste, statut, note) {
     try {
-      config = await Q.marquer(liste, s, note);
+      config = await moteur.marquer(liste, statut, note);
       dessiner();
       dire(
-        s
-          ? `${liste.length} anomalie(s) ${s === "corrige" ? "corrigée(s)" : "marquée(s) vérifiée(s)"}.`
+        statut
+          ? `${liste.length} anomalie(s) ${statut === "corrige" ? "corrigée(s)" : "marquée(s) vérifiée(s)"}.`
           : "Anomalie rouverte.",
       );
-    } catch (e) {
-      dire(`Écriture refusée par Grist (${e.message || e}).`, true);
+    } catch (erreur) {
+      dire(`Écriture refusée par Grist (${erreur.message || erreur}).`, true);
     }
   }
   // rattachement d'une section : toutes les versions du dossier passent sur l'établissement proposé ; les colonnes
   // recopiées du référentiel (non formules) sont mises à jour avec lui
   async function corriger(liste) {
-    if (liste.every((a) => a.action && a.action.genre === "separer")) return separer(liste);
+    if (liste.every((anomalie) => anomalie.action && anomalie.action.genre === "separer")) return separer(liste);
     try {
-      const n = await Q.rattacher(etat, liste);
-      if (!n) return;
+      const nombre = await moteur.rattacher(etat, liste);
+      if (!nombre) return;
       await marquer(liste, "corrige", "rattaché à l'établissement");
-      await relancer(`${liste.length} signalement(s) rattaché(s) à leur établissement (${n} ligne(s) modifiée(s)).`);
-    } catch (e) {
-      dire(`Correction refusée par Grist (${e.message || e}).`, true);
+      await relancer(
+        `${liste.length} signalement(s) rattaché(s) à leur établissement (${nombre} ligne(s) modifiée(s)).`,
+      );
+    } catch (erreur) {
+      dire(`Correction refusée par Grist (${erreur.message || erreur}).`, true);
     }
   }
 
   // versions saisies sur un autre établissement que leur dossier : chacune devient un dossier à part entière
   async function separer(liste) {
-    const n = liste.reduce((somme, a) => somme + a.action.lignes.length, 0);
+    const nombre = liste.reduce((somme, anomalie) => somme + anomalie.action.lignes.length, 0);
     if (
       !confirm(
-        `Faire de ${n > 1 ? `ces ${n} versions des dossiers` : "cette version un dossier"} à part entière ?\n\nUne version saisie sur un autre établissement que son dossier est en réalité un nouveau signalement de son propre établissement : elle devient le premier signalement de son propre dossier (nature « Nouveau signalement »).`,
+        `Faire de ${nombre > 1 ? `ces ${nombre} versions des dossiers` : "cette version un dossier"} à part entière ?\n\nUne version saisie sur un autre établissement que son dossier est en réalité un nouveau signalement de son propre établissement : elle devient le premier signalement de son propre dossier (nature « Nouveau signalement »).`,
       )
     )
       return;
     try {
-      const k = await Q.separer(etat, liste);
+      const k = await moteur.separer(etat, liste);
       if (!k) return;
       await marquer(liste, "corrige", "versions séparées en dossiers");
       Donnees.viderCache();
       await relancer(`${k} version(s) devenue(s) des dossiers à part entière.`);
-    } catch (e) {
-      dire(`Correction refusée par Grist (${e.message || e}).`, true);
+    } catch (erreur) {
+      dire(`Correction refusée par Grist (${erreur.message || erreur}).`, true);
     }
   }
 
@@ -314,8 +341,8 @@
     enCours = true;
     try {
       etat = await analyser();
-    } catch (e) {
-      etat = { erreur: `Analyse impossible : ${e.message || e}` };
+    } catch (erreur) {
+      etat = { erreur: `Analyse impossible : ${erreur.message || erreur}` };
     }
     enCours = false;
     dessiner();
@@ -326,7 +353,7 @@
     etat = null;
     dessiner();
     Donnees.viderCache(); // corrections faites ailleurs (widget des sites, formulaires) : relues
-    while (enCours) await new Promise((r) => setTimeout(r, 200)); // analyse d'arrière-plan en cours : on l'attend
+    while (enCours) await new Promise((resoudre) => setTimeout(resoudre, 200)); // analyse d'arrière-plan en cours : on l'attend
     await relancer();
   }
   // compte affiché sur l'onglet dès l'ouverture de l'administration (analyse en arrière-plan, sans rendu)
@@ -334,8 +361,8 @@
     if (etat || enCours) return;
     try {
       enCours = true;
-      const r = await analyser();
-      if (!etat) etat = r;
+      const analyse = await analyser();
+      if (!etat) etat = analyse;
     } catch (_) {
       /* compté à l'ouverture de l'onglet */
     } finally {
