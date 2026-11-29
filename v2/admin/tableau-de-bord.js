@@ -41,17 +41,20 @@
     return { o: options, cv: vueCustom };
   };
   async function lirePages() {
-    const [sec, vues] = await Promise.all([Donnees.lire("_grist_Views_section"), Donnees.lire("_grist_Views")]);
+    const [sectionsGrist, vues] = await Promise.all([
+      Donnees.lire("_grist_Views_section"),
+      Donnees.lire("_grist_Views"),
+    ]);
     const lire = (motif) =>
-      sec.id
+      sectionsGrist.id
         .map((id, i) => {
-          if (sec.parentKey[i] !== "custom") return null;
-          const { cv: vueCustom } = optionsVue(sec.options[i]);
+          if (sectionsGrist.parentKey[i] !== "custom") return null;
+          const { cv: vueCustom } = optionsVue(sectionsGrist.options[i]);
           if (!motif.test(vueCustom.url || "")) return null;
-          const indexVue = vues.id.indexOf(sec.parentId[i]);
+          const indexVue = vues.id.indexOf(sectionsGrist.parentId[i]);
           return {
             section: id,
-            vue: sec.parentId[i],
+            vue: sectionsGrist.parentId[i],
             nom: indexVue >= 0 ? vues.name[indexVue] : "",
             tableau: (vueCustom.widgetOptions || {}).tableau || null,
           };
@@ -104,12 +107,12 @@
       const tablesGrist = await Donnees.lire("_grist_Tables"),
         ref = tablesGrist.id[tablesGrist.tableId.indexOf(table)];
       if (ref == null) throw new Error(`table ${table} introuvable`);
-      const res = await Donnees.ecrire([["CreateViewSection", ref, 0, "custom", null, null]]);
-      const retour = (res && res.retValues && res.retValues[0]) || {};
+      const resultat = await Donnees.ecrire([["CreateViewSection", ref, 0, "custom", null, null]]);
+      const retour = (resultat && resultat.retValues && resultat.retValues[0]) || {};
       if (!retour.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
-      const sec = await Donnees.lire("_grist_Views_section"),
-        i = sec.id.indexOf(retour.sectionRef);
-      const { o: optionsSection, cv: vueCustom } = optionsVue(i >= 0 ? sec.options[i] : "");
+      const sectionsGrist = await Donnees.lire("_grist_Views_section"),
+        i = sectionsGrist.id.indexOf(retour.sectionRef);
+      const { o: optionsSection, cv: vueCustom } = optionsVue(i >= 0 ? sectionsGrist.options[i] : "");
       let url;
       try {
         url = new URL(`../${descriptionPage.dossier}/`, location.href).href;
@@ -124,7 +127,7 @@
         access: "full",
         widgetOptions: type === "tdb" ? { tableau: tableauCourant.id } : {},
       });
-      const acts = [
+      const actions = [
         [
           "UpdateRecord",
           "_grist_Views_section",
@@ -132,8 +135,8 @@
           { options: JSON.stringify(optionsSection), title: "" },
         ],
       ];
-      if (retour.viewRef) acts.push(["UpdateRecord", "_grist_Views", retour.viewRef, { name: nom }]);
-      await Donnees.ecrire(acts);
+      if (retour.viewRef) actions.push(["UpdateRecord", "_grist_Views", retour.viewRef, { name: nom }]);
+      await Donnees.ecrire(actions);
       await lirePages();
       dessinerPages();
       statut(
@@ -157,13 +160,13 @@
     JSON.stringify(tableauCourant.publie) === JSON.stringify(tableauCourant.brouillon);
   function dessinerEtat() {
     const etat = $("tdb-etat"),
-      pub = tableauCourant.publie_le ? Outils.dates.dateHeure(tableauCourant.publie_le) : null;
+      datePublication = tableauCourant.publie_le ? Outils.dates.dateHeure(tableauCourant.publie_le) : null;
     etat.className = `pastille ${!tableauCourant.publie ? "manque" : egalPublie() || !tableauCourant.brouillon ? "ok" : "reco"}`;
     etat.textContent = !tableauCourant.publie
       ? "Jamais publié"
       : egalPublie() || !tableauCourant.brouillon
-        ? `Publié le ${pub}`
-        : `Brouillon modifié (publié le ${pub})`;
+        ? `Publié le ${datePublication}`
+        : `Brouillon modifié (publié le ${datePublication})`;
     $("tdb-annuler").hidden = !(tableauCourant.publie && tableauCourant.brouillon && !egalPublie());
   }
   // Plusieurs tableaux de bord : liste dans la clé « tableau_de_bord » de Config ; td = tableau affiché
@@ -187,16 +190,16 @@
       dessinerEtat();
       statut("Modifications non enregistrées…");
       clearTimeout(minuterie);
-      return new Promise((res) => {
+      return new Promise((resoudre) => {
         minuterie = setTimeout(async () => {
-          if (tableauCourant.id !== id) return res();
+          if (tableauCourant.id !== id) return resoudre();
           try {
             await ecrire();
             statut("Brouillon enregistré.", "ok");
           } catch (erreur) {
             statut(`Brouillon non enregistré : ${erreur.message || erreur}`, "err");
           }
-          res();
+          resoudre();
         }, 500);
       });
     };
@@ -234,10 +237,10 @@
   // lignes de la table du tableau de bord, au format attendu par le module (une ligne = un objet)
   async function lignes() {
     const donneesTable = await Donnees.lire(table),
-      cols = Object.keys(donneesTable).filter((k) => k !== "id");
+      identifiantsColonnes = Object.keys(donneesTable).filter((k) => k !== "id");
     return donneesTable.id.map((id, i) => {
       const ligne = { id };
-      cols.forEach((colonne) => {
+      identifiantsColonnes.forEach((colonne) => {
         ligne[colonne] = donneesTable[colonne][i];
       });
       return ligne;
@@ -390,7 +393,7 @@
   async function panneau(mode) {
     const zone = $("tdb-panneau"),
       tables = await tablesPossibles();
-    const optTables = (cur) =>
+    const optionsTables = (cur) =>
       tables
         .map(
           (nomTable) =>
@@ -401,7 +404,7 @@
     if (mode === "nouveau") {
       zone.innerHTML = `<strong>Nouveau tableau de bord</strong>
         <label>Nom <input type="text" id="tdb-p-nom" placeholder="Tableau de bord MESRE"></label>
-        <label>Table des signalements <select id="tdb-p-table">${optTables(table)}</select></label>
+        <label>Table des signalements <select id="tdb-p-table">${optionsTables(table)}</select></label>
         <label><input type="checkbox" id="tdb-p-copie"> Reprendre les blocs de « ${esc(tableauCourant.nom)} »</label>
         <button class="primaire" id="tdb-p-ok">Créer</button><button class="secondaire" id="tdb-p-annuler">Annuler</button>
         <span class="statut" id="tdb-p-statut"></span>`;
@@ -444,14 +447,14 @@
       const pagesTableau = pagesDe(pages, tableauCourant);
       zone.innerHTML = `<strong>« ${esc(tableauCourant.nom)} »</strong>
         <label>Nom <input type="text" id="tdb-p-nom" value="${esc(tableauCourant.nom)}"></label>
-        <label>Table des signalements <select id="tdb-p-table">${optTables(table)}</select></label>
+        <label>Table des signalements <select id="tdb-p-table">${optionsTables(table)}</select></label>
         <button class="primaire" id="tdb-p-ok">Enregistrer</button><button class="secondaire" id="tdb-p-annuler">Fermer</button>
         ${tableaux.length > 1 ? `<button class="secondaire danger" id="tdb-p-suppr">Supprimer ce tableau de bord…</button>` : ""}
         <span class="statut" id="tdb-p-statut"></span>
         ${pagesTableau.length ? `<p class="aide">Pages qui l'affichent : ${pagesTableau.map((page) => `« ${esc(page.nom)} »`).join(", ")}${tableaux[0].id === tableauCourant.id ? " (et les pages sans réglage)" : ""}. Un changement de table s'applique aussi à ces pages : reliez-les à la nouvelle table dans Grist (panneau de droite, « Données source »).</p>` : ""}`;
       $("tdb-p-ok").addEventListener("click", async () => {
         const nom = $("tdb-p-nom").value.trim(),
-          tbl = $("tdb-p-table").value;
+          tableChoisie = $("tdb-p-table").value;
         if (!nom) {
           $("tdb-p-statut").textContent = "Donnez un nom.";
           return;
@@ -464,8 +467,8 @@
           $("tdb-p-statut").textContent = "Ce nom est déjà pris.";
           return;
         }
-        const autreTable = tbl !== tableauCourant.table;
-        tableauCourant = { ...tableauCourant, nom, table: tbl };
+        const autreTable = tableChoisie !== tableauCourant.table;
+        tableauCourant = { ...tableauCourant, nom, table: tableChoisie };
         try {
           await ecrire();
         } catch (erreur) {
@@ -515,8 +518,8 @@
         paragraphe.hidden = true;
         return;
       }
-      const cols = etape.actions.map((action) => action[2]);
-      paragraphe.innerHTML = `Pour des lignes par UAI, des cartes par département, académie ou établissement et des exports lisibles, la table <b>${esc(table)}</b> peut recopier les informations de l'établissement : ${cols.map(esc).join(", ")}.
+      const identifiantsColonnes = etape.actions.map((action) => action[2]);
+      paragraphe.innerHTML = `Pour des lignes par UAI, des cartes par département, académie ou établissement et des exports lisibles, la table <b>${esc(table)}</b> peut recopier les informations de l'établissement : ${identifiantsColonnes.map(esc).join(", ")}.
         <button class="secondaire" id="tdb-etab-ajouter">Ajouter ces colonnes</button> <span class="statut" id="tdb-etab-statut"></span>`;
       paragraphe.hidden = false;
       $("tdb-etab-ajouter").addEventListener("click", async () => {
