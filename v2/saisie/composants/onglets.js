@@ -17,7 +17,7 @@
      domaines/enregistrement/affichage : majMarquesModif.
      domaines/visas/regles : statutDe. */
 function afficherOnglet(nom) {
-  ["signalement", "historique", "visas"].forEach((onglet) => {
+  ["signalement", "historique", "visas", "complements"].forEach((onglet) => {
     $(`onglet-${onglet}`).setAttribute("aria-selected", String(onglet === nom));
     $(`onglet-${onglet}`).tabIndex = onglet === nom ? 0 : -1; // seul l'onglet actif est dans l'ordre de tabulation
     $(`panneau-${onglet}`).hidden = onglet !== nom;
@@ -122,7 +122,7 @@ function brancherEvenementsOnglets() {
     afficherOnglet(cible.id.replace("onglet-", ""));
     cible.focus();
   });
-  ["signalement", "historique", "visas"].forEach((onglet) =>
+  ["signalement", "historique", "visas", "complements"].forEach((onglet) =>
     $(`onglet-${onglet}`).addEventListener("click", () => afficherOnglet(onglet)),
   );
 }

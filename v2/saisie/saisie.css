@@ -4,6 +4,8 @@
   --fond-suivi: #f5f5fe;
   --fond-visa: #fef7ec;
   --brun: #8a4b00;
+  --fond-res: #eef8f4;
+  --vert-res: #0b6b4f;
   --encre: #161616;
   --gris: #666;
   --trait: #ddd;
@@ -213,6 +215,146 @@ h3 {
 #panneau-visas
   :is(input[type="text"], input[type="number"], input[type="date"], input[type="datetime-local"], select, textarea) {
   background: var(--x-ffffff);
+}
+#panneau-complements {
+  background: var(--fond-res);
+  border-left: 4px solid var(--vert-res);
+  padding: 18px 18px 8px;
+  border-radius: 0 6px 6px 0;
+}
+#panneau-complements
+  :is(input[type="text"], input[type="number"], input[type="date"], input[type="datetime-local"], select, textarea) {
+  background: var(--x-ffffff);
+}
+#panneau-complements h2 {
+  color: var(--vert-res);
+}
+#bloc-structurel {
+  background: var(--fond-suivi);
+  border-left: 4px solid var(--bleu);
+  padding: 14px 16px 6px;
+  border-radius: 0 6px 6px 0;
+  margin: 0 0 18px;
+}
+#bloc-structurel h2 {
+  color: var(--bleu);
+}
+#bloc-structurel .fe-grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px 16px;
+  margin: 8px 0 10px;
+}
+#bloc-structurel .fe-champ {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+#bloc-structurel .fe-champ label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+#bloc-structurel .fe-champ :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  background: var(--x-ffffff);
+}
+#bloc-structurel .fe-champ.a-completer :is(input, select, textarea) {
+  border: 2px solid var(--vigil);
+}
+.pastille-a-completer {
+  background: var(--vigil-bg);
+  color: var(--vigil);
+}
+/* demandes de compléments, page des partenaires (2.62.0-alpha.41) */
+#demandes-accueil {
+  margin: 0 0 20px;
+}
+#demandes-accueil > h2 {
+  margin: 0 0 8px;
+}
+.demande {
+  border: 1px solid var(--bord, #ddd);
+  border-left: 4px solid var(--vigil);
+  border-radius: 0 8px 8px 0;
+  padding: 12px 14px;
+  margin: 0 0 12px;
+}
+.demande-tete {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: baseline;
+}
+.demande-tete h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.demande .consigne {
+  margin: 6px 0;
+  white-space: pre-line;
+}
+.demande-etabs {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.demande-etabs > li {
+  border-top: 1px solid var(--bord, #e5e5e5);
+  padding: 6px 0;
+}
+.demande-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+}
+.demande-ligne button.demande-etab {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--bleu);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.demande-ligne .note {
+  margin: 0;
+}
+.demande-ligne .manque {
+  color: var(--vigil);
+  font-size: 0.9rem;
+}
+.demande-ligne .complet {
+  color: var(--vert, #18753c);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.demande-edition {
+  padding: 8px 0 4px 14px;
+}
+.demande-edition .fe-grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px 16px;
+  margin: 4px 0 8px;
+}
+.demande-edition .fe-champ {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.demande-edition .fe-champ label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.demande-edition .fe-champ :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+}
+/* page des partenaires : ni création ni mise à jour de signalement */
+.mode-partenaire #form-signalement .actions,
+.mode-partenaire #porte-nouveau {
+  display: none !important;
 }
 .visa-bloc + .visa-bloc {
   margin-top: 22px;
@@ -2501,6 +2643,8 @@ button.maj-contour {
   --fond-suivi: #1b1b35;
   --fond-visa: #281f11;
   --brun: #f7cb98;
+  --fond-res: #13221c;
+  --vert-res: #4cc79a;
   --encre: #cecece;
   --gris: #a5a5a5;
   --trait: #353535;

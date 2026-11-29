@@ -40,6 +40,13 @@ const etatSaisie = {
   defsQuestions: [],
   defsDep: [],
   defsAca: [],
+  // demandes de compléments, page des partenaires (domaines/complements)
+  demandesLues: 0,
+  demandesEnCours: null,
+  etatDemandes: [],
+  dossierComplete: null, // dossier déjà ouvert sur l'onglet Compléments (page des partenaires)
+  ficheStructurel: null, // { table, fe } : lecture du référentiel par FicheEtab, réutilisée d'un dossier à l'autre (onglet Compléments)
+  defsRes: [], // éléments réservés aux services (partie de rôle « r » du formulaire, onglet Compléments)
   champsVersion: [],
   colsParDefaut: {}, // colonne de même nom, pour un formulaire de l'administration (voir col())
   indexEtabs: new Map(),
@@ -53,6 +60,7 @@ const etatSaisie = {
   /* Planning (Équipe › Planning de l'administration) : pendant un créneau où l'agent de la page est affecté, le périmètre
   du créneau s'applique (vide = tous les établissements). Hors créneau : périmètre des options de la page (vide pour
   les pages créées depuis l'équipe, donc tous les établissements). Relu chaque minute. */
+  modePartenaire: false, // page des partenaires (option « partenaires ») : consultation et compléments, sans saisie
   agentPage: null,
   perimetreFiche: null,
   creneauPage: null, // creneauPage : { creneau, affectation, horsChamp }

@@ -20,7 +20,8 @@
      composants/conditions-formules : appliquerConditions.
      composants/recherche-etablissement : fermerSuggestions.
      domaines/formulaire/regles : calculerAlerteHorloge, calculerChampsVersion, calculerChoixQualification,
-       commentaireActive, construireReglesCouleur, couleurDe, defsDe, defsDepuisFormulaire, partiesDe, teinteClaire,
+       commentaireActive, construireReglesCouleur, couleurDe, defsDe, defsDepuisFormulaire, partieReservee, partiesDe,
+       teinteClaire,
        textesValeur, valeurLisible, varianteSaisie.
      domaines/formulaire/donnees : chargerConfiguration, verifierFormulairePublie.
      domaines/etablissement/regles : CHAMPS_NOUVEL_ETAB, appliquerColonnesForcees.
@@ -35,7 +36,7 @@
      domaines/veille/donnees : lireVeille.
      domaines/veille/affichage : majBandeauVeille.
    Modifie etatSaisie : alerteHorloge, champsVersion, choix, couleurs, dateFaitsTouchee, decorsQ, defsAca, defsDep,
-     defsQuestions, metaDate, metaFaits, modifie, modifieVisa, qualifMultiple. */
+     defsQuestions, defsRes, metaDate, metaFaits, modifie, modifieVisa, qualifMultiple. */
 // Bandeau, liseré de la version, colonnes du référentiel imposées par le formulaire
 function appliquerVersion() {
   const reglages = varianteSaisie();
@@ -60,6 +61,11 @@ function appliquerNomsParties() {
     titre.textContent = partie && partie.nom ? partie.nom : NOMS_VISA[role].titre;
     boutonEnvoi.textContent = partie && partie.nom ? `Enregistrer : ${partie.nom}` : NOMS_VISA[role].bouton;
   }
+  const partieRes = partieReservee(),
+    formulaireRes = $("form-reserve");
+  formulaireRes.querySelector("h2").textContent = partieRes && partieRes.nom ? partieRes.nom : "Éléments réservés";
+  formulaireRes.querySelector('button[type="submit"]').textContent =
+    partieRes && partieRes.nom ? `Enregistrer : ${partieRes.nom}` : "Enregistrer les éléments réservés";
 }
 function decorHtml(bloc) {
   return bloc.genre === "titre"
@@ -107,6 +113,7 @@ function construireQuestionsPage(alertes, metaQualification) {
   etatSaisie.defsDep = defsDepuisFormulaire("vd", "Questions_dep", alertes) || defsDe("Questions_dep");
   if (formulaireParSite()) $("bloc-site").hidden = true; // les sites se saisissent dans le tableau des sites
   etatSaisie.defsAca = defsDepuisFormulaire("va", "Questions_aca", alertes) || defsDe("Questions_aca");
+  etatSaisie.defsRes = defsDepuisFormulaire("r", null, alertes) || [];
   // Champs versionnés : ce dont l'historique retrace l'évolution d'une version à l'autre.
   etatSaisie.champsVersion = calculerChampsVersion(metaQualification);
   etatSaisie.defsQuestions.forEach((question) => etatSaisie.champsVersion.push(question));
@@ -124,6 +131,9 @@ function dessinerChampsPage() {
     etatSaisie.modifieVisa = true;
   });
   rendreChamps($("champs-aca"), "va", etatSaisie.defsAca, () => {
+    etatSaisie.modifieVisa = true;
+  });
+  rendreChamps($("champs-res"), "r", etatSaisie.defsRes, () => {
     etatSaisie.modifieVisa = true;
   });
   activerVerdictRapide("vd", etatSaisie.defsDep, "statut-dep-rapide");

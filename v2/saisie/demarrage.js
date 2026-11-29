@@ -22,6 +22,7 @@
        brancherEvenementsDossier, ouvrirDossier, preparerNouveauSignalement.
      domaines/enregistrement/affichage : brancherEvenementsEnregistrement, cacherConfirmation.
      domaines/visas/affichage : brancherEvenementsVisas.
+     domaines/complements/affichage : brancherEvenementsComplements.
      domaines/sites-esr/affichage : brancherEvenementsSitesEsr.
    Modifie etatSaisie : curseurInitialVu, dernierCurseur, envoiEnAttente, vue. */
 /* Branchement sur Grist : appelé par le dernier module (34-parcours.js), une fois TOUS les modules chargés.
@@ -147,6 +148,7 @@ brancherEvenementsEtablissement();
 brancherEvenementsEnregistrement();
 brancherEvenementsSitesEsr();
 brancherEvenementsVisas();
+brancherEvenementsComplements();
 brancherEvenementsDemarrage();
 montrerVue("accueil");
 // tout le code du widget est chargé : branchement sur Grist (voir 06-grist.js)

@@ -48,6 +48,7 @@
      domaines/visas/affichage : majBandeauVisa, remplirVisas.
      domaines/sites-esr/regles : formulaireParSite, plusGrave, qualifDesSites.
      domaines/sites-esr/affichage : majQualifDeduite, reprendreEtatSites, sitesCtrl.
+     domaines/complements/affichage : majDemandesPartenaire.
      domaines/veille/affichage : majBandeauVeille.
      demarrage : montrerVue.
    Modifie etatSaisie : cacheDernieres, creerEtabOuvert, demandeAffichage, descriptionManuelle, dossierId,
@@ -744,6 +745,7 @@ function abandonAccepte() {
   return true;
 }
 function allerNouveau() {
+  if (etatSaisie.modePartenaire) return; // page des partenaires : pas de nouveau signalement
   if (!abandonAccepte()) return;
   enFile(async () => {
     cacherConfirmation();
@@ -783,12 +785,15 @@ function afficherCartes() {
   $("porte-nouveau-texte").textContent = etatSaisie.modeEtab
     ? "Un événement à signaler dans votre établissement."
     : "Un événement à signaler dans un établissement.";
-  $("porte-retrouver-texte").textContent = etatSaisie.modeEtab
-    ? "Consulter ou actualiser vos signalements."
-    : "Consulter ou actualiser un signalement existant.";
+  $("porte-retrouver-texte").textContent = etatSaisie.modePartenaire
+    ? "Consulter un signalement et compléter sa fiche (onglet Compléments)."
+    : etatSaisie.modeEtab
+      ? "Consulter ou actualiser vos signalements."
+      : "Consulter ou actualiser un signalement existant.";
   majBandeauVisa();
   majBandeauCampagne();
   majBandeauVeille();
+  majDemandesPartenaire(false);
   const recherche = $("recherche-signalements").value.trim();
   const { mots, base0, trouves, tries } = cartesAffichees(etatSaisie.indexRecherche, recherche);
   const nombreVersionsParDossier = compterVersionsParDossier();
@@ -1198,6 +1203,7 @@ function brancherEvenementsDossier() {
   $("btn-retour-liste").addEventListener("click", () => {
     if (!abandonAccepte()) return;
     montrerVue("accueil");
+    if (etatSaisie.modePartenaire) majDemandesPartenaire(true);
     window.scrollTo(0, 0);
   });
   $("cartes-signalements").addEventListener("click", (evenement) => {

@@ -36,6 +36,29 @@ async function preparerRefSite(definitionSite) {
       definitionSite._siteComp = new Map(
         tableReference.id.map((id, i) => [id, refId(tableReference[colonneComposante.colId][i])]),
       );
+    // occupants (liste de références vers les établissements et composantes) : le site est aussi proposé à chacun d'eux
+    const colonneOccupants = colonnesCible.find(
+      (colonne) =>
+        /^RefList:/.test(colonne.type || "") &&
+        /occupant/i.test(colonne.colId) &&
+        (colonne.type === `RefList:${ETAB.table}` || (visee && colonne.type === `RefList:${visee}`)),
+    );
+    if (colonneOccupants)
+      definitionSite._siteOcc = new Map(
+        tableReference.id.map((id, i) => [
+          id,
+          new Set(
+            (Array.isArray(tableReference[colonneOccupants.colId][i])
+              ? tableReference[colonneOccupants.colId][i].slice(
+                  tableReference[colonneOccupants.colId][i][0] === "L" ? 1 : 0,
+                )
+              : []
+            )
+              .map(refId)
+              .filter(Boolean),
+          ),
+        ]),
+      );
     // mots-clés des sites (Mots_cles, Autres_noms…) : retrouvent le site quand l'agent tape un autre nom
     const colonnesMotsCles = colonnesCible
       .filter(
