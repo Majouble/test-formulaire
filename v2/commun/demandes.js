@@ -18,74 +18,83 @@
    ===================================================================== */
 (function () {
   "use strict";
-  const S = () => window.Socle;
+  const socle = () => window.Socle;
   const CLE = "demandes";
-  const esc = (s) =>
-    String(s == null ? "" : s).replace(
+  const esc = (texte) =>
+    String(texte == null ? "" : texte).replace(
       /[&<>"']/g,
-      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+      (caractere) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[caractere],
     );
-  const refId = (v) =>
-    typeof v === "number"
-      ? v
-      : Array.isArray(v) && v[0] === "R"
-        ? v[2]
-        : v && typeof v === "object" && "rowId" in v
-          ? v.rowId
+  const refId = (valeur) =>
+    typeof valeur === "number"
+      ? valeur
+      : Array.isArray(valeur) && valeur[0] === "R"
+        ? valeur[2]
+        : valeur && typeof valeur === "object" && "rowId" in valeur
+          ? valeur.rowId
           : null;
   // valeur absente : vide, liste vide, référence nulle (une case décochée vaut « Non » : elle compte comme renseignée)
-  const vide = (v) => v == null || (Array.isArray(v) && v.length <= 1) || (typeof v === "string" && !v.trim());
+  const vide = (valeur) =>
+    valeur == null || (Array.isArray(valeur) && valeur.length <= 1) || (typeof valeur === "string" && !valeur.trim());
   const ECHELONS = { dep: "départemental", aca: "académique" };
 
   const liste = (config) =>
     ((config && config.valeurs && config.valeurs[CLE] && config.valeurs[CLE].liste) || []).filter(
-      (d) => d && d.id && Array.isArray(d.etabs),
+      (demande) => demande && demande.id && Array.isArray(demande.etabs),
     );
   // Modifie la liste (relue juste avant, pour ne rien perdre d'une modification faite ailleurs)
-  async function enregistrer(fn) {
-    const c = await S().lireConfig(),
-      v = (c && c.valeurs[CLE]) || {};
-    const l = fn(liste(c));
-    await S().ecrireConfig(CLE, { ...v, liste: l });
-    return l;
+  async function enregistrer(transformer) {
+    const config = await socle().lireConfig(),
+      valeurs = (config && config.valeurs[CLE]) || {};
+    const nouvelleListe = transformer(liste(config));
+    await socle().ecrireConfig(CLE, { ...valeurs, liste: nouvelleListe });
+    return nouvelleListe;
   }
 
   /* ---------- Éléments réservés ---------- */
   function reserveesDe(conf) {
-    const ps = Array.isArray(conf && conf.parties) ? conf.parties : [];
-    const ids = new Set(ps.filter((x) => x.role === "r").map((x) => x.id));
+    const parties = Array.isArray(conf && conf.parties) ? conf.parties : [];
+    const ids = new Set(parties.filter((partie) => partie.role === "r").map((partie) => partie.id));
     return ((conf && conf.blocs) || [])
-      .filter((b) => b.genre === "question" && b.colonne && ids.has(b.section || "q"))
-      .map((b) => b.colonne);
+      .filter((bloc) => bloc.genre === "question" && bloc.colonne && ids.has(bloc.section || "q"))
+      .map((bloc) => bloc.colonne);
   }
   // Tables de signalements des formulaires publiés qui visent ce référentiel et ont une partie réservée
   async function tablesReservees(referentiel, config, meta) {
-    const g = S().general(config);
-    let t;
+    const general = socle().general(config);
+    let contenu;
     try {
-      t = await grist.docApi.fetchTable(g.formulaires);
+      contenu = await grist.docApi.fetchTable(general.formulaires);
     } catch (_) {
       return [];
     }
     const parTable = new Map();
-    (t.id || []).forEach((id, i) => {
+    (contenu.id || []).forEach((id, i) => {
       let conf = null;
       try {
-        conf = t.Publie && t.Publie[i] ? JSON.parse(t.Publie[i]) : null;
+        conf = contenu.Publie && contenu.Publie[i] ? JSON.parse(contenu.Publie[i]) : null;
       } catch (_) {
         conf = null;
       }
-      const table = String((t.Table || [])[i] || ""),
-        type = String((t.Type || [])[i] || "etablissement");
+      const table = String((contenu.Table || [])[i] || ""),
+        type = String((contenu.Type || [])[i] || "etablissement");
       if (!conf || !table || type !== "etablissement" || !meta[table]) return;
-      const res = reserveesDe(conf).filter((c) => meta[table].colonnes[c]);
+      const res = reserveesDe(conf).filter((colonne) => meta[table].colonnes[colonne]);
       if (!res.length) return;
-      const assoc = table === g.reponses ? (config && config.valeurs.roles && config.valeurs.roles.reponses) || {} : {};
-      const rr = S().associerColonnes("reponses", meta[table], { reponses: table, referentiel }, assoc, {});
-      const col = (r) => (rr[r] && rr[r].col) || null,
+      const assoc =
+        table === general.reponses ? (config && config.valeurs.roles && config.valeurs.roles.reponses) || {} : {};
+      const colonnesReponses = socle().associerColonnes(
+        "reponses",
+        meta[table],
+        { reponses: table, referentiel },
+        assoc,
+        {},
+      );
+      const col = (identifiant) => (colonnesReponses[identifiant] && colonnesReponses[identifiant].col) || null,
         etab = col("Etablissement");
-      if (!etab || !meta[table].colonnes[etab] || S().cibleRef(meta[table].colonnes[etab].type) !== referentiel) return;
-      const x = parTable.get(table) || {
+      if (!etab || !meta[table].colonnes[etab] || socle().cibleRef(meta[table].colonnes[etab].type) !== referentiel)
+        return;
+      const entree = parTable.get(table) || {
         table,
         etab,
         dossier: col("Dossier"),
@@ -93,42 +102,42 @@
         reservees: [],
         echelons: [],
       };
-      res.forEach((c) => {
-        if (!x.reservees.includes(c)) x.reservees.push(c);
+      res.forEach((colonne) => {
+        if (!entree.reservees.includes(colonne)) entree.reservees.push(colonne);
       });
       conf.parties
-        .filter((p) => p.role === "r")
-        .forEach((p) =>
-          (p.echelons || ["dep", "aca"]).forEach((e) => {
-            if (!x.echelons.includes(e)) x.echelons.push(e);
+        .filter((partie) => partie.role === "r")
+        .forEach((partie) =>
+          (partie.echelons || ["dep", "aca"]).forEach((echelon) => {
+            if (!entree.echelons.includes(echelon)) entree.echelons.push(echelon);
           }),
         );
-      parTable.set(table, x);
+      parTable.set(table, entree);
     });
     return [...parTable.values()];
   }
   // Signalement le plus récent de chaque établissement (version saisie en dernier) : Map(etab -> { table, ligne, dossier, rempli })
   async function reservesParEtab(tables) {
     const out = new Map();
-    for (const x of tables) {
-      let t;
+    for (const entree of tables) {
+      let contenu;
       try {
-        t = await grist.docApi.fetchTable(x.table);
+        contenu = await grist.docApi.fetchTable(entree.table);
       } catch (_) {
         continue;
       }
-      (t.id || []).forEach((id, i) => {
-        const e = refId((t[x.etab] || [])[i]);
-        if (!e) return;
-        const quand = Number((x.cree && t[x.cree] && t[x.cree][i]) || 0),
-          avant = out.get(e);
+      (contenu.id || []).forEach((id, i) => {
+        const etablissement = refId((contenu[entree.etab] || [])[i]);
+        if (!etablissement) return;
+        const quand = Number((entree.cree && contenu[entree.cree] && contenu[entree.cree][i]) || 0),
+          avant = out.get(etablissement);
         if (avant && (avant.quand > quand || (avant.quand === quand && avant.ligne > id))) return;
-        out.set(e, {
-          table: x.table,
+        out.set(etablissement, {
+          table: entree.table,
           ligne: id,
-          dossier: refId(x.dossier && t[x.dossier] ? t[x.dossier][i] : null) || id,
+          dossier: refId(entree.dossier && contenu[entree.dossier] ? contenu[entree.dossier][i] : null) || id,
           quand,
-          rempli: x.reservees.some((c) => !vide(t[c] && t[c][i])),
+          rempli: entree.reservees.some((colonne) => !vide(contenu[colonne] && contenu[colonne][i])),
         });
       });
     }
@@ -137,22 +146,22 @@
 
   /* ---------- Avancement ----------
      ref : référentiel lu (fetchTable) ; les établissements absents (hors du périmètre du lecteur) sont ignorés. */
-  function avancement(d, ref, reserves) {
+  function avancement(demande, ref, reserves) {
     const pos = new Map((ref.id || []).map((id, i) => [id, i])),
       lignes = [];
-    for (const id of d.etabs) {
+    for (const id of demande.etabs) {
       const i = pos.get(id);
       if (i === undefined) continue;
-      const manque = (d.donnees || []).filter((c) => ref[c] && vide(ref[c][i]));
-      const r = d.reserves ? (reserves && reserves.get(id)) || null : null;
-      const reserveAFaire = !!(r && !r.rempli);
-      lignes.push({ id, i, manque, reserve: r, reserveAFaire, complet: !manque.length && !reserveAFaire });
+      const manque = (demande.donnees || []).filter((colonne) => ref[colonne] && vide(ref[colonne][i]));
+      const reserve = demande.reserves ? (reserves && reserves.get(id)) || null : null;
+      const reserveAFaire = !!(reserve && !reserve.rempli);
+      lignes.push({ id, i, manque, reserve: reserve, reserveAFaire, complet: !manque.length && !reserveAFaire });
     }
     return {
       lignes,
       total: lignes.length,
-      complets: lignes.filter((l) => l.complet).length,
-      ailleurs: d.etabs.length - lignes.length,
+      complets: lignes.filter((ligne) => ligne.complet).length,
+      ailleurs: demande.etabs.length - lignes.length,
     };
   }
 
@@ -179,27 +188,27 @@
   const jourFr = (iso) => (iso ? new Date(iso + "T12:00:00Z").toLocaleDateString("fr-FR", { timeZone: "UTC" }) : "");
   async function ouvrirCreation({ referentiel, etabs, source, dire }) {
     dire = dire || (() => {});
-    const ids = [...new Set((etabs || []).map(Number).filter((n) => n > 0))];
+    const ids = [...new Set((etabs || []).map(Number).filter((numero) => numero > 0))];
     if (!ids.length) {
       dire("Aucun établissement dans la sélection.", true);
       return null;
     }
-    const config = await S().lireConfig(),
-      meta = await S().lireMeta();
+    const config = await socle().lireConfig(),
+      meta = await socle().lireMeta();
     if (!config || !meta[referentiel]) {
       dire("Réglages ou référentiel illisibles.", true);
       return null;
     }
-    const st = S().reglagesStructurel(config, referentiel),
+    const structurel = socle().reglagesStructurel(config, referentiel),
       colsRef = meta[referentiel].colonnes;
-    const donnees = st ? Object.keys(st.colonnes).filter((c) => colsRef[c]) : [];
+    const donnees = structurel ? Object.keys(structurel.colonnes).filter((colonne) => colsRef[colonne]) : [];
     const tables = await tablesReservees(referentiel, config, meta);
-    const echRes = [...new Set(tables.flatMap((x) => x.echelons))];
+    const echRes = [...new Set(tables.flatMap((entree) => entree.echelons))];
     if (!document.getElementById("dm-style")) {
-      const s = document.createElement("style");
-      s.id = "dm-style";
-      s.textContent = STYLE;
-      document.head.appendChild(s);
+      const balise = document.createElement("style");
+      balise.id = "dm-style";
+      balise.textContent = STYLE;
+      document.head.appendChild(balise);
     }
     const vieille = document.getElementById("dm-dialog");
     if (vieille) vieille.remove();
@@ -208,7 +217,7 @@
     dlg.id = "dm-dialog";
     const qui = (ech) =>
       (ech || [])
-        .map((e) => ECHELONS[e])
+        .map((echelon) => ECHELONS[echelon])
         .filter(Boolean)
         .join(" et ") || "—";
     const rien = !donnees.length && !tables.length;
@@ -223,14 +232,14 @@
       ${
         donnees.length
           ? `<fieldset><legend>Données de l'établissement à compléter</legend>
-        <div class="cases">${donnees.map((c) => `<label><input type="checkbox" data-dm-col="${esc(c)}" checked> ${esc((colsRef[c] && colsRef[c].label) || c)}</label>`).join("")}</div>
-        <p class="aide">Colonnes du référentiel, renseignées par les partenaires de l'échelon ${qui(st.echelons)} (et nationaux), dans leur périmètre.</p></fieldset>`
+        <div class="cases">${donnees.map((colonne) => `<label><input type="checkbox" data-dm-col="${esc(colonne)}" checked> ${esc((colsRef[colonne] && colsRef[colonne].label) || colonne)}</label>`).join("")}</div>
+        <p class="aide">Colonnes du référentiel, renseignées par les partenaires de l'échelon ${qui(structurel.echelons)} (et nationaux), dans leur périmètre.</p></fieldset>`
           : `<p class="aide">Aucune donnée de l'établissement n'est demandée aux services pour ce référentiel (Administration › Référentiel).</p>`
       }
       ${
         tables.length
           ? `<label><input type="checkbox" id="dm-reserves"${donnees.length ? "" : " checked"}> Éléments réservés du dernier signalement de chaque établissement</label>
-        <p class="aide" style="margin-top:-8px">Partie réservée aux services du formulaire (${esc(tables.map((x) => x.table).join(", "))}), renseignée par l'échelon ${qui(echRes)} (et nationaux). Établissement sans signalement : rien à donner.</p>`
+        <p class="aide" style="margin-top:-8px">Partie réservée aux services du formulaire (${esc(tables.map((entree) => entree.table).join(", "))}), renseignée par l'échelon ${qui(echRes)} (et nationaux). Établissement sans signalement : rien à donner.</p>`
           : ""
       }
       <label class="ch">Consigne pour les partenaires <textarea id="dm-consigne" rows="3" placeholder="Ce que vous attendez, à qui s'adresser…"></textarea></label>
@@ -239,7 +248,7 @@
       <div class="boutons">${rien ? "" : `<button type="submit" class="primaire" id="dm-creer">Créer la demande</button>`}<button type="button" id="dm-annuler">${rien ? "Fermer" : "Annuler"}</button><span class="statut" id="dm-statut" role="status"></span></div>
     </form>`;
     document.body.appendChild(dlg);
-    const $d = (id) => dlg.querySelector("#" + id);
+    const dansDialogue = (id) => dlg.querySelector("#" + id);
     return new Promise((fin) => {
       const fermer = (res) => {
         try {
@@ -248,62 +257,62 @@
         dlg.remove();
         fin(res);
       };
-      $d("dm-annuler").addEventListener("click", () => fermer(null));
-      dlg.addEventListener("cancel", (ev) => {
-        ev.preventDefault();
+      dansDialogue("dm-annuler").addEventListener("click", () => fermer(null));
+      dlg.addEventListener("cancel", (evenement) => {
+        evenement.preventDefault();
         fermer(null);
       });
       if (!rien)
-        dlg.querySelector("form").addEventListener("submit", async (ev) => {
-          ev.preventDefault();
-          const statut = (t, err) => {
-            $d("dm-statut").textContent = t;
-            $d("dm-statut").className = "statut" + (err ? " err" : "");
+        dlg.querySelector("form").addEventListener("submit", async (evenement) => {
+          evenement.preventDefault();
+          const statut = (texte, err) => {
+            dansDialogue("dm-statut").textContent = texte;
+            dansDialogue("dm-statut").className = "statut" + (err ? " err" : "");
           };
-          const nom = $d("dm-nom").value.trim(),
-            cols = [...dlg.querySelectorAll("[data-dm-col]:checked")].map((x) => x.dataset.dmCol);
-          const reserves = !!($d("dm-reserves") && $d("dm-reserves").checked);
+          const nom = dansDialogue("dm-nom").value.trim(),
+            cols = [...dlg.querySelectorAll("[data-dm-col]:checked")].map((caseCochee) => caseCochee.dataset.dmCol);
+          const reserves = !!(dansDialogue("dm-reserves") && dansDialogue("dm-reserves").checked);
           if (!nom) {
             statut("Donnez un nom à la demande.", true);
-            $d("dm-nom").focus();
+            dansDialogue("dm-nom").focus();
             return;
           }
           if (!cols.length && !reserves) {
             statut("Cochez au moins une donnée ou les éléments réservés.", true);
             return;
           }
-          const d = {
+          const demande = {
             id: "dm" + Date.now().toString(36),
             nom,
             referentiel,
             etabs: ids,
             donnees: cols,
             reserves,
-            consigne: $d("dm-consigne").value.trim(),
-            echeance: $d("dm-echeance").value || "",
+            consigne: dansDialogue("dm-consigne").value.trim(),
+            echeance: dansDialogue("dm-echeance").value || "",
             cree_le: new Date().toISOString(),
             source: source || "",
             close: false,
           };
-          $d("dm-creer").disabled = true;
+          dansDialogue("dm-creer").disabled = true;
           statut("Enregistrement…");
           try {
-            await enregistrer((l) => [...l, d]);
+            await enregistrer((anciennes) => [...anciennes, demande]);
             dire(
-              `Demande « ${nom} » créée : ${ids.length} établissement${ids.length > 1 ? "s" : ""}${d.echeance ? `, échéance le ${jourFr(d.echeance)}` : ""}. Suivi : Administration › Établissements.`,
+              `Demande « ${nom} » créée : ${ids.length} établissement${ids.length > 1 ? "s" : ""}${demande.echeance ? `, échéance le ${jourFr(demande.echeance)}` : ""}. Suivi : Administration › Établissements.`,
             );
-            fermer(d);
-          } catch (e) {
-            $d("dm-creer").disabled = false;
+            fermer(demande);
+          } catch (erreur) {
+            dansDialogue("dm-creer").disabled = false;
             statut(
-              `Demande non enregistrée (${e.message || e}). Seuls les propriétaires du document créent des demandes.`,
+              `Demande non enregistrée (${erreur.message || erreur}). Seuls les propriétaires du document créent des demandes.`,
               true,
             );
           }
         });
       dlg.showModal();
-      const n = $d("dm-nom");
-      if (n) n.select();
+      const champNom = dansDialogue("dm-nom");
+      if (champNom) champNom.select();
     });
   }
 
