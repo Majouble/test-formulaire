@@ -55,7 +55,7 @@ function configParDefaut() {
     fusCols: [],
     fusion: "distinct",
     prefixeDate: true,
-    calc: Object.fromEntries(CALCULEES.map((c) => [c.key, c.defaut])),
+    calc: Object.fromEntries(CALCULEES.map((calculee) => [calculee.key, calculee.defaut])),
   };
 }
 function filtresVides() {
@@ -75,81 +75,90 @@ function filtresVides() {
    comptage avec seuil, versions prises en compte, combinaison ET / OU / formule. Ici : reprise des réglages
    enregistrés, contexte de lecture des lignes, affichage. */
 const FC = window.FiltresColonnes;
-function normaliserFiltres(f) {
-  const o = Object.assign(filtresVides(), f || {});
-  if (!Array.isArray(o.colonnes)) o.colonnes = [];
-  if (o.chercheCol && !o.colonnes.length)
-    o.colonnes = [{ col: o.chercheCol, op: "contient", texte: o.chercheTexte || "" }];
-  delete o.chercheCol;
-  delete o.chercheTexte;
-  o.colonnes = o.colonnes.map(FC.reprendre);
-  if (!FC.COMBINAISONS.some((x) => x[0] === o.combinaison)) o.combinaison = "cascade";
-  o.formule = o.formule || "";
-  return o;
+function normaliserFiltres(filtresBruts) {
+  const filtresNormalises = Object.assign(filtresVides(), filtresBruts || {});
+  if (!Array.isArray(filtresNormalises.colonnes)) filtresNormalises.colonnes = [];
+  if (filtresNormalises.chercheCol && !filtresNormalises.colonnes.length)
+    filtresNormalises.colonnes = [
+      { col: filtresNormalises.chercheCol, op: "contient", texte: filtresNormalises.chercheTexte || "" },
+    ];
+  delete filtresNormalises.chercheCol;
+  delete filtresNormalises.chercheTexte;
+  filtresNormalises.colonnes = filtresNormalises.colonnes.map(FC.reprendre);
+  if (!FC.COMBINAISONS.some((combinaison) => combinaison[0] === filtresNormalises.combinaison))
+    filtresNormalises.combinaison = "cascade";
+  filtresNormalises.formule = filtresNormalises.formule || "";
+  return filtresNormalises;
 }
 // filtres de colonnes pris en compte, avec leur numéro (F1 = premier de la liste, même incomplet)
 function filtresColActifs() {
-  return filtres.colonnes.map((f, i) => ({ ...f, n: i + 1 })).filter(FC.actif);
+  return filtres.colonnes.map((filtre, i) => ({ ...filtre, n: i + 1 })).filter(FC.actif);
 }
-function libelleFiltre(f) {
-  return `F${f.n} : ${FC.libelle(f, libelle)}`;
+function libelleFiltre(filtre) {
+  return `F${filtre.n} : ${FC.libelle(filtre, libelle)}`;
 }
 // colonne « Filtres vérifiés » : utile quand un établissement peut être retenu sans vérifier tous les filtres
 const avecFiltresVerifies = () => filtres.combinaison !== "cascade" && filtresColActifs().length > 1;
 // lignes « dernière version de leur dossier » : colonne Derniere_version si la table en a une, sinon dernière ligne
 // (jour des faits, puis numéro) de chaque dossier (colonne Dossier) ; sans l'une ni l'autre, chaque ligne est un dossier
-function dernieresVersions(T) {
-  const m = meta[T] || {},
+function dernieresVersions(identifiantTable) {
+  const metaTable = meta[identifiantTable] || {},
     ids = new Set();
-  if (m.Derniere_version) {
-    lignes.forEach((r) => {
-      if (r.Derniere_version === true || r.Derniere_version === 1) ids.add(r.id);
+  if (metaTable.Derniere_version) {
+    lignes.forEach((ligne) => {
+      if (ligne.Derniere_version === true || ligne.Derniere_version === 1) ids.add(ligne.id);
     });
     return ids;
   }
-  if (!m.Dossier) {
-    lignes.forEach((r) => ids.add(r.id));
+  if (!metaTable.Dossier) {
+    lignes.forEach((ligne) => ids.add(ligne.id));
     return ids;
   }
   const der = new Map(),
-    typeDate = config.dateCol ? (m[config.dateCol] || {}).type : "";
-  lignes.forEach((r) => {
-    const d = typeof r.Dossier === "number" && r.Dossier ? r.Dossier : r.id,
-      j = config.dateCol ? jourISO(r[config.dateCol], typeDate) : "";
-    const x = der.get(d);
-    if (!x || (j || "") > x.j || ((j || "") === x.j && r.id > x.r.id)) der.set(d, { r, j: j || "" });
+    typeDate = config.dateCol ? (metaTable[config.dateCol] || {}).type : "";
+  lignes.forEach((ligne) => {
+    const dossier = typeof ligne.Dossier === "number" && ligne.Dossier ? ligne.Dossier : ligne.id,
+      j = config.dateCol ? jourISO(ligne[config.dateCol], typeDate) : "";
+    const retenue = der.get(dossier);
+    if (!retenue || (j || "") > retenue.j || ((j || "") === retenue.j && ligne.id > retenue.r.id))
+      der.set(dossier, { r: ligne, j: j || "" });
   });
-  der.forEach((x) => ids.add(x.r.id));
+  der.forEach((retenue) => ids.add(retenue.r.id));
   return ids;
 }
-function contexteFiltres(T) {
-  const derniere = dernieresVersions(T),
-    typeDe = (c) => ((meta[T] || {})[c] || {}).type || "";
+function contexteFiltres(identifiantTable) {
+  const derniere = dernieresVersions(identifiantTable),
+    typeDe = (identifiantColonne) => ((meta[identifiantTable] || {})[identifiantColonne] || {}).type || "";
   return {
-    texte: (c, r) => texteCellule(T, c, r[c]),
-    elements: (c, r) => elementsListe(T, c, r[c]),
-    nombre: (c, r) => {
-      const v = r[c];
-      if (typeof v === "number") return v;
-      if (typeof v === "boolean") return v ? 1 : 0;
-      const n = enNombre(texteCellule(T, c, v));
-      return n === null ? NaN : n;
+    texte: (identifiantColonne, ligne) => texteCellule(identifiantTable, identifiantColonne, ligne[identifiantColonne]),
+    elements: (identifiantColonne, ligne) =>
+      elementsListe(identifiantTable, identifiantColonne, ligne[identifiantColonne]),
+    nombre: (identifiantColonne, ligne) => {
+      const valeur = ligne[identifiantColonne];
+      if (typeof valeur === "number") return valeur;
+      if (typeof valeur === "boolean") return valeur ? 1 : 0;
+      const nombre = enNombre(texteCellule(identifiantTable, identifiantColonne, valeur));
+      return nombre === null ? NaN : nombre;
     },
-    jour: (r, c) =>
-      c ? jourISO(r[c], typeDe(c)) : config.dateCol ? jourISO(r[config.dateCol], typeDe(config.dateCol)) : "",
-    estDate: (c) => /^Date/.test(typeDe(c)),
-    estDerniere: (r) => derniere.has(r.id),
+    jour: (ligne, identifiantColonne) =>
+      identifiantColonne
+        ? jourISO(ligne[identifiantColonne], typeDe(identifiantColonne))
+        : config.dateCol
+          ? jourISO(ligne[config.dateCol], typeDe(config.dateCol))
+          : "",
+    estDate: (identifiantColonne) => /^Date/.test(typeDe(identifiantColonne)),
+    estDerniere: (ligne) => derniere.has(ligne.id),
   };
 }
 
 // ---------- Utilitaires ----------
 function message(texte, type = "erreur") {
-  const m = $("message");
-  m.className = "message " + (texte ? type : "");
-  m.textContent = texte || "";
+  const zoneMessage = $("message");
+  zoneMessage.className = "message " + (texte ? type : "");
+  zoneMessage.textContent = texte || "";
 }
-function normaliser(s) {
-  return String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+function normaliser(texte) {
+  return String(texte).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 const fmtParis = new Intl.DateTimeFormat("fr-CA", {
   timeZone: "Europe/Paris",
@@ -157,56 +166,60 @@ const fmtParis = new Intl.DateTimeFormat("fr-CA", {
   month: "2-digit",
   day: "2-digit",
 });
-function jourISO(v, type) {
-  if (v === null || v === undefined || v === "") return "";
-  if (typeof v === "number") {
-    const d = new Date(v * 1000);
-    if (type === "Date" || (!type && v % 86400 === 0)) return d.toISOString().slice(0, 10);
-    return fmtParis.format(d);
+function jourISO(valeur, type) {
+  if (valeur === null || valeur === undefined || valeur === "") return "";
+  if (typeof valeur === "number") {
+    const date = new Date(valeur * 1000);
+    if (type === "Date" || (!type && valeur % 86400 === 0)) return date.toISOString().slice(0, 10);
+    return fmtParis.format(date);
   }
-  const s = String(v).trim();
-  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  const texte = String(valeur).trim();
+  let correspondance = texte.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (correspondance) return `${correspondance[1]}-${correspondance[2]}-${correspondance[3]}`;
+  correspondance = texte.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (correspondance)
+    return `${correspondance[3]}-${correspondance[2].padStart(2, "0")}-${correspondance[1].padStart(2, "0")}`;
   return "";
 }
 const jourFr = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "");
 const jourCourt = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "");
 
-function texteCellule(tableId, colId, v) {
-  if (v === null || v === undefined) return "";
-  const c = (meta[tableId] || {})[colId] || {};
-  const t = c.type || "";
-  if (Array.isArray(v)) {
-    if (v[0] === "E") return ""; // erreur de formule
-    if (v[0] === "L") {
-      const items = v.slice(1);
-      if (t.startsWith("RefList:"))
+function texteCellule(tableId, colId, valeur) {
+  if (valeur === null || valeur === undefined) return "";
+  const colonne = (meta[tableId] || {})[colId] || {};
+  const type = colonne.type || "";
+  if (Array.isArray(valeur)) {
+    if (valeur[0] === "E") return ""; // erreur de formule
+    if (valeur[0] === "L") {
+      const items = valeur.slice(1);
+      if (type.startsWith("RefList:"))
         return items
-          .map((id) => refValeur(c, id))
+          .map((id) => refValeur(colonne, id))
           .filter(Boolean)
           .join(", ");
       return items.join(", ");
     }
-    return v.join(", ");
+    return valeur.join(", ");
   }
-  if (t.startsWith("Ref:")) return v ? refValeur(c, v) : "";
-  if (t === "Date" || t.startsWith("DateTime")) return typeof v === "number" ? jourFr(jourISO(v, t)) : String(v);
-  if (t === "Bool" || typeof v === "boolean") return v ? "Oui" : "Non";
-  return String(v);
+  if (type.startsWith("Ref:")) return valeur ? refValeur(colonne, valeur) : "";
+  if (type === "Date" || type.startsWith("DateTime"))
+    return typeof valeur === "number" ? jourFr(jourISO(valeur, type)) : String(valeur);
+  if (type === "Bool" || typeof valeur === "boolean") return valeur ? "Oui" : "Non";
+  return String(valeur);
 }
-function elementsListe(tableId, colId, v) {
-  if (!Array.isArray(v) || v[0] !== "L") {
-    const t = texteCellule(tableId, colId, v).trim();
-    return t ? [t] : [];
+function elementsListe(tableId, colId, valeur) {
+  if (!Array.isArray(valeur) || valeur[0] !== "L") {
+    const texte = texteCellule(tableId, colId, valeur).trim();
+    return texte ? [texte] : [];
   }
-  const c = (meta[tableId] || {})[colId] || {};
-  const items = v.slice(1).map((x) => ((c.type || "").startsWith("RefList:") ? refValeur(c, x) : String(x)));
-  return items.map((s) => s.trim()).filter(Boolean);
+  const colonne = (meta[tableId] || {})[colId] || {};
+  const items = valeur
+    .slice(1)
+    .map((element) => ((colonne.type || "").startsWith("RefList:") ? refValeur(colonne, element) : String(element)));
+  return items.map((texte) => texte.trim()).filter(Boolean);
 }
-function refValeur(c, id) {
-  const cache = refCache[c.refTable];
+function refValeur(colonne, id) {
+  const cache = refCache[colonne.refTable];
   if (!cache) return String(id);
   const val = cache[id];
   return val === undefined || val === null ? "" : String(val);
@@ -216,37 +229,37 @@ function refValeur(c, id) {
 async function chargerMeta() {
   meta = {};
   try {
-    const t = await Donnees.lire("_grist_Tables");
-    const c = await Donnees.lire("_grist_Tables_column");
+    const tablesGrist = await Donnees.lire("_grist_Tables");
+    const colonnesGrist = await Donnees.lire("_grist_Tables_column");
     const tableParRef = {};
-    t.id.forEach((id, i) => {
-      tableParRef[id] = t.tableId[i];
-      meta[t.tableId[i]] = {};
+    tablesGrist.id.forEach((id, i) => {
+      tableParRef[id] = tablesGrist.tableId[i];
+      meta[tablesGrist.tableId[i]] = {};
     });
     const colParRef = {};
-    c.id.forEach((id, i) => {
-      colParRef[id] = c.colId[i];
+    colonnesGrist.id.forEach((id, i) => {
+      colParRef[id] = colonnesGrist.colId[i];
     });
-    c.id.forEach((id, i) => {
-      const tableId = tableParRef[c.parentId[i]];
-      const colId = c.colId[i];
+    colonnesGrist.id.forEach((id, i) => {
+      const tableId = tableParRef[colonnesGrist.parentId[i]];
+      const colId = colonnesGrist.colId[i];
       if (!tableId || colId === "manualSort" || colId.startsWith("gristHelper_")) return;
-      let wo = {};
+      let optionsWidget = {};
       try {
-        wo = JSON.parse(c.widgetOptions[i] || "{}");
-      } catch (e) {}
-      const type = c.type[i] || "";
+        optionsWidget = JSON.parse(colonnesGrist.widgetOptions[i] || "{}");
+      } catch (erreur) {}
+      const type = colonnesGrist.type[i] || "";
       meta[tableId][colId] = {
-        label: c.label[i] || colId,
+        label: colonnesGrist.label[i] || colId,
         type,
-        choices: wo.choices || [],
-        choiceOptions: wo.choiceOptions || {},
+        choices: optionsWidget.choices || [],
+        choiceOptions: optionsWidget.choiceOptions || {},
         refTable: type.includes(":") && type.startsWith("Ref") ? type.split(":")[1] : null,
-        visibleColId: c.visibleCol[i] ? colParRef[c.visibleCol[i]] : null,
+        visibleColId: colonnesGrist.visibleCol[i] ? colParRef[colonnesGrist.visibleCol[i]] : null,
       };
     });
-  } catch (e) {
-    console.warn("Métadonnées indisponibles, mode dégradé", e);
+  } catch (erreur) {
+    console.warn("Métadonnées indisponibles, mode dégradé", erreur);
   }
 }
 
@@ -254,56 +267,56 @@ async function chargerTables() {
   let liste = [];
   try {
     liste = await grist.docApi.listTables();
-  } catch (e) {
+  } catch (erreur) {
     liste = Object.keys(meta);
   }
-  const g = socleGeneral;
-  const techniques = g
+  const general = socleGeneral;
+  const techniques = general
     ? new Set([
         Socle.TABLE_CONFIG,
         Socle.TABLE_ADMIN,
         Socle.TABLE_CELLULE,
-        g.formulaires,
-        g.agents,
-        g.creneaux,
-        g.affectations,
-        g.emargements,
-        g.actions,
-        g.vigilances,
-        g.vigilances_journal,
+        general.formulaires,
+        general.agents,
+        general.creneaux,
+        general.affectations,
+        general.emargements,
+        general.actions,
+        general.vigilances,
+        general.vigilances_journal,
       ])
     : new Set();
-  const reponses = g ? Socle.espaces(g).map((e) => e.reponses) : [];
+  const reponses = general ? Socle.espaces(general).map((espace) => espace.reponses) : [];
   tables = liste
-    .filter((t) => !t.startsWith("_grist") && !techniques.has(t))
+    .filter((identifiantTable) => !identifiantTable.startsWith("_grist") && !techniques.has(identifiantTable))
     .sort(
-      (a, b) =>
-        (reponses.includes(a) ? reponses.indexOf(a) : 99) - (reponses.includes(b) ? reponses.indexOf(b) : 99) ||
-        a.localeCompare(b),
+      (tableA, tableB) =>
+        (reponses.includes(tableA) ? reponses.indexOf(tableA) : 99) -
+          (reponses.includes(tableB) ? reponses.indexOf(tableB) : 99) || tableA.localeCompare(tableB),
     );
 }
 // Colonnes du socle (rôles) pour une table de réponses : réglages proposés d'office
 async function rolesSocle(tableId) {
   if (!Socle || !socleGeneral) return null;
   try {
-    const m = await Socle.lireMeta(),
-      e = Socle.espaceDeTable(socleGeneral, tableId);
-    if (!m[tableId] || !e) return null;
+    const metaSocle = await Socle.lireMeta(),
+      espace = Socle.espaceDeTable(socleGeneral, tableId);
+    if (!metaSocle[tableId] || !espace) return null;
     const assoc =
       tableId === socleGeneral.reponses
         ? (socleConfig && socleConfig.valeurs.roles && socleConfig.valeurs.roles.reponses) || {}
         : {};
-    const r = Socle.associerColonnes(
+    const roles = Socle.associerColonnes(
       "reponses",
-      m[tableId],
-      { reponses: tableId, referentiel: e.referentiel },
+      metaSocle[tableId],
+      { reponses: tableId, referentiel: espace.referentiel },
       assoc,
       {},
     );
     return Object.fromEntries(
-      Object.entries(r)
-        .filter(([, x]) => x.col)
-        .map(([k, x]) => [k, x.col]),
+      Object.entries(roles)
+        .filter(([, role]) => role.col)
+        .map(([k, role]) => [k, role.col]),
     );
   } catch (_) {
     return null;
@@ -314,62 +327,63 @@ async function chargerLignes() {
   const tableId = config.tableId;
   lignes = [];
   if (!tableId) return;
-  const d = await Donnees.lire(tableId);
-  const cols = Object.keys(d).filter((k) => k !== "manualSort" && !k.startsWith("gristHelper_"));
+  const donneesTable = await Donnees.lire(tableId);
+  const cols = Object.keys(donneesTable).filter((k) => k !== "manualSort" && !k.startsWith("gristHelper_"));
   if (!meta[tableId] || !Object.keys(meta[tableId]).length) {
     meta[tableId] = Object.fromEntries(
       cols.filter((k) => k !== "id").map((k) => [k, { label: k, type: "", choices: [], choiceOptions: {} }]),
     );
   }
-  lignes = d.id.map((id, i) => {
-    const r = { id };
-    cols.forEach((k) => (r[k] = d[k][i]));
-    return r;
+  lignes = donneesTable.id.map((id, i) => {
+    const ligne = { id };
+    cols.forEach((k) => (ligne[k] = donneesTable[k][i]));
+    return ligne;
   });
   // Résolution des références (Ref / RefList) vers leur colonne affichée
   const aResoudre = {};
-  Object.values(meta[tableId]).forEach((c) => {
-    if (c.refTable && c.visibleColId) aResoudre[c.refTable] = aResoudre[c.refTable] || new Set();
-    if (c.refTable && c.visibleColId) aResoudre[c.refTable].add(c.visibleColId);
+  Object.values(meta[tableId]).forEach((colonne) => {
+    if (colonne.refTable && colonne.visibleColId)
+      aResoudre[colonne.refTable] = aResoudre[colonne.refTable] || new Set();
+    if (colonne.refTable && colonne.visibleColId) aResoudre[colonne.refTable].add(colonne.visibleColId);
   });
   for (const [refTable, visCols] of Object.entries(aResoudre)) {
     if (refCache[refTable]) continue;
     try {
-      const r = await Donnees.lire(refTable);
+      const donneesRef = await Donnees.lire(refTable);
       const vis = [...visCols][0];
       refCache[refTable] = {};
-      r.id.forEach((id, i) => (refCache[refTable][id] = r[vis] ? r[vis][i] : id));
-    } catch (e) {
-      console.warn("Référence non résolue", refTable, e);
+      donneesRef.id.forEach((id, i) => (refCache[refTable][id] = donneesRef[vis] ? donneesRef[vis][i] : id));
+    } catch (erreur) {
+      console.warn("Référence non résolue", refTable, erreur);
     }
   }
 }
 
 // ---------- Interface : réglages ----------
 function colonnesTable() {
-  return Object.entries(meta[config.tableId] || {}).map(([id, c]) => ({
+  return Object.entries(meta[config.tableId] || {}).map(([id, colonne]) => ({
     id,
-    label: c.label || id,
-    type: c.type,
+    label: colonne.label || id,
+    type: colonne.type,
   }));
 }
 function remplirSelect(sel, options, valeur, vide = "— aucune —") {
   sel.innerHTML = "";
   if (vide !== null) sel.add(new Option(vide, ""));
-  options.forEach((o) => sel.add(new Option(o.label, o.id)));
-  sel.value = options.some((o) => o.id === valeur) ? valeur : "";
+  options.forEach((option) => sel.add(new Option(option.label, option.id)));
+  sel.value = options.some((option) => option.id === valeur) ? valeur : "";
 }
 function remplirCases(div, cols, cochees, onChange) {
   div.innerHTML = "";
-  cols.forEach((c) => {
-    const l = document.createElement("label");
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.value = c.id;
-    cb.checked = cochees.includes(c.id);
-    cb.addEventListener("change", onChange);
-    l.append(cb, " " + c.label);
-    div.append(l);
+  cols.forEach((colonne) => {
+    const etiquette = document.createElement("label");
+    const caseACocher = document.createElement("input");
+    caseACocher.type = "checkbox";
+    caseACocher.value = colonne.id;
+    caseACocher.checked = cochees.includes(colonne.id);
+    caseACocher.addEventListener("change", onChange);
+    etiquette.append(caseACocher, " " + colonne.label);
+    div.append(etiquette);
   });
 }
 function valeursCochees(div) {
@@ -377,31 +391,37 @@ function valeursCochees(div) {
 }
 
 function devinerColonne(cols, motifs) {
-  for (const m of motifs) {
-    const c = cols.find((c) => m.test(c.id) || m.test(normaliser(c.label)));
-    if (c) return c.id;
+  for (const motif of motifs) {
+    const colonne = cols.find((candidate) => motif.test(candidate.id) || motif.test(normaliser(candidate.label)));
+    if (colonne) return colonne.id;
   }
   return "";
 }
 
 function valeursQualification() {
-  const c = (meta[config.tableId] || {})[config.qualCol];
+  const colonne = (meta[config.tableId] || {})[config.qualCol];
   const vues = new Set();
-  lignes.forEach((r) => {
-    const v = texteCellule(config.tableId, config.qualCol, r[config.qualCol]);
-    if (v) vues.add(v);
+  lignes.forEach((ligne) => {
+    const valeur = texteCellule(config.tableId, config.qualCol, ligne[config.qualCol]);
+    if (valeur) vues.add(valeur);
   });
-  const ordre = config.gravite.length ? config.gravite.slice() : c && c.choices.length ? c.choices.slice() : [];
-  [...vues].sort().forEach((v) => {
-    if (!ordre.includes(v)) ordre.push(v);
+  const ordre = config.gravite.length
+    ? config.gravite.slice()
+    : colonne && colonne.choices.length
+      ? colonne.choices.slice()
+      : [];
+  [...vues].sort().forEach((valeur) => {
+    if (!ordre.includes(valeur)) ordre.push(valeur);
   });
-  return ordre.filter((v) => vues.has(v) || (c && c.choices.includes(v)) || config.gravite.includes(v));
+  return ordre.filter(
+    (valeur) => vues.has(valeur) || (colonne && colonne.choices.includes(valeur)) || config.gravite.includes(valeur),
+  );
 }
 
 function afficherReglages() {
   remplirSelect(
     $("table"),
-    tables.map((t) => ({ id: t, label: t })),
+    tables.map((identifiantTable) => ({ id: identifiantTable, label: identifiantTable })),
     config.tableId,
     null,
   );
@@ -409,14 +429,14 @@ function afficherReglages() {
   remplirSelect($("cleCol"), cols, config.cleCol);
   remplirSelect($("dateCol"), cols, config.dateCol);
   remplirSelect($("qualCol"), cols, config.qualCol);
-  const qv = config.qualCol ? valeursQualification() : [];
+  const valeursQualif = config.qualCol ? valeursQualification() : [];
   remplirSelect(
     $("exclure"),
-    qv.map((v) => ({ id: v, label: v })),
+    valeursQualif.map((valeur) => ({ id: valeur, label: valeur })),
     config.exclure,
     "— compter tous les jours —",
   );
-  if (!config.gravite.length && config.qualCol) config.gravite = qv.slice();
+  if (!config.gravite.length && config.qualCol) config.gravite = valeursQualif.slice();
   $("gravite").value = config.gravite.join("\n");
   remplirCases($("idCols"), cols, config.idCols, () => {
     config.idCols = valeursCochees($("idCols"));
@@ -428,11 +448,11 @@ function afficherReglages() {
   });
   remplirCases(
     $("calcCols"),
-    CALCULEES.map((c) => ({ id: c.key, label: c.label })),
-    CALCULEES.filter((c) => config.calc[c.key]).map((c) => c.key),
+    CALCULEES.map((calculee) => ({ id: calculee.key, label: calculee.label })),
+    CALCULEES.filter((calculee) => config.calc[calculee.key]).map((calculee) => calculee.key),
     () => {
-      const on = valeursCochees($("calcCols"));
-      CALCULEES.forEach((c) => (config.calc[c.key] = on.includes(c.key)));
+      const cochees = valeursCochees($("calcCols"));
+      CALCULEES.forEach((calculee) => (config.calc[calculee.key] = cochees.includes(calculee.key)));
       majResultat();
     },
   );
@@ -446,50 +466,62 @@ function afficherReglages() {
 // la colonne dans la table, les plus fréquentes d'abord (éléments un à un pour les choix multiples), 500 au plus
 function valeursProposees(col) {
   if (!col) return [];
-  const T = config.tableId,
-    n = new Map();
-  for (const r of lignes) for (const v of elementsListe(T, col, r[col])) n.set(v, (n.get(v) || 0) + 1);
-  return [...n]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"))
+  const identifiantTable = config.tableId,
+    comptes = new Map();
+  for (const ligne of lignes)
+    for (const valeur of elementsListe(identifiantTable, col, ligne[col]))
+      comptes.set(valeur, (comptes.get(valeur) || 0) + 1);
+  return [...comptes]
+    .sort((entreeA, entreeB) => entreeB[1] - entreeA[1] || entreeA[0].localeCompare(entreeB[0], "fr"))
     .slice(0, 500)
     .map(([valeur, k]) => ({ valeur, n: k }));
 }
-const options = (liste, v) =>
-  liste.map(([id, lib]) => `<option value="${id}"${id === v ? " selected" : ""}>${esc(lib)}</option>`).join("");
+const options = (liste, valeurChoisie) =>
+  liste
+    .map(([id, lib]) => `<option value="${id}"${id === valeurChoisie ? " selected" : ""}>${esc(lib)}</option>`)
+    .join("");
 function afficherFiltresCol() {
   const cols = colonnesTable(),
     div = $("filtresCol");
-  const optCols = (v, vide) =>
+  const optCols = (valeurChoisie, vide) =>
     `<option value="">${vide}</option>` +
-    cols.map((c) => `<option value="${esc(c.id)}"${c.id === v ? " selected" : ""}>${esc(c.label)}</option>`).join("");
+    cols
+      .map(
+        (colonne) =>
+          `<option value="${esc(colonne.id)}"${colonne.id === valeurChoisie ? " selected" : ""}>${esc(colonne.label)}</option>`,
+      )
+      .join("");
   if (!filtres.colonnes.length) filtres.colonnes = [FC.nouveau()];
   div.innerHTML = filtres.colonnes
-    .map((f, i) => {
-      const compter = f.portee === "compter",
-        n = i + 1;
+    .map((filtre, i) => {
+      const compter = filtre.portee === "compter",
+        numero = i + 1;
       return `<div class="filtre" data-i="${i}">
     <div class="ligne">
-      <span class="num-f">F${n}</span>
-      <select class="col" data-champ="col" aria-label="Colonne du filtre ${n}">${optCols(f.col, compter ? "— toutes les lignes —" : "— colonne —")}</select>
-      <select class="op" data-champ="op" aria-label="Opérateur du filtre ${n}"${f.col ? "" : " hidden"}>${options(FC.OPERATEURS, f.op)}</select>
-      <input type="text" data-champ="val" value="${esc(f.val ?? "")}" placeholder="${["gt", "ge", "lt", "le"].includes(f.op) ? "valeur" : "valeur (a ; b = l'un ou l'autre)"}" aria-label="Valeur du filtre ${n}"${!f.col || FC.sansValeur(f.op) ? " hidden" : ""} list="fc-valeurs-${i}"${["gt", "ge", "lt", "le"].includes(f.op) ? "" : ' data-separateur=";"'}>
-      <datalist id="fc-valeurs-${i}">${valeursProposees(f.col)
-        .map((v) => `<option value="${esc(v.valeur)}" label="${v.n} ligne${v.n > 1 ? "s" : ""}"></option>`)
+      <span class="num-f">F${numero}</span>
+      <select class="col" data-champ="col" aria-label="Colonne du filtre ${numero}">${optCols(filtre.col, compter ? "— toutes les lignes —" : "— colonne —")}</select>
+      <select class="op" data-champ="op" aria-label="Opérateur du filtre ${numero}"${filtre.col ? "" : " hidden"}>${options(FC.OPERATEURS, filtre.op)}</select>
+      <input type="text" data-champ="val" value="${esc(filtre.val ?? "")}" placeholder="${["gt", "ge", "lt", "le"].includes(filtre.op) ? "valeur" : "valeur (a ; b = l'un ou l'autre)"}" aria-label="Valeur du filtre ${numero}"${!filtre.col || FC.sansValeur(filtre.op) ? " hidden" : ""} list="fc-valeurs-${i}"${["gt", "ge", "lt", "le"].includes(filtre.op) ? "" : ' data-separateur=";"'}>
+      <datalist id="fc-valeurs-${i}">${valeursProposees(filtre.col)
+        .map(
+          (proposition) =>
+            `<option value="${esc(proposition.valeur)}" label="${proposition.n} ligne${proposition.n > 1 ? "s" : ""}"></option>`,
+        )
         .join("")}</datalist>
-      <button type="button" class="icone" data-retirer="${i}" title="Retirer ce filtre" aria-label="Retirer le filtre ${n}">✕</button>
+      <button type="button" class="icone" data-retirer="${i}" title="Retirer ce filtre" aria-label="Retirer le filtre ${numero}">✕</button>
     </div>
     <div class="ligne portee">
-      <select data-champ="portee" aria-label="Portée du filtre ${n}" title="Combien de fois la condition doit être vraie sur la période">${options(FC.PORTEES, f.portee)}</select>
+      <select data-champ="portee" aria-label="Portée du filtre ${numero}" title="Combien de fois la condition doit être vraie sur la période">${options(FC.PORTEES, filtre.portee)}</select>
       ${
         compter
-          ? `<select data-champ="mesure" aria-label="Mesure du filtre ${n}">${options(FC.MESURES, f.mesure)}</select>
-      ${FC.avecColonneMesure(f.mesure) ? `<select data-champ="colMesure" aria-label="Colonne mesurée par le filtre ${n}">${optCols(f.colMesure, "— colonne —")}</select>` : ""}
-      <select data-champ="cmp" aria-label="Comparaison du filtre ${n}">${options(FC.COMPARAISONS, f.cmp)}</select>
-      <input type="number" step="any" data-champ="seuil" value="${esc(f.seuil ?? "")}" placeholder="seuil" aria-label="Seuil du filtre ${n}">`
+          ? `<select data-champ="mesure" aria-label="Mesure du filtre ${numero}">${options(FC.MESURES, filtre.mesure)}</select>
+      ${FC.avecColonneMesure(filtre.mesure) ? `<select data-champ="colMesure" aria-label="Colonne mesurée par le filtre ${numero}">${optCols(filtre.colMesure, "— colonne —")}</select>` : ""}
+      <select data-champ="cmp" aria-label="Comparaison du filtre ${numero}">${options(FC.COMPARAISONS, filtre.cmp)}</select>
+      <input type="number" step="any" data-champ="seuil" value="${esc(filtre.seuil ?? "")}" placeholder="seuil" aria-label="Seuil du filtre ${numero}">`
           : ""
       }
       <span>sur</span>
-      <select data-champ="versions" aria-label="Versions prises en compte par le filtre ${n}" title="Toutes les lignes de chaque dossier, ou seulement son dernier état">${options(FC.VERSIONS, f.versions)}</select>
+      <select data-champ="versions" aria-label="Versions prises en compte par le filtre ${numero}" title="Toutes les lignes de chaque dossier, ou seulement son dernier état">${options(FC.VERSIONS, filtre.versions)}</select>
     </div>
   </div>`;
     })
@@ -499,18 +531,20 @@ function afficherFiltresCol() {
 // combinaison : utile à partir de deux filtres complets (sans redessiner les lignes : la saisie garde le focus)
 function majCombinaison() {
   const sel = $("combinaison"),
-    n = filtresColActifs().length;
+    nombreActifs = filtresColActifs().length;
   if (!sel.options.length) sel.innerHTML = options(FC.COMBINAISONS, filtres.combinaison);
   sel.value = filtres.combinaison;
-  sel.disabled = n < 2;
+  sel.disabled = nombreActifs < 2;
   const formule = $("formule");
-  formule.hidden = filtres.combinaison !== "formule" || n < 2;
+  formule.hidden = filtres.combinaison !== "formule" || nombreActifs < 2;
   if (document.activeElement !== formule) formule.value = filtres.formule || "";
   const err =
-    filtres.combinaison === "formule" && n > 1 ? FC.erreurFormule(filtres.formule, filtres.colonnes.length) : "";
+    filtres.combinaison === "formule" && nombreActifs > 1
+      ? FC.erreurFormule(filtres.formule, filtres.colonnes.length)
+      : "";
   formule.style.borderColor = err ? "var(--rouge)" : "";
   $("aideCombinaison").textContent =
-    n < 2
+    nombreActifs < 2
       ? "Ajoutez un deuxième filtre pour choisir comment ils se combinent."
       : filtres.combinaison === "cascade"
         ? "Établissements qui vérifient tous les filtres."
@@ -529,33 +563,38 @@ function afficherFiltres() {
   afficherFiltresCol();
   const div = $("qualPuces");
   div.innerHTML = "";
-  const qc = (meta[config.tableId] || {})[config.qualCol] || { choiceOptions: {} };
-  (config.qualCol ? valeursQualification() : []).forEach((v) => {
-    const p = document.createElement("span");
-    p.className = "puce" + (filtres.qualValeurs.includes(v) ? " on" : "");
-    p.textContent = v;
-    const co = qc.choiceOptions[v] || {};
-    if (co.fillColor) p.style.background = co.fillColor;
-    if (co.textColor) p.style.color = co.textColor;
-    p.addEventListener("click", () => {
-      filtres.qualValeurs = filtres.qualValeurs.includes(v)
-        ? filtres.qualValeurs.filter((x) => x !== v)
-        : [...filtres.qualValeurs, v];
+  const colonneQualif = (meta[config.tableId] || {})[config.qualCol] || { choiceOptions: {} };
+  (config.qualCol ? valeursQualification() : []).forEach((valeur) => {
+    const puce = document.createElement("span");
+    puce.className = "puce" + (filtres.qualValeurs.includes(valeur) ? " on" : "");
+    puce.textContent = valeur;
+    const styleChoix = colonneQualif.choiceOptions[valeur] || {};
+    if (styleChoix.fillColor) puce.style.background = styleChoix.fillColor;
+    if (styleChoix.textColor) puce.style.color = styleChoix.textColor;
+    puce.addEventListener("click", () => {
+      filtres.qualValeurs = filtres.qualValeurs.includes(valeur)
+        ? filtres.qualValeurs.filter((retenue) => retenue !== valeur)
+        : [...filtres.qualValeurs, valeur];
       afficherFiltres();
       majResultat();
     });
-    div.append(p);
+    div.append(puce);
   });
   if (!config.qualCol)
     div.innerHTML = '<span class="aide">Choisir la colonne de qualification dans les réglages.</span>';
 }
 
 function afficherModeles() {
-  modeles = [...modelesDoc.map((m) => ({ ...m, doc: true })), ...modelesPage.map((m) => ({ ...m, doc: false }))];
+  modeles = [
+    ...modelesDoc.map((modele) => ({ ...modele, doc: true })),
+    ...modelesPage.map((modele) => ({ ...modele, doc: false })),
+  ];
   const sel = $("modele"),
     courant = sel.value;
   sel.innerHTML = '<option value="">— Modèle d\'extraction —</option>';
-  modeles.forEach((m, i) => sel.add(new Option(m.doc ? `${m.nom} · document` : `${m.nom} · cette page`, String(i))));
+  modeles.forEach((modele, i) =>
+    sel.add(new Option(modele.doc ? `${modele.nom} · document` : `${modele.nom} · cette page`, String(i))),
+  );
   sel.value = modeles[courant] ? courant : "";
 }
 
@@ -563,202 +602,235 @@ function afficherModeles() {
 /* Nature d'une colonne reprise telle quelle (regroupement, identification) : « num » (Entier, Numérique, ou formule
    sans type dont toutes les valeurs sont des nombres), « date » (Date, Date et heure), sinon « text ». Les nombres et les
    dates restent des nombres et des dates dans l'export Excel (2.51 : ils sortaient en texte). */
-function natureColonne(T, c) {
-  const t = ((meta[T] || {})[c] || {}).type || "";
-  if (t === "Int" || t === "Numeric") return "num";
-  if (t === "Date" || t.startsWith("DateTime")) return "date";
-  if (t && t !== "Any") return "text";
-  let vu = false;
-  for (const r of lignes) {
-    const v = r[c];
-    if (v === null || v === undefined || v === "") continue;
-    if (typeof v !== "number") return "text";
-    vu = true;
+function natureColonne(identifiantTable, identifiantColonne) {
+  const type = ((meta[identifiantTable] || {})[identifiantColonne] || {}).type || "";
+  if (type === "Int" || type === "Numeric") return "num";
+  if (type === "Date" || type.startsWith("DateTime")) return "date";
+  if (type && type !== "Any") return "text";
+  let valeurVue = false;
+  for (const ligne of lignes) {
+    const valeur = ligne[identifiantColonne];
+    if (valeur === null || valeur === undefined || valeur === "") continue;
+    if (typeof valeur !== "number") return "text";
+    valeurVue = true;
   }
-  return vu ? "num" : "text";
+  return valeurVue ? "num" : "text";
 }
 function calculer() {
-  const T = config.tableId,
+  const identifiantTable = config.tableId,
     cle = config.cleCol;
   const nature = {};
-  [cle, ...config.idCols].filter(Boolean).forEach((c) => {
-    nature[c] = natureColonne(T, c);
+  [cle, ...config.idCols].filter(Boolean).forEach((identifiantColonne) => {
+    nature[identifiantColonne] = natureColonne(identifiantTable, identifiantColonne);
   });
-  const typeDate = config.dateCol ? ((meta[T] || {})[config.dateCol] || {}).type : "";
-  const rang = (v) => config.gravite.indexOf(v);
+  const typeDate = config.dateCol ? ((meta[identifiantTable] || {})[config.dateCol] || {}).type : "";
+  const rang = (qualification) => config.gravite.indexOf(qualification);
   const colonnes = [];
   if (cle) colonnes.push({ key: "cle", label: libelle(cle), type: nature[cle] === "num" ? "num" : "text" });
   config.idCols
-    .filter((c) => c !== cle)
-    .forEach((c) => colonnes.push({ key: "id_" + c, label: libelle(c), type: nature[c] }));
-  CALCULEES.forEach((c) => {
-    if (!config.calc[c.key]) return;
-    if (["nbJours", "premier", "dernier", "jours"].includes(c.key) && !config.dateCol) return;
-    if (["qualMax", "qualDer", "qualHist"].includes(c.key) && !config.qualCol) return;
+    .filter((identifiantColonne) => identifiantColonne !== cle)
+    .forEach((identifiantColonne) =>
+      colonnes.push({
+        key: "id_" + identifiantColonne,
+        label: libelle(identifiantColonne),
+        type: nature[identifiantColonne],
+      }),
+    );
+  CALCULEES.forEach((calculee) => {
+    if (!config.calc[calculee.key]) return;
+    if (["nbJours", "premier", "dernier", "jours"].includes(calculee.key) && !config.dateCol) return;
+    if (["qualMax", "qualDer", "qualHist"].includes(calculee.key) && !config.qualCol) return;
     colonnes.push({
-      key: c.key,
+      key: calculee.key,
       label:
-        c.key === "nbJours" && config.exclure && config.qualCol
+        calculee.key === "nbJours" && config.exclure && config.qualCol
           ? `Nb jours de mobilisation (hors jours ${config.exclure})`
-          : c.label,
-      type: c.type,
+          : calculee.label,
+      type: calculee.type,
     });
   });
-  config.fusCols.forEach((c) => colonnes.push({ key: "fus_" + c, label: libelle(c), type: "text" }));
+  config.fusCols.forEach((identifiantColonne) =>
+    colonnes.push({ key: "fus_" + identifiantColonne, label: libelle(identifiantColonne), type: "text" }),
+  );
   // filtres de colonnes : valeur comptée de chaque filtre à seuil, puis filtres vérifiés (combinaisons OU et formule)
   filtresColActifs()
-    .filter((f) => f.portee === "compter")
-    .forEach((f) =>
+    .filter((filtre) => filtre.portee === "compter")
+    .forEach((filtre) =>
       colonnes.push({
-        key: "fc_" + f.n,
-        label: `F${f.n} : ${(FC.MESURES.find((x) => x[0] === f.mesure) || FC.MESURES[0])[1]}${FC.avecColonneMesure(f.mesure) ? " " + libelle(f.colMesure) : ""}`,
+        key: "fc_" + filtre.n,
+        label: `F${filtre.n} : ${(FC.MESURES.find((mesure) => mesure[0] === filtre.mesure) || FC.MESURES[0])[1]}${FC.avecColonneMesure(filtre.mesure) ? " " + libelle(filtre.colMesure) : ""}`,
         type: "num",
       }),
     );
   if (avecFiltresVerifies()) colonnes.push({ key: "filtresOk", label: "Filtres vérifiés", type: "text" });
-  if (!T || !cle) return { colonnes, lignes: [], total: 0, sources: 0 };
+  if (!identifiantTable || !cle) return { colonnes, lignes: [], total: 0, sources: 0 };
 
   // 1. Filtre de période sur les lignes sources
-  const sources = lignes.filter((r) => {
+  const sources = lignes.filter((ligne) => {
     if (!filtres.du && !filtres.au) return true;
-    const j = jourISO(r[config.dateCol], typeDate);
+    const j = jourISO(ligne[config.dateCol], typeDate);
     if (!j) return false;
     return (!filtres.du || j >= filtres.du) && (!filtres.au || j <= filtres.au);
   });
 
   // 2. Regroupement
   const groupes = new Map();
-  sources.forEach((r) => {
-    const k = texteCellule(T, cle, r[cle]).trim();
+  sources.forEach((ligne) => {
+    const k = texteCellule(identifiantTable, cle, ligne[cle]).trim();
     if (!k) return;
     if (!groupes.has(k)) groupes.set(k, []);
-    groupes.get(k).push(r);
+    groupes.get(k).push(ligne);
   });
 
   // 3. Agrégation
   const fcol = filtresColActifs(),
-    ctxFiltres = fcol.length ? contexteFiltres(T) : null,
+    ctxFiltres = fcol.length ? contexteFiltres(identifiantTable) : null,
     plusieursPossibles = avecFiltresVerifies();
   const sortie = [];
-  for (const [k, rs] of groupes) {
-    const avecJour = rs
-      .map((r) => ({ r, j: config.dateCol ? jourISO(r[config.dateCol], typeDate) : "" }))
-      .sort((a, b) => (a.j || "").localeCompare(b.j || "") || a.r.id - b.r.id);
-    const o = { cle: k, _rs: avecJour };
-    config.idCols.forEach((c) => {
-      let v = "";
-      if (nature[c] === "num") {
-        v = null;
-        avecJour.forEach(({ r }) => {
-          if (typeof r[c] === "number") v = r[c];
+  for (const [k, lignesGroupe] of groupes) {
+    const avecJour = lignesGroupe
+      .map((ligne) => ({ r: ligne, j: config.dateCol ? jourISO(ligne[config.dateCol], typeDate) : "" }))
+      .sort(
+        (versionA, versionB) => (versionA.j || "").localeCompare(versionB.j || "") || versionA.r.id - versionB.r.id,
+      );
+    const ligneSortie = { cle: k, _rs: avecJour };
+    config.idCols.forEach((identifiantColonne) => {
+      let valeur = "";
+      if (nature[identifiantColonne] === "num") {
+        valeur = null;
+        avecJour.forEach(({ r: ligne }) => {
+          if (typeof ligne[identifiantColonne] === "number") valeur = ligne[identifiantColonne];
         });
-      } else if (nature[c] === "date")
-        avecJour.forEach(({ r }) => {
-          const j = jourISO(r[c], ((meta[T] || {})[c] || {}).type);
-          if (j) v = j;
+      } else if (nature[identifiantColonne] === "date")
+        avecJour.forEach(({ r: ligne }) => {
+          const j = jourISO(ligne[identifiantColonne], ((meta[identifiantTable] || {})[identifiantColonne] || {}).type);
+          if (j) valeur = j;
         });
       else
-        avecJour.forEach(({ r }) => {
-          const t = texteCellule(T, c, r[c]).trim();
-          if (t) v = t;
+        avecJour.forEach(({ r: ligne }) => {
+          const texte = texteCellule(identifiantTable, identifiantColonne, ligne[identifiantColonne]).trim();
+          if (texte) valeur = texte;
         });
-      o["id_" + c] = v;
+      ligneSortie["id_" + identifiantColonne] = valeur;
     });
     if (config.dateCol) {
-      const tousJours = [...new Set(avecJour.map((x) => x.j).filter(Boolean))].sort();
+      const tousJours = [...new Set(avecJour.map((version) => version.j).filter(Boolean))].sort();
       let joursMob = tousJours;
       if (config.qualCol && config.exclure) {
         joursMob = tousJours.filter((j) =>
-          avecJour.some((x) => x.j === j && texteCellule(T, config.qualCol, x.r[config.qualCol]) !== config.exclure),
+          avecJour.some(
+            (version) =>
+              version.j === j &&
+              texteCellule(identifiantTable, config.qualCol, version.r[config.qualCol]) !== config.exclure,
+          ),
         );
       }
-      o.nbJours = joursMob.length;
-      o.premier = tousJours[0] || "";
-      o.dernier = tousJours[tousJours.length - 1] || "";
-      o.jours = tousJours.map(jourCourt).join(", ");
+      ligneSortie.nbJours = joursMob.length;
+      ligneSortie.premier = tousJours[0] || "";
+      ligneSortie.dernier = tousJours[tousJours.length - 1] || "";
+      ligneSortie.jours = tousJours.map(jourCourt).join(", ");
     }
     if (config.qualCol) {
-      const qs = avecJour.map((x) => texteCellule(T, config.qualCol, x.r[config.qualCol])).filter(Boolean);
-      o._quals = qs;
-      o.qualDer = qs[qs.length - 1] || "";
-      o.qualMax = qs.reduce((m, q) => (m === "" || rang(q) > rang(m) ? q : m), "");
-      o.qualHist = qs.filter((q, i) => i === 0 || q !== qs[i - 1]).join(" → ");
+      const qualifications = avecJour
+        .map((version) => texteCellule(identifiantTable, config.qualCol, version.r[config.qualCol]))
+        .filter(Boolean);
+      ligneSortie._quals = qualifications;
+      ligneSortie.qualDer = qualifications[qualifications.length - 1] || "";
+      ligneSortie.qualMax = qualifications.reduce(
+        (plusGrave, qualification) =>
+          plusGrave === "" || rang(qualification) > rang(plusGrave) ? qualification : plusGrave,
+        "",
+      );
+      ligneSortie.qualHist = qualifications
+        .filter((qualification, i) => i === 0 || qualification !== qualifications[i - 1])
+        .join(" → ");
     }
-    o.nbVersions = rs.length;
+    ligneSortie.nbVersions = lignesGroupe.length;
     /* Colonnes fusionnées : une entrée par valeur, dans l'ordre chronologique ; les valeurs répétées suivent le réglage
        « fusion » (2.62.0-alpha.42) : « distinct » (une fois, à sa première date ; défaut), « changements » (reprise si elle
        diffère de la précédente entrée), « toutes » (chaque version non vide). Avec « préfixer par la date »
        (2.53), chaque entrée porte sa date, y compris pour les choix multiples (valeur de la ligne : « a, b ») et les
        lignes sans date (« sans date ») ; une valeur sur plusieurs lignes garde ses retours à la ligne et les entrées
        sont alors séparées par une ligne vide, pour que chaque date ouvre bien son entrée. */
-    config.fusCols.forEach((c) => {
+    config.fusCols.forEach((identifiantColonne) => {
       const vus = new Set(),
         morceaux = [],
         mode = FUSIONS[config.fusion] ? config.fusion : "distinct";
-      const estListe = avecJour.some(({ r }) => Array.isArray(r[c]) && r[c][0] === "L");
+      const estListe = avecJour.some(
+        ({ r: ligne }) => Array.isArray(ligne[identifiantColonne]) && ligne[identifiantColonne][0] === "L",
+      );
       if (estListe && !config.prefixeDate && mode === "distinct") {
         // choix multiples sans date : liste des éléments distincts
-        avecJour.forEach(({ r }) =>
-          elementsListe(T, c, r[c]).forEach((t) => {
-            if (!vus.has(t)) {
-              vus.add(t);
-              morceaux.push(t);
+        avecJour.forEach(({ r: ligne }) =>
+          elementsListe(identifiantTable, identifiantColonne, ligne[identifiantColonne]).forEach((element) => {
+            if (!vus.has(element)) {
+              vus.add(element);
+              morceaux.push(element);
             }
           }),
         );
-        o["fus_" + c] = morceaux.join(", ");
+        ligneSortie["fus_" + identifiantColonne] = morceaux.join(", ");
         return;
       }
       let precedente = null;
-      avecJour.forEach(({ r, j }) => {
-        const t = (estListe ? elementsListe(T, c, r[c]).join(", ") : texteCellule(T, c, r[c])).trim();
-        if (!t) return;
-        if (mode === "distinct" && vus.has(t)) return;
-        if (mode === "changements" && t === precedente) return;
-        vus.add(t);
-        precedente = t;
-        morceaux.push(config.prefixeDate && config.dateCol ? `${j ? jourCourt(j) : "sans date"} : ${t}` : t);
+      avecJour.forEach(({ r: ligne, j }) => {
+        const texte = (
+          estListe
+            ? elementsListe(identifiantTable, identifiantColonne, ligne[identifiantColonne]).join(", ")
+            : texteCellule(identifiantTable, identifiantColonne, ligne[identifiantColonne])
+        ).trim();
+        if (!texte) return;
+        if (mode === "distinct" && vus.has(texte)) return;
+        if (mode === "changements" && texte === precedente) return;
+        vus.add(texte);
+        precedente = texte;
+        morceaux.push(config.prefixeDate && config.dateCol ? `${j ? jourCourt(j) : "sans date"} : ${texte}` : texte);
       });
-      o["fus_" + c] = morceaux.join(config.prefixeDate && morceaux.some((m) => m.includes("\n")) ? "\n\n" : "\n");
+      ligneSortie["fus_" + identifiantColonne] = morceaux.join(
+        config.prefixeDate && morceaux.some((morceau) => morceau.includes("\n")) ? "\n\n" : "\n",
+      );
     });
 
     // 4. Filtres sur les établissements regroupés
-    if (filtres.joursMin !== "" && config.dateCol && o.nbJours < Number(filtres.joursMin)) continue;
-    if (filtres.joursMax !== "" && config.dateCol && o.nbJours > Number(filtres.joursMax)) continue;
+    if (filtres.joursMin !== "" && config.dateCol && ligneSortie.nbJours < Number(filtres.joursMin)) continue;
+    if (filtres.joursMax !== "" && config.dateCol && ligneSortie.nbJours > Number(filtres.joursMax)) continue;
     if (filtres.qualValeurs.length && config.qualCol) {
-      const ok =
+      const retenu =
         filtres.qualMode === "max"
-          ? filtres.qualValeurs.includes(o.qualMax)
+          ? filtres.qualValeurs.includes(ligneSortie.qualMax)
           : filtres.qualMode === "derniere"
-            ? filtres.qualValeurs.includes(o.qualDer)
-            : o._quals.some((q) => filtres.qualValeurs.includes(q));
-      if (!ok) continue;
+            ? filtres.qualValeurs.includes(ligneSortie.qualDer)
+            : ligneSortie._quals.some((qualification) => filtres.qualValeurs.includes(qualification));
+      if (!retenu) continue;
     }
     if (fcol.length) {
-      const rsGroupe = avecJour.map((x) => x.r),
+      const rsGroupe = avecJour.map((version) => version.r),
         parNumero = [];
-      for (const f of fcol) {
-        const res = FC.evaluer(f, rsGroupe, ctxFiltres);
-        parNumero[f.n - 1] = res.ok;
-        if (f.portee === "compter") o["fc_" + f.n] = isNaN(res.valeur) ? null : Math.round(res.valeur * 100) / 100;
+      for (const filtre of fcol) {
+        const res = FC.evaluer(filtre, rsGroupe, ctxFiltres);
+        parNumero[filtre.n - 1] = res.ok;
+        if (filtre.portee === "compter")
+          ligneSortie["fc_" + filtre.n] = isNaN(res.valeur) ? null : Math.round(res.valeur * 100) / 100;
       }
       for (let i = 0; i < filtres.colonnes.length; i++) if (!(i in parNumero)) parNumero[i] = undefined;
       if (!FC.combiner(filtres.combinaison, filtres.formule, parNumero)) continue;
-      const ok = fcol.filter((f) => parNumero[f.n - 1]);
-      o.filtresOk = ok.map((f) => "F" + f.n).join(", ");
-      o._nbFiltres = ok.length;
+      const filtresValides = fcol.filter((filtre) => parNumero[filtre.n - 1]);
+      ligneSortie.filtresOk = filtresValides.map((filtre) => "F" + filtre.n).join(", ");
+      ligneSortie._nbFiltres = filtresValides.length;
     }
-    sortie.push(o);
+    sortie.push(ligneSortie);
   }
 
   // 5. Tri
-  const col = colonnes.find((c) => c.key === tri.key);
+  const col = colonnes.find((colonne) => colonne.key === tri.key);
   if (col) {
-    sortie.sort((a, b) => tri.sens * comparer(a[col.key], b[col.key], col.type));
+    sortie.sort((ligneA, ligneB) => tri.sens * comparer(ligneA[col.key], ligneB[col.key], col.type));
   } else {
     sortie.sort(
-      (a, b) =>
-        rang(b.qualMax) - rang(a.qualMax) || (b.nbJours || 0) - (a.nbJours || 0) || a.cle.localeCompare(b.cle, "fr"),
+      (ligneA, ligneB) =>
+        rang(ligneB.qualMax) - rang(ligneA.qualMax) ||
+        (ligneB.nbJours || 0) - (ligneA.nbJours || 0) ||
+        ligneA.cle.localeCompare(ligneB.cle, "fr"),
     );
   }
   return {
@@ -766,22 +838,22 @@ function calculer() {
     lignes: sortie,
     total: groupes.size,
     sources: sources.length,
-    plusieurs: plusieursPossibles ? sortie.filter((o) => o._nbFiltres > 1).length : 0,
+    plusieurs: plusieursPossibles ? sortie.filter((ligneSortie) => ligneSortie._nbFiltres > 1).length : 0,
   };
 
-  function comparer(x, y, type) {
-    if (type === "int") return (x || 0) - (y || 0);
-    if (type === "num") return (enNombre(x) ?? -Infinity) - (enNombre(y) ?? -Infinity);
-    if (type === "qual") return rang(x) - rang(y);
-    return String(x || "").localeCompare(String(y || ""), "fr", { numeric: true });
+  function comparer(valeurA, valeurB, type) {
+    if (type === "int") return (valeurA || 0) - (valeurB || 0);
+    if (type === "num") return (enNombre(valeurA) ?? -Infinity) - (enNombre(valeurB) ?? -Infinity);
+    if (type === "qual") return rang(valeurA) - rang(valeurB);
+    return String(valeurA || "").localeCompare(String(valeurB || ""), "fr", { numeric: true });
   }
 }
 // nombre d'une cellule « num » (la clé de regroupement est gardée en texte) ; null si vide ou illisible
-function enNombre(v) {
-  if (typeof v === "number") return v;
-  if (v === null || v === undefined || String(v).trim() === "") return null;
-  const n = Number(String(v).trim().replace(/\s/g, "").replace(",", "."));
-  return Number.isFinite(n) ? n : null;
+function enNombre(valeur) {
+  if (typeof valeur === "number") return valeur;
+  if (valeur === null || valeur === undefined || String(valeur).trim() === "") return null;
+  const nombre = Number(String(valeur).trim().replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(nombre) ? nombre : null;
 }
 function libelle(colId) {
   return ((meta[config.tableId] || {})[colId] || {}).label || colId;
@@ -791,7 +863,7 @@ function libelle(colId) {
 function majResultat() {
   resultat = calculer();
   const tab = $("resultat");
-  const qc = (meta[config.tableId] || {})[config.qualCol] || { choiceOptions: {} };
+  const colonneQualif = (meta[config.tableId] || {})[config.qualCol] || { choiceOptions: {} };
   if (!config.tableId || !config.cleCol) {
     $("compte").textContent = "Choisir la table et la colonne de regroupement dans les réglages.";
     tab.innerHTML = "";
@@ -808,39 +880,39 @@ function majResultat() {
     "<thead><tr>" +
     resultat.colonnes
       .map(
-        (c) =>
-          `<th data-key="${c.key}">${esc(c.label)} <span class="fleche">${tri.key === c.key ? (tri.sens > 0 ? "▲" : "▼") : ""}</span></th>`,
+        (colonne) =>
+          `<th data-key="${colonne.key}">${esc(colonne.label)} <span class="fleche">${tri.key === colonne.key ? (tri.sens > 0 ? "▲" : "▼") : ""}</span></th>`,
       )
       .join("") +
     "</tr></thead>";
   const corps = resultat.lignes
     .slice(0, LIMITE_APERCU)
     .map(
-      (o) =>
+      (ligneSortie) =>
         "<tr>" +
         resultat.colonnes
-          .map((c) => {
-            const v = o[c.key];
-            if (c.type === "int") return `<td class="num">${v ?? ""}</td>`;
-            if (c.type === "num") {
-              const n = enNombre(v);
-              return `<td class="num">${n === null ? esc(v ?? "") : n.toLocaleString("fr-FR")}</td>`;
+          .map((colonne) => {
+            const valeur = ligneSortie[colonne.key];
+            if (colonne.type === "int") return `<td class="num">${valeur ?? ""}</td>`;
+            if (colonne.type === "num") {
+              const nombre = enNombre(valeur);
+              return `<td class="num">${nombre === null ? esc(valeur ?? "") : nombre.toLocaleString("fr-FR")}</td>`;
             }
-            if (c.type === "date") return `<td class="num">${jourFr(v)}</td>`;
-            if (c.type === "qual" && v) {
-              const co = qc.choiceOptions[v] || {};
-              return `<td><span class="qual" style="background:${co.fillColor || "transparent"};color:${co.textColor || "inherit"}">${esc(v)}</span></td>`;
+            if (colonne.type === "date") return `<td class="num">${jourFr(valeur)}</td>`;
+            if (colonne.type === "qual" && valeur) {
+              const styleChoix = colonneQualif.choiceOptions[valeur] || {};
+              return `<td><span class="qual" style="background:${styleChoix.fillColor || "transparent"};color:${styleChoix.textColor || "inherit"}">${esc(valeur)}</span></td>`;
             }
-            return `<td>${esc(v ?? "")}</td>`;
+            return `<td>${esc(valeur ?? "")}</td>`;
           })
           .join("") +
         "</tr>",
     )
     .join("");
   tab.innerHTML = thead + "<tbody>" + corps + "</tbody>";
-  tab.querySelectorAll("th").forEach((th) =>
-    th.addEventListener("click", () => {
-      const k = th.dataset.key;
+  tab.querySelectorAll("th").forEach((enTete) =>
+    enTete.addEventListener("click", () => {
+      const k = enTete.dataset.key;
       tri = tri.key === k ? { key: k, sens: -tri.sens } : { key: k, sens: 1 };
       majResultat();
     }),
@@ -849,12 +921,12 @@ function majResultat() {
 
 // ---------- Export Excel ----------
 function chargerScript(url) {
-  return new Promise((ok, ko) => {
-    const s = document.createElement("script");
-    s.src = url;
-    s.onload = ok;
-    s.onerror = () => ko(new Error("Impossible de charger " + url));
-    document.head.append(s);
+  return new Promise((resoudre, rejeter) => {
+    const balise = document.createElement("script");
+    balise.src = url;
+    balise.onload = resoudre;
+    balise.onerror = () => rejeter(new Error("Impossible de charger " + url));
+    document.head.append(balise);
   });
 }
 async function exporterExcel() {
@@ -863,123 +935,130 @@ async function exporterExcel() {
   message("");
   try {
     if (!window.ExcelJS) await chargerScript(EXCELJS_URL);
-    const wb = new ExcelJS.Workbook();
-    wb.creator = "PRISME";
-    const ws = wb.addWorksheet("Extraction", { views: [{ state: "frozen", ySplit: 1 }] });
+    const classeur = new ExcelJS.Workbook();
+    classeur.creator = "PRISME";
+    const feuille = classeur.addWorksheet("Extraction", { views: [{ state: "frozen", ySplit: 1 }] });
     const cols = resultat.colonnes;
-    ws.columns = cols.map((c) => ({ header: c.label, key: c.key }));
-    const qc = (meta[config.tableId] || {})[config.qualCol] || { choiceOptions: {} };
-    resultat.lignes.forEach((o) => {
+    feuille.columns = cols.map((colonne) => ({ header: colonne.label, key: colonne.key }));
+    const colonneQualif = (meta[config.tableId] || {})[config.qualCol] || { choiceOptions: {} };
+    resultat.lignes.forEach((ligneSortie) => {
       const ligne = {};
-      cols.forEach((c) => {
-        let v = o[c.key];
-        if (c.type === "date") v = v ? new Date(v + "T00:00:00Z") : null;
-        else if (c.type === "num") {
-          const n = enNombre(v);
-          v = n === null ? (v === "" ? null : v) : n;
-        } else if (typeof v === "string" && v.length > 32000) v = v.slice(0, 32000) + "…";
-        ligne[c.key] = v ?? null;
+      cols.forEach((colonne) => {
+        let valeur = ligneSortie[colonne.key];
+        if (colonne.type === "date") valeur = valeur ? new Date(valeur + "T00:00:00Z") : null;
+        else if (colonne.type === "num") {
+          const nombre = enNombre(valeur);
+          valeur = nombre === null ? (valeur === "" ? null : valeur) : nombre;
+        } else if (typeof valeur === "string" && valeur.length > 32000) valeur = valeur.slice(0, 32000) + "…";
+        ligne[colonne.key] = valeur ?? null;
       });
-      const row = ws.addRow(ligne);
-      cols.forEach((c, i) => {
+      const row = feuille.addRow(ligne);
+      cols.forEach((colonne, i) => {
         const cell = row.getCell(i + 1);
-        if (c.type === "date") cell.numFmt = "dd/mm/yyyy";
-        if (c.type === "text") cell.alignment = { wrapText: true, vertical: "top" };
+        if (colonne.type === "date") cell.numFmt = "dd/mm/yyyy";
+        if (colonne.type === "text") cell.alignment = { wrapText: true, vertical: "top" };
         else cell.alignment = { vertical: "top" };
-        if (c.type === "qual" && o[c.key]) {
-          const co = qc.choiceOptions[o[c.key]] || {};
-          if (co.fillColor) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: argb(co.fillColor) } };
-          if (co.textColor) cell.font = { color: { argb: argb(co.textColor) } };
+        if (colonne.type === "qual" && ligneSortie[colonne.key]) {
+          const styleChoix = colonneQualif.choiceOptions[ligneSortie[colonne.key]] || {};
+          if (styleChoix.fillColor)
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: argb(styleChoix.fillColor) } };
+          if (styleChoix.textColor) cell.font = { color: { argb: argb(styleChoix.textColor) } };
         }
       });
     });
-    const entete = ws.getRow(1);
+    const entete = feuille.getRow(1);
     entete.font = { bold: true, color: { argb: "FFFFFFFF" } };
     entete.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF000091" } };
     entete.alignment = { vertical: "middle", wrapText: true };
-    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: Math.max(cols.length, 1) } };
-    cols.forEach((c, i) => {
-      let max = c.label.length;
-      resultat.lignes.slice(0, 300).forEach((o) => {
-        const v = c.type === "date" ? "00/00/0000" : String(o[c.key] ?? "");
-        v.split("\n").forEach((l) => {
-          if (l.length > max) max = l.length;
+    feuille.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: Math.max(cols.length, 1) } };
+    cols.forEach((colonne, i) => {
+      let max = colonne.label.length;
+      resultat.lignes.slice(0, 300).forEach((ligneSortie) => {
+        const valeur = colonne.type === "date" ? "00/00/0000" : String(ligneSortie[colonne.key] ?? "");
+        valeur.split("\n").forEach((ligneTexte) => {
+          if (ligneTexte.length > max) max = ligneTexte.length;
         });
       });
-      ws.getColumn(i + 1).width = Math.min(Math.max(max + 2, 10), 60);
+      feuille.getColumn(i + 1).width = Math.min(Math.max(max + 2, 10), 60);
     });
 
-    const wp = wb.addWorksheet("Paramètres");
-    wp.columns = [
+    const feuilleParametres = classeur.addWorksheet("Paramètres");
+    feuilleParametres.columns = [
       { header: "Paramètre", key: "p", width: 34 },
       { header: "Valeur", key: "v", width: 70 },
     ];
-    wp.getRow(1).font = { bold: true };
-    resumeParametres().forEach(([p, v]) => wp.addRow({ p, v }));
+    feuilleParametres.getRow(1).font = { bold: true };
+    resumeParametres().forEach(([parametre, valeur]) => feuilleParametres.addRow({ p: parametre, v: valeur }));
 
-    const buf = await wb.xlsx.writeBuffer();
+    const buf = await classeur.xlsx.writeBuffer();
     const nom = `extraction_${config.tableId}_${Outils.dates.aujourdhui()}.xlsx`;
     telecharger(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), nom);
     message(`${resultat.lignes.length} ligne(s) exportée(s) dans ${nom}.`, "info");
-  } catch (e) {
-    console.error(e);
-    message("Export Excel impossible (" + e.message + "). Export CSV proposé à la place.");
+  } catch (erreur) {
+    console.error(erreur);
+    message("Export Excel impossible (" + erreur.message + "). Export CSV proposé à la place.");
     exporterCSV();
   } finally {
     btn.disabled = false;
   }
 }
 function argb(hex) {
-  const h = hex.replace("#", "");
+  const hexadecimal = hex.replace("#", "");
   return (
     "FF" +
-    (h.length === 3
-      ? h
+    (hexadecimal.length === 3
+      ? hexadecimal
           .split("")
-          .map((c) => c + c)
+          .map((caractere) => caractere + caractere)
           .join("")
-      : h
+      : hexadecimal
     ).toUpperCase()
   );
 }
 function resumeParametres() {
-  const p = [
+  const lignesParametres = [
     ["Extraction réalisée le", Outils.dates.dateHeure(Date.now())],
     ["Table", config.tableId],
     ["Regroupement par", libelle(config.cleCol)],
   ];
   if (filtres.du || filtres.au)
-    p.push(["Période", `${filtres.du ? jourFr(filtres.du) : "…"} → ${filtres.au ? jourFr(filtres.au) : "…"}`]);
+    lignesParametres.push([
+      "Période",
+      `${filtres.du ? jourFr(filtres.du) : "…"} → ${filtres.au ? jourFr(filtres.au) : "…"}`,
+    ]);
   if (filtres.joursMin !== "" || filtres.joursMax !== "")
-    p.push(["Jours de mobilisation", `min ${filtres.joursMin || "–"} / max ${filtres.joursMax || "–"}`]);
-  if (config.exclure && config.qualCol) p.push(["Jours non comptés", `jours entièrement en « ${config.exclure} »`]);
+    lignesParametres.push(["Jours de mobilisation", `min ${filtres.joursMin || "–"} / max ${filtres.joursMax || "–"}`]);
+  if (config.exclure && config.qualCol)
+    lignesParametres.push(["Jours non comptés", `jours entièrement en « ${config.exclure} »`]);
   if (filtres.qualValeurs.length)
-    p.push([`Qualification (${$("qualMode").selectedOptions[0].text})`, filtres.qualValeurs.join(", ")]);
+    lignesParametres.push([`Qualification (${$("qualMode").selectedOptions[0].text})`, filtres.qualValeurs.join(", ")]);
   const fcol = filtresColActifs();
   if (fcol.length > 1)
-    p.push([
+    lignesParametres.push([
       "Filtres de colonnes",
       filtres.combinaison === "formule"
         ? `combinaison : ${filtres.formule}`
-        : (FC.COMBINAISONS.find((x) => x[0] === filtres.combinaison) || [])[1],
+        : (FC.COMBINAISONS.find((combinaison) => combinaison[0] === filtres.combinaison) || [])[1],
     ]);
-  fcol.forEach((f) => p.push([`Filtre F${f.n}`, libelleFiltre(f).replace(/^F\d+ : /, "")]));
-  p.push(["Établissements retenus", `${resultat.lignes.length} sur ${resultat.total}`]);
-  return p;
+  fcol.forEach((filtre) =>
+    lignesParametres.push([`Filtre F${filtre.n}`, libelleFiltre(filtre).replace(/^F\d+ : /, "")]),
+  );
+  lignesParametres.push(["Établissements retenus", `${resultat.lignes.length} sur ${resultat.total}`]);
+  return lignesParametres;
 }
 function exporterCSV() {
   const cols = resultat.colonnes;
-  const celluleCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`; // cellule CSV entre guillemets
-  const lignesCsv = [cols.map((c) => celluleCsv(c.label)).join(";")].concat(
-    resultat.lignes.map((o) =>
+  const celluleCsv = (valeur) => `"${String(valeur ?? "").replace(/"/g, '""')}"`; // cellule CSV entre guillemets
+  const lignesCsv = [cols.map((colonne) => celluleCsv(colonne.label)).join(";")].concat(
+    resultat.lignes.map((ligneSortie) =>
       cols
-        .map((c) =>
+        .map((colonne) =>
           celluleCsv(
-            c.type === "date"
-              ? jourFr(o[c.key])
-              : c.type === "num" && enNombre(o[c.key]) !== null
-                ? String(enNombre(o[c.key])).replace(".", ",")
-                : o[c.key],
+            colonne.type === "date"
+              ? jourFr(ligneSortie[colonne.key])
+              : colonne.type === "num" && enNombre(ligneSortie[colonne.key]) !== null
+                ? String(enNombre(ligneSortie[colonne.key])).replace(".", ",")
+                : ligneSortie[colonne.key],
           ),
         )
         .join(";"),
@@ -991,13 +1070,13 @@ function exporterCSV() {
   );
 }
 function telecharger(blob, nom) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = nom;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const lien = document.createElement("a");
+  lien.href = URL.createObjectURL(blob);
+  lien.download = nom;
+  document.body.append(lien);
+  lien.click();
+  lien.remove();
+  setTimeout(() => URL.revokeObjectURL(lien.href), 5000);
 }
 
 // ---------- Sauvegarde (options du widget) ----------
@@ -1008,7 +1087,7 @@ function sauvegarder() {
     const opts = { config, filtres, modeles: modelesPage };
     try {
       grist.setOptions(opts);
-    } catch (e) {}
+    } catch (erreur) {}
     Outils.stockage.ecrireJSON("prisme-extractions", opts);
   }, 600);
 }
@@ -1023,12 +1102,12 @@ async function changerTable(tableId) {
 async function chargerEtAfficher(deviner = false) {
   try {
     await chargerLignes();
-  } catch (e) {
-    message("Lecture de la table impossible : " + e.message);
+  } catch (erreur) {
+    message("Lecture de la table impossible : " + erreur.message);
   }
   if (deviner) {
     const cols = colonnesTable(),
-      ids = cols.map((c) => c.id),
+      ids = cols.map((colonne) => colonne.id),
       roles = await rolesSocle(config.tableId);
     if (roles) {
       // table de réponses du socle : établissement (UAI), date des faits, qualification, colonnes de l'établissement
@@ -1037,16 +1116,19 @@ async function chargerEtAfficher(deviner = false) {
       config.qualCol = config.qualCol || roles.Qualification || "";
       if (!config.idCols.length)
         config.idCols = ["Nom_etablissement", "Commune", "Departement", "Academie", "Effectif"].filter(
-          (c) => ids.includes(c) && c !== config.cleCol,
+          (identifiantColonne) => ids.includes(identifiantColonne) && identifiantColonne !== config.cleCol,
         );
       // ordre de gravité : dans le socle, les choix de Qualification vont du plus grave au moins grave (le widget attend l'inverse)
-      const qm = (meta[config.tableId] || {})[config.qualCol];
-      if (qm && qm.choices && qm.choices.length && !config.gravite.length)
-        config.gravite = qm.choices.slice().reverse();
+      const colonneQualif = (meta[config.tableId] || {})[config.qualCol];
+      if (colonneQualif && colonneQualif.choices && colonneQualif.choices.length && !config.gravite.length)
+        config.gravite = colonneQualif.choices.slice().reverse();
       const retour = (socleGeneral && socleGeneral.retour_normale) || ["RAS"];
       if (config.qualCol) {
-        const q = valeursQualification();
-        config.exclure = q.find((v) => retour.some((r) => r.toUpperCase() === v.toUpperCase())) || "";
+        const qualifications = valeursQualification();
+        config.exclure =
+          qualifications.find((qualification) =>
+            retour.some((valeurRetour) => valeurRetour.toUpperCase() === qualification.toUpperCase()),
+          ) || "";
       }
     }
     config.cleCol = config.cleCol || devinerColonne(cols, [/^uai$/i, /uai/i, /etablissement/i]);
@@ -1055,8 +1137,8 @@ async function chargerEtAfficher(deviner = false) {
     config.idCols = config.idCols.length
       ? config.idCols
       : cols
-          .filter((c) => /^(nom|libelle|commune|departement|academie)/i.test(normaliser(c.id)))
-          .map((c) => c.id)
+          .filter((colonne) => /^(nom|libelle|commune|departement|academie)/i.test(normaliser(colonne.id)))
+          .map((colonne) => colonne.id)
           .slice(0, 4);
     if (config.qualCol && !valeursQualification().includes(config.exclure)) config.exclure = "";
   }
@@ -1077,19 +1159,19 @@ async function majDemande() {
   $("btnDemande").hidden = !demandeSource;
 }
 function resumeDemande() {
-  const m = $("modele").value !== "" && modeles[$("modele").value];
-  const p = resumeParametres()
+  const modele = $("modele").value !== "" && modeles[$("modele").value];
+  const parametres = resumeParametres()
     .filter(([k]) => !/^(Extraction réalisée|Table|Regroupement|Jours non comptés|Établissements retenus)/.test(k))
-    .map(([k, v]) => `${k} : ${v}`);
-  return ["Extractions" + (m ? ` (modèle « ${m.nom} »)` : ""), ...p].join(" ; ").slice(0, 400);
+    .map(([k, valeur]) => `${k} : ${valeur}`);
+  return ["Extractions" + (modele ? ` (modèle « ${modele.nom} »)` : ""), ...parametres].join(" ; ").slice(0, 400);
 }
 $("btnDemande").addEventListener("click", async () => {
   if (!demandeSource || !resultat) return;
   const ids = new Set();
-  resultat.lignes.forEach((o) =>
-    (o._rs || []).forEach(({ r }) => {
-      const v = r[demandeSource.colEtab];
-      const id = typeof v === "number" ? v : Array.isArray(v) ? v[2] : null;
+  resultat.lignes.forEach((ligneSortie) =>
+    (ligneSortie._rs || []).forEach(({ r: ligne }) => {
+      const valeur = ligne[demandeSource.colEtab];
+      const id = typeof valeur === "number" ? valeur : Array.isArray(valeur) ? valeur[2] : null;
       if (id) ids.add(id);
     }),
   );
@@ -1097,20 +1179,20 @@ $("btnDemande").addEventListener("click", async () => {
     referentiel: demandeSource.referentiel,
     etabs: [...ids],
     source: resumeDemande(),
-    dire: (t, err) => message(t, err ? "erreur" : "info"),
+    dire: (texte, err) => message(texte, err ? "erreur" : "info"),
   });
 });
 
-$("table").addEventListener("change", (e) => changerTable(e.target.value));
+$("table").addEventListener("change", (evenement) => changerTable(evenement.target.value));
 ["cleCol", "dateCol"].forEach((id) =>
-  $(id).addEventListener("change", (e) => {
-    config[id] = e.target.value;
+  $(id).addEventListener("change", (evenement) => {
+    config[id] = evenement.target.value;
     majResultat();
     sauvegarder();
   }),
 );
-$("qualCol").addEventListener("change", (e) => {
-  config.qualCol = e.target.value;
+$("qualCol").addEventListener("change", (evenement) => {
+  config.qualCol = evenement.target.value;
   config.gravite = [];
   filtres.qualValeurs = [];
   afficherReglages();
@@ -1118,27 +1200,27 @@ $("qualCol").addEventListener("change", (e) => {
   majResultat();
   sauvegarder();
 });
-$("exclure").addEventListener("change", (e) => {
-  config.exclure = e.target.value;
+$("exclure").addEventListener("change", (evenement) => {
+  config.exclure = evenement.target.value;
   majResultat();
   sauvegarder();
 });
-$("gravite").addEventListener("change", (e) => {
-  config.gravite = e.target.value
+$("gravite").addEventListener("change", (evenement) => {
+  config.gravite = evenement.target.value
     .split("\n")
-    .map((s) => s.trim())
+    .map((morceau) => morceau.trim())
     .filter(Boolean);
   afficherFiltres();
   majResultat();
   sauvegarder();
 });
-$("prefixeDate").addEventListener("change", (e) => {
-  config.prefixeDate = e.target.checked;
+$("prefixeDate").addEventListener("change", (evenement) => {
+  config.prefixeDate = evenement.target.checked;
   majResultat();
   sauvegarder();
 });
-$("fusion").addEventListener("change", (e) => {
-  config.fusion = e.target.value;
+$("fusion").addEventListener("change", (evenement) => {
+  config.fusion = evenement.target.value;
   $("fusionAide").textContent = FUSIONS[config.fusion] || "";
   majResultat();
   sauvegarder();
@@ -1150,31 +1232,32 @@ $("fusion").addEventListener("change", (e) => {
   ["joursMin", "input"],
   ["joursMax", "input"],
   ["qualMode", "change"],
-].forEach(([id, ev]) =>
-  $(id).addEventListener(ev, (e) => {
-    filtres[id] = e.target.value;
+].forEach(([id, typeEvenement]) =>
+  $(id).addEventListener(typeEvenement, (evenement) => {
+    filtres[id] = evenement.target.value;
     majResultat();
     sauvegarder();
   }),
 );
 $("qualPuces").addEventListener("click", sauvegarder);
 // filtres de colonnes : saisie, ajout, retrait, combinaison
-$("filtresCol").addEventListener("input", (e) => {
-  const el = e.target.closest("[data-champ]");
-  if (!el) return;
-  const i = +el.closest("[data-i]").dataset.i,
-    f = filtres.colonnes[i];
-  f[el.dataset.champ] = el.value;
-  if (el.dataset.champ === "mesure" && FC.avecColonneMesure(f.mesure) && !f.colMesure && f.col) f.colMesure = f.col;
-  if (el.tagName === "SELECT") afficherFiltresCol();
+$("filtresCol").addEventListener("input", (evenement) => {
+  const controle = evenement.target.closest("[data-champ]");
+  if (!controle) return;
+  const i = +controle.closest("[data-i]").dataset.i,
+    filtre = filtres.colonnes[i];
+  filtre[controle.dataset.champ] = controle.value;
+  if (controle.dataset.champ === "mesure" && FC.avecColonneMesure(filtre.mesure) && !filtre.colMesure && filtre.col)
+    filtre.colMesure = filtre.col;
+  if (controle.tagName === "SELECT") afficherFiltresCol();
   else majCombinaison();
   majResultat();
   sauvegarder();
 });
-$("filtresCol").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-retirer]");
-  if (!b) return;
-  filtres.colonnes.splice(+b.dataset.retirer, 1);
+$("filtresCol").addEventListener("click", (evenement) => {
+  const bouton = evenement.target.closest("[data-retirer]");
+  if (!bouton) return;
+  filtres.colonnes.splice(+bouton.dataset.retirer, 1);
   afficherFiltresCol();
   majResultat();
   sauvegarder();
@@ -1185,15 +1268,15 @@ $("ajoutFiltreCol").addEventListener("click", () => {
   const sel = $("filtresCol").querySelectorAll("select.col");
   sel[sel.length - 1].focus();
 });
-$("combinaison").addEventListener("change", (e) => {
-  filtres.combinaison = e.target.value;
+$("combinaison").addEventListener("change", (evenement) => {
+  filtres.combinaison = evenement.target.value;
   afficherFiltresCol();
   majResultat();
   sauvegarder();
-  if (e.target.value === "formule") $("formule").focus();
+  if (evenement.target.value === "formule") $("formule").focus();
 });
-$("formule").addEventListener("input", (e) => {
-  filtres.formule = e.target.value;
+$("formule").addEventListener("input", (evenement) => {
+  filtres.formule = evenement.target.value;
   majCombinaison();
   majResultat();
   sauvegarder();
@@ -1214,11 +1297,13 @@ $("btnExcel").addEventListener("click", exporterExcel);
 
 // Modèles : enregistrés pour tout le document (clé « extractions » de Config, propriétaires) ; à défaut de droit
 // d'écriture sur Config, pour cette page seulement (options du widget)
-const upsert = (liste, m) =>
-  [...liste.filter((x) => x.nom !== m.nom), m].sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+const upsert = (liste, modele) =>
+  [...liste.filter((candidat) => candidat.nom !== modele.nom), modele].sort((modeleA, modeleB) =>
+    modeleA.nom.localeCompare(modeleB.nom, "fr"),
+  );
 async function ecrireModelesDoc(liste) {
-  const v = (socleConfig && socleConfig.valeurs.extractions) || {};
-  await window.Socle.ecrireConfig("extractions", { ...v, modeles: liste });
+  const valeursExtractions = (socleConfig && socleConfig.valeurs.extractions) || {};
+  await window.Socle.ecrireConfig("extractions", { ...valeursExtractions, modeles: liste });
   socleConfig = await window.Socle.lireConfig();
   modelesDoc = liste;
 }
@@ -1229,23 +1314,23 @@ $("btnEnregModele").addEventListener("click", async () => {
     message("Donner un nom au modèle.");
     return;
   }
-  const m = { nom, config: JSON.parse(JSON.stringify(config)), filtres: JSON.parse(JSON.stringify(filtres)) };
+  const modele = { nom, config: JSON.parse(JSON.stringify(config)), filtres: JSON.parse(JSON.stringify(filtres)) };
   let doc = false;
   if (window.Socle && socleConfig && !(choisi && choisi.nom === nom && !choisi.doc)) {
     try {
-      await ecrireModelesDoc(upsert(modelesDoc, m));
+      await ecrireModelesDoc(upsert(modelesDoc, modele));
       doc = true;
     } catch (_) {
       doc = false;
     }
   }
   if (!doc) {
-    modelesPage = upsert(modelesPage, m);
+    modelesPage = upsert(modelesPage, modele);
     sauvegarder();
   }
   $("nomModele").value = "";
   afficherModeles();
-  $("modele").value = String(modeles.findIndex((x) => x.nom === nom && x.doc === doc));
+  $("modele").value = String(modeles.findIndex((candidat) => candidat.nom === nom && candidat.doc === doc));
   message(
     doc
       ? `Modèle « ${nom} » enregistré pour tout le document.`
@@ -1256,25 +1341,25 @@ $("btnEnregModele").addEventListener("click", async () => {
 $("btnSupprModele").addEventListener("click", async () => {
   const i = $("modele").value;
   if (i === "") return;
-  const m = modeles[i];
+  const modele = modeles[i];
   try {
-    if (m.doc) await ecrireModelesDoc(modelesDoc.filter((x) => x.nom !== m.nom));
+    if (modele.doc) await ecrireModelesDoc(modelesDoc.filter((candidat) => candidat.nom !== modele.nom));
     else {
-      modelesPage = modelesPage.filter((x) => x.nom !== m.nom);
+      modelesPage = modelesPage.filter((candidat) => candidat.nom !== modele.nom);
       sauvegarder();
     }
     afficherModeles();
-    message(`Modèle « ${m.nom} » supprimé.`, "info");
-  } catch (e) {
-    message(`Suppression impossible : ${e.message || e} (modèle du document : réservé aux propriétaires).`);
+    message(`Modèle « ${modele.nom} » supprimé.`, "info");
+  } catch (erreur) {
+    message(`Suppression impossible : ${erreur.message || erreur} (modèle du document : réservé aux propriétaires).`);
   }
 });
-$("modele").addEventListener("change", async (e) => {
-  const m = modeles[e.target.value];
-  if (!m) return;
-  const tableChange = m.config.tableId !== config.tableId;
-  config = Object.assign(configParDefaut(), JSON.parse(JSON.stringify(m.config)));
-  filtres = normaliserFiltres(JSON.parse(JSON.stringify(m.filtres)));
+$("modele").addEventListener("change", async (evenement) => {
+  const modele = modeles[evenement.target.value];
+  if (!modele) return;
+  const tableChange = modele.config.tableId !== config.tableId;
+  config = Object.assign(configParDefaut(), JSON.parse(JSON.stringify(modele.config)));
+  filtres = normaliserFiltres(JSON.parse(JSON.stringify(modele.filtres)));
   tri = { key: null, sens: -1 };
   if (tableChange) await chargerEtAfficher(false);
   else {
@@ -1283,7 +1368,7 @@ $("modele").addEventListener("change", async (e) => {
     majResultat();
     sauvegarder();
   }
-  message(`Modèle « ${m.nom} » appliqué.`, "info");
+  message(`Modèle « ${modele.nom} » appliqué.`, "info");
 });
 
 // ---------- Démarrage ----------
@@ -1312,7 +1397,7 @@ async function demarrer(options) {
   if (!config.tableId || !tables.includes(config.tableId)) {
     config.tableId =
       (socleGeneral && tables.includes(socleGeneral.reponses) && socleGeneral.reponses) ||
-      tables.find((t) => /reponse|signalement/i.test(t)) ||
+      tables.find((identifiantTable) => /reponse|signalement/i.test(identifiantTable)) ||
       tables[0] ||
       "";
     await chargerEtAfficher(true);
