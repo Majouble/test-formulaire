@@ -39,21 +39,21 @@
 
   function noterLecture(nom, debut) {
     const duree = performance.now() - debut,
-      m = lectures.get(nom) || { nombre: 0, ms: 0, max: 0 };
-    m.nombre++;
-    m.ms += duree;
-    m.max = Math.max(m.max, duree);
-    lectures.set(nom, m);
+      mesure = lectures.get(nom) || { nombre: 0, ms: 0, max: 0 };
+    mesure.nombre++;
+    mesure.ms += duree;
+    mesure.max = Math.max(mesure.max, duree);
+    lectures.set(nom, mesure);
   }
 
   function compteurs() {
-    const liste = [...lectures].map(([table, m]) => ({
+    const liste = [...lectures].map(([table, mesure]) => ({
       table,
-      nombre: m.nombre,
-      ms: Math.round(m.ms),
-      max: Math.round(m.max),
+      nombre: mesure.nombre,
+      ms: Math.round(mesure.ms),
+      max: Math.round(mesure.max),
     }));
-    liste.sort((a, b) => b.ms - a.ms);
+    liste.sort((lectureA, lectureB) => lectureB.ms - lectureA.ms);
     return { lectures: liste, ecritures: { ...ecritures, ms: Math.round(ecritures.ms) } };
   }
 
@@ -63,21 +63,23 @@
     GROSSE_TABLE = 5000; // lignes
   let cache = null; // null : cache inactif ; sinon Map table → { le, grosse, promesse }
 
-  const copie = (t) => {
-    const r = {};
-    for (const [k, v] of Object.entries(t || {})) r[k] = Array.isArray(v) ? v.slice() : v;
-    return r;
+  const copie = (donneesTable) => {
+    const resultat = {};
+    for (const [k, valeur] of Object.entries(donneesTable || {}))
+      resultat[k] = Array.isArray(valeur) ? valeur.slice() : valeur;
+    return resultat;
   };
 
   function lireDepuisCache(table, lireVraiment) {
-    const e = cache.get(table),
+    const enCache = cache.get(table),
       maintenant = Date.now();
-    if (e && maintenant - e.le < (e.grosse ? DUREE_GROSSE_TABLE : DUREE)) return e.promesse.then(copie);
+    if (enCache && maintenant - enCache.le < (enCache.grosse ? DUREE_GROSSE_TABLE : DUREE))
+      return enCache.promesse.then(copie);
     const entree = { le: maintenant, grosse: false, promesse: lireVraiment() };
     cache.set(table, entree);
     entree.promesse.then(
-      (t) => {
-        entree.grosse = !!(t && t.id && t.id.length > GROSSE_TABLE);
+      (donneesLues) => {
+        entree.grosse = !!(donneesLues && donneesLues.id && donneesLues.id.length > GROSSE_TABLE);
       },
       () => {
         if (cache.get(table) === entree) cache.delete(table); // lecture en échec : ne pas la garder
@@ -88,8 +90,8 @@
 
   function invalider(tables) {
     if (!cache) return;
-    for (const [table, e] of [...cache])
-      if (!e.grosse || tables.has(table) || table.startsWith("_grist")) cache.delete(table);
+    for (const [table, enCache] of [...cache])
+      if (!enCache.grosse || tables.has(table) || table.startsWith("_grist")) cache.delete(table);
   }
 
   const activerCache = () => {
@@ -106,13 +108,13 @@
 
   /* ---------- Écouteurs d'écriture ---------- */
   const ecouteurs = [];
-  const surEcriture = (fn) => ecouteurs.push(fn);
+  const surEcriture = (ecouteur) => ecouteurs.push(ecouteur);
   function prevenir(tables, actions) {
-    for (const fn of ecouteurs) {
+    for (const ecouteur of ecouteurs) {
       try {
-        fn(tables, actions);
-      } catch (e) {
-        console.error("Donnees.surEcriture : écouteur en erreur", e);
+        ecouteur(tables, actions);
+      } catch (erreur) {
+        console.error("Donnees.surEcriture : écouteur en erreur", erreur);
       }
     }
   }
@@ -142,7 +144,7 @@
       ecritures.actions += actions.length;
       ecritures.ms += performance.now() - debut;
       const tables = new Set();
-      for (const a of actions) if (Array.isArray(a) && typeof a[1] === "string") tables.add(a[1]);
+      for (const action of actions) if (Array.isArray(action) && typeof action[1] === "string") tables.add(action[1]);
       invalider(tables);
       prevenir(tables, actions);
     }
