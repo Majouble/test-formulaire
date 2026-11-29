@@ -18,33 +18,34 @@
 (function () {
   "use strict";
   const RAS = /^\s*ras\s*$/i;
-  const estRAS = (q) => RAS.test(String(q ?? ""));
+  const estRAS = (qualification) => RAS.test(String(qualification ?? ""));
   const BORNES_DEFAUT = [1, 3, 7, 14];
 
   // « AAAA-MM-JJ » <-> numéro du jour (jours depuis le 1/1/1970) : deux jours se suivent si leurs numéros se suivent
   const numero = (j) => Math.round(Date.UTC(+j.slice(0, 4), +j.slice(5, 7) - 1, +j.slice(8, 10)) / 864e5);
-  const jourDe = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+  const jourDe = (numeroJour) => new Date(numeroJour * 864e5).toISOString().slice(0, 10);
 
   // Classes de durée : bornes [1, 3, 7, 14] -> « 1 jour », « 2 à 3 jours », « 4 à 7 jours », « 8 à 14 jours », « 15 jours et plus »
   function classes(bornes) {
-    const b = [
+    const bornesUniques = [
       ...new Set(
         (bornes || BORNES_DEFAUT)
           .map(Number)
-          .filter((n) => n >= 1)
+          .filter((borne) => borne >= 1)
           .map(Math.round),
       ),
-    ].sort((x, y) => x - y);
+    ].sort((gauche, droite) => gauche - droite);
     const out = [];
     let bas = 1;
-    for (const haut of b) {
+    for (const haut of bornesUniques) {
       out.push({ max: haut, libelle: bas === haut ? `${haut} jour${haut > 1 ? "s" : ""}` : `${bas} à ${haut} jours` });
       bas = haut + 1;
     }
     out.push({ max: Infinity, libelle: `${bas} jour${bas > 1 ? "s" : ""} et plus` });
     return out;
   }
-  const classeDe = (duree, cl) => (cl.find((c) => duree <= c.max) || cl[cl.length - 1]).libelle;
+  const classeDe = (duree, classesDuree) =>
+    (classesDuree.find((classe) => duree <= classe.max) || classesDuree[classesDuree.length - 1]).libelle;
 
   /* lignes : signalements (une ligne par version) ; o : lecture des lignes
        o.etab(r) -> clé de l'établissement (vide : ligne ignorée)
@@ -54,81 +55,95 @@
        o.gravite : qualifications du plus grave au moins grave ; o.bornes : bornes des classes de durée
      Renvoie { episodes, etablissements, classes } ; chaque élément garde « ligne », la version la plus récente de
      l'établissement (pour recopier ses colonnes : UAI, académie…). */
-  function calculer(lignes, o) {
-    const rang = new Map((o.gravite || []).map((q, i) => [q, i]));
-    const plusGrave = (a, b) => {
-      const ra = rang.has(a) ? rang.get(a) : rang.size,
-        rb = rang.has(b) ? rang.get(b) : rang.size;
-      return ra !== rb ? (ra < rb ? a : b) : String(a).localeCompare(String(b), "fr") <= 0 ? a : b;
+  function calculer(lignes, lecture) {
+    const rang = new Map((lecture.gravite || []).map((qualification, i) => [qualification, i]));
+    const plusGrave = (qualifA, qualifB) => {
+      const rangA = rang.has(qualifA) ? rang.get(qualifA) : rang.size,
+        rangB = rang.has(qualifB) ? rang.get(qualifB) : rang.size;
+      return rangA !== rangB
+        ? rangA < rangB
+          ? qualifA
+          : qualifB
+        : String(qualifA).localeCompare(String(qualifB), "fr") <= 0
+          ? qualifA
+          : qualifB;
     };
-    const cl = classes(o.bornes);
+    const classesDuree = classes(lecture.bornes);
 
     // 1. regroupement par établissement, puis par jour : qualifications (hors RAS) de toutes les versions du jour
     const parEtab = new Map();
-    for (const r of lignes) {
-      const cle = o.etab(r),
-        jour = o.jour(r);
+    for (const ligne of lignes) {
+      const cle = lecture.etab(ligne),
+        jour = lecture.jour(ligne);
       if (cle === null || cle === undefined || cle === "" || !jour) continue;
-      let e = parEtab.get(cle);
-      if (!e) parEtab.set(cle, (e = { cle, jours: new Map(), derniere: r, ordre: o.ordre(r) }));
-      const ord = o.ordre(r);
-      if (ord > e.ordre || (ord === e.ordre && (r.id || 0) > (e.derniere.id || 0))) {
-        e.derniere = r;
-        e.ordre = ord;
+      let etablissement = parEtab.get(cle);
+      if (!etablissement)
+        parEtab.set(cle, (etablissement = { cle, jours: new Map(), derniere: ligne, ordre: lecture.ordre(ligne) }));
+      const ord = lecture.ordre(ligne);
+      if (
+        ord > etablissement.ordre ||
+        (ord === etablissement.ordre && (ligne.id || 0) > (etablissement.derniere.id || 0))
+      ) {
+        etablissement.derniere = ligne;
+        etablissement.ordre = ord;
       }
-      const qs = o.qualifs(r).filter((q) => q && !estRAS(q));
-      if (!qs.length) continue;
-      const n = numero(jour);
-      const avant = e.jours.get(n);
-      e.jours.set(n, qs.reduce(plusGrave, avant === undefined ? qs[0] : avant));
+      const qualifications = lecture.qualifs(ligne).filter((qualification) => qualification && !estRAS(qualification));
+      if (!qualifications.length) continue;
+      const numeroJour = numero(jour);
+      const avant = etablissement.jours.get(numeroJour);
+      etablissement.jours.set(
+        numeroJour,
+        qualifications.reduce(plusGrave, avant === undefined ? qualifications[0] : avant),
+      );
     }
 
     // 2. épisodes : jours consécutifs touchés avec la même qualification
     const episodes = [],
       etablissements = [];
-    for (const e of parEtab.values()) {
-      const jours = [...e.jours.keys()].sort((a, b) => a - b);
+    for (const etablissement of parEtab.values()) {
+      const jours = [...etablissement.jours.keys()].sort((jourA, jourB) => jourA - jourB);
       if (!jours.length) continue;
       const siens = [];
-      for (const n of jours) {
-        const q = e.jours.get(n),
+      for (const numeroJour of jours) {
+        const qualification = etablissement.jours.get(numeroJour),
           dernier = siens[siens.length - 1];
-        if (dernier && dernier.qualification === q && n === dernier.fin + 1) dernier.fin = n;
-        else siens.push({ qualification: q, debut: n, fin: n });
+        if (dernier && dernier.qualification === qualification && numeroJour === dernier.fin + 1)
+          dernier.fin = numeroJour;
+        else siens.push({ qualification: qualification, debut: numeroJour, fin: numeroJour });
       }
-      const qDerniere = o.qualifs(e.derniere).filter((q) => q);
-      const enCours = qDerniere.some((q) => !estRAS(q));
+      const qDerniere = lecture.qualifs(etablissement.derniere).filter((qualification) => qualification);
+      const enCours = qDerniere.some((qualification) => !estRAS(qualification));
       const joursPar = {};
-      siens.forEach((ep, k) => {
-        const duree = ep.fin - ep.debut + 1;
-        joursPar[ep.qualification] = (joursPar[ep.qualification] || 0) + duree;
+      siens.forEach((episode, k) => {
+        const duree = episode.fin - episode.debut + 1;
+        joursPar[episode.qualification] = (joursPar[episode.qualification] || 0) + duree;
         episodes.push({
-          cle: e.cle,
-          qualification: ep.qualification,
-          debut: jourDe(ep.debut),
-          fin: jourDe(ep.fin),
+          cle: etablissement.cle,
+          qualification: episode.qualification,
+          debut: jourDe(episode.debut),
+          fin: jourDe(episode.fin),
           duree,
-          classe: classeDe(duree, cl),
+          classe: classeDe(duree, classesDuree),
           enCours: enCours && k === siens.length - 1,
           rang: k + 1,
-          ligne: e.derniere,
+          ligne: etablissement.derniere,
         });
       });
       etablissements.push({
-        cle: e.cle,
+        cle: etablissement.cle,
         premier: jourDe(jours[0]),
         dernier: jourDe(jours[jours.length - 1]),
         jours: jours.length,
-        classe: classeDe(jours.length, cl),
+        classe: classeDe(jours.length, classesDuree),
         episodes: siens.length,
-        plusGrave: siens.map((x) => x.qualification).reduce(plusGrave),
+        plusGrave: siens.map((episode) => episode.qualification).reduce(plusGrave),
         dernierEtat: qDerniere.length ? qDerniere.reduce(plusGrave) : null,
         enCours,
         joursPar,
-        ligne: e.derniere,
+        ligne: etablissement.derniere,
       });
     }
-    return { episodes, etablissements, classes: cl.map((c) => c.libelle) };
+    return { episodes, etablissements, classes: classesDuree.map((classe) => classe.libelle) };
   }
 
   const api = { calculer, classes, BORNES_DEFAUT, estRAS };
