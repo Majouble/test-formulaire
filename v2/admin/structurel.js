@@ -104,9 +104,9 @@
   async function poserColonnesMaj(t, colonnes) {
     const defs = [[S.STRUCTUREL.le, "DateTime:Europe/Paris", "Données mises à jour le", "NOW()"], [S.STRUCTUREL.par, "Text", "Données mises à jour par", S.formuleAuteurStructurel(general)]];
     const ajouts = defs.filter(([c]) => !meta[t].colonnes[c]).map(([colId, type, label]) => ["AddColumn", t, colId, { type, isFormula: false, label, untieColIdFromLabel: true }]);
-    if (ajouts.length) { await grist.docApi.applyUserActions(ajouts); meta = await S.lireMeta(); }
+    if (ajouts.length) { await Donnees.ecrire(ajouts); meta = await S.lireMeta(); }
     const cm = meta[t].colonnes, deps = colonnes.map(c => cm[c] && cm[c].ref).filter(Boolean);
-    await grist.docApi.applyUserActions(defs.filter(([c]) => cm[c] && !cm[c].isFormula).map(([c, , , formula]) =>
+    await Donnees.ecrire(defs.filter(([c]) => cm[c] && !cm[c].isFormula).map(([c, , , formula]) =>
       ["UpdateRecord", "_grist_Tables_column", cm[c].ref, { formula: deps.length ? formula : "", recalcWhen: 0, recalcDeps: deps.length ? ["L", ...deps] : null }]));
   }
   async function enregistrer(k) {
@@ -130,7 +130,7 @@
     cid = cid.charAt(0).toUpperCase() + cid.slice(1);
     while (meta[ref.table].colonnes[cid]) cid += "_2";
     try {
-      await grist.docApi.applyUserActions([["AddColumn", ref.table, cid, { type, isFormula: false, label: lib, untieColIdFromLabel: true }]]);
+      await Donnees.ecrire([["AddColumn", ref.table, cid, { type, isFormula: false, label: lib, untieColIdFromLabel: true }]]);
       const r = { ...reglage(ref.table) }; r.colonnes = { ...r.colonnes, [cid]: "masquee" }; brouillons[ref.table] = r;
       await recharger();
       dire(k, `Colonne « ${lib} » créée et cochée : enregistrez pour la demander aux services.`);

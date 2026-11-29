@@ -143,10 +143,10 @@
   const pageTdb = () => (sections || []).find(x => estTdb(x) && pourPartenaires(x)) || null;
   const formsEtab = () => (formulaires || []).filter(f => f.type === "etablissement" && meta[f.table]);
   async function creerPage(tableRef, options, nom) {
-    const res = await grist.docApi.applyUserActions([["CreateViewSection", tableRef, 0, "custom", null, null]]);
+    const res = await Donnees.ecrire([["CreateViewSection", tableRef, 0, "custom", null, null]]);
     const rv = (res && res.retValues && res.retValues[0]) || {};
     if (!rv.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
-    await grist.docApi.applyUserActions([["UpdateRecord", "_grist_Views_section", rv.sectionRef, { options: JSON.stringify(options), title: nom }], ...(rv.viewRef ? [["UpdateRecord", "_grist_Views", rv.viewRef, { name: nom }]] : [])]);
+    await Donnees.ecrire([["UpdateRecord", "_grist_Views_section", rv.sectionRef, { options: JSON.stringify(options), title: nom }], ...(rv.viewRef ? [["UpdateRecord", "_grist_Views", rv.viewRef, { name: nom }]] : [])]);
   }
   // page de compléments (une par formulaire établissement publié) et page du tableau de bord (copie d'une page existante)
   async function creerPages() {
@@ -232,7 +232,7 @@
       const fin = finValidite(), refAca = !!cibleAcademies, cp = colsP();
       const aca = x => refAca ? cibleAcademies.parNom.get(x.lieu) : x.lieu, manque = nouv.filter(x => x.echelon === "Académique" && refAca && aca(x) == null);
       if (manque.length) throw new Error(`académie introuvable dans ${cibleAcademies.table} : ${manque.map(x => x.lieu).join(", ")}`);
-      await grist.docApi.applyUserActions([["BulkAddRecord", PART.table, nouv.map(() => null), {
+      await Donnees.ecrire([["BulkAddRecord", PART.table, nouv.map(() => null), {
         [PART.nom]: nouv.map(x => S.nomPartenaireLieu(x.echelon, x.lieu)), [PART.actif]: nouv.map(() => true), [PART.cle]: nouv.map(() => nouvelleCle()),
         [PART.echelon]: nouv.map(x => x.echelon),
         [PART.departements]: nouv.map(x => x.echelon === "Départemental" ? ["L", x.lieu] : null),
@@ -246,7 +246,7 @@
   }
   async function majLien(id, nouvelle) {
     const fin = finValidite(), f = { ...(nouvelle ? { [PART.cle]: nouvelleCle() } : {}), ...(colsP()[PART.expire] ? { [PART.expire]: fin } : {}) };
-    try { await grist.docApi.applyUserActions([["UpdateRecord", PART.table, id, f]]); await recharger();
+    try { await Donnees.ecrire([["UpdateRecord", PART.table, id, f]]); await recharger();
       dire(nouvelle ? `Nouveau lien créé${fin ? `, valable jusqu'au ${dateCourte(fin)}` : ""} : l'ancien ne fonctionne plus.` : `Lien prolongé${fin ? ` jusqu'au ${dateCourte(fin)}` : ""}.`); }
     catch (e) { dire(`Échec : ${e.message || e}`, true); }
   }
@@ -261,7 +261,7 @@
   function lier() {
     const on = (sel, fn) => { const b = racine.querySelector(sel); if (b) b.addEventListener("click", fn); };
     on("[data-pa-act=preparer]", async () => {
-      try { await grist.docApi.applyUserActions(preparations().acts); if (Donnees.oublierStructure) Donnees.oublierStructure(); const acces = await reappliquer(); await recharger(); dire(`Document préparé.${acces ? ` ${acces}` : ""}`); }
+      try { await Donnees.ecrire(preparations().acts); if (Donnees.oublierStructure) Donnees.oublierStructure(); const acces = await reappliquer(); await recharger(); dire(`Document préparé.${acces ? ` ${acces}` : ""}`); }
       catch (e) { dire(`Échec : ${e.message || e}`, true); }
     });
     on("[data-pa-act=pages]", async () => {

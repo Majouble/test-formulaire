@@ -1815,7 +1815,7 @@
   async function afficherNomsAcademies() {
     const a = await affichageAcademies();
     if (a && a.colRef && a.vis)
-      await grist.docApi.applyUserActions([
+      await Donnees.ecrire([
         ["SetDisplayFormula", PART.table, null, a.colRef, `$${PART.academies}.${a.visId}`],
         ["ModifyColumn", PART.table, PART.academies, { visibleCol: a.vis }],
       ]);
@@ -1852,7 +1852,7 @@
           .filter(Boolean);
         return [id, ids];
       });
-      await grist.docApi.applyUserActions([
+      await Donnees.ecrire([
         ["ModifyColumn", PART.table, PART.academies, { type: `RefList:${a.cible}`, widgetOptions: "" }],
       ]);
       const maj = valeurs.map(([id, ids]) => [
@@ -1861,7 +1861,7 @@
         id,
         { [PART.academies]: ids.length ? ["L", ...ids] : null },
       ]);
-      if (maj.length) await grist.docApi.applyUserActions(maj);
+      if (maj.length) await Donnees.ecrire(maj);
       await charger();
       await afficherNomsAcademies();
       await charger();
@@ -1901,7 +1901,7 @@
   };
   async function creerTablePartenaires() {
     try {
-      await grist.docApi.applyUserActions([
+      await Donnees.ecrire([
         [
           "AddTable",
           PART.table,
@@ -1932,7 +1932,7 @@
   }
   async function lierLiensPartenaires() {
     try {
-      await grist.docApi.applyUserActions([
+      await Donnees.ecrire([
         ["ModifyColumn", PART.table, PART.lien, { formula: formuleLienPartenaire(pagePartenaires()) }],
       ]);
       await charger();
@@ -1982,7 +1982,7 @@
         try {
           const manquent = colonnesManquantes(),
             spec = manquent.includes(PART.academies) ? await specAcademies() : null;
-          await grist.docApi.applyUserActions(
+          await Donnees.ecrire(
             manquent.map((c) => [
               "AddColumn",
               PART.table,
