@@ -34,15 +34,28 @@
     "décembre",
   ];
 
-  let config, general, referentiel, agents, planning, reglages, racine;
-  let emargements = null; // null : pas de table Emargements
-  let lundi = null; // premier jour de la semaine affichée (AAAA-MM-JJ)
-  let edition = null; // { mode: "cellule", jour, fonction, lignes, origine } ou { mode: "jour", jour, creneaux }
-  let vue = Outils.stockage.lire("socle-v2-planning-vue") === "grille" ? "grille" : "fonction";
-  let grille = null; // vue Grille : { lundi, cases: Map("agent|créneau" → {f, ch}), orig, sel, filtre, message }
-  let suivi = null; // agent dont le détail est affiché
-  let reglagesEdites = null; // copie des réglages en cours de modification
-  let reglagesOuverts = false;
+  /* ---------- état ----------
+     Tout ce qui change pendant l'utilisation de l'onglet est rangé dans etatPlanning. Une modification s'écrit
+     « etatPlanning.nom = … » : chercher ce texte montre tous les endroits qui la font. */
+  const etatPlanning = {
+    config: null,
+    general: null,
+    referentiel: null,
+    agents: null,
+    planning: null,
+    reglages: null,
+    racine: null,
+    emargements: null, // null : pas de table Emargements
+    lundi: null, // premier jour de la semaine affichée (AAAA-MM-JJ)
+    edition: null, // { mode: "cellule", jour, fonction, lignes, origine } ou { mode: "jour", jour, creneaux }
+    vue: null, // valeur posée au chargement, plus bas
+    grille: null, // vue Grille : { lundi, cases: Map("agent|créneau" → {f, ch}), orig, sel, filtre, message }
+    suivi: null, // agent dont le détail est affiché
+    reglagesEdites: null, // copie des réglages en cours de modification
+    reglagesOuverts: false,
+    manquantes: [],
+  };
+  etatPlanning.vue = Outils.stockage.lire("socle-v2-planning-vue") === "grille" ? "grille" : "fonction";
 
   /* ---------- Dates ----------
      Jours du calendrier (« AAAA-MM-JJ ») : calculs sur des dates locales (dateDe, plusJours…), qui ne dépendent pas
@@ -110,27 +123,27 @@
 
   /* ---------- Lecture ---------- */
   const nomsTables = () => ({
-    creneaux: general.creneaux || "Creneaux",
-    affectations: general.affectations || "Affectations",
-    agents: general.agents || "Agents",
-    emargements: general.emargements || "Emargements",
+    creneaux: etatPlanning.general.creneaux || "Creneaux",
+    affectations: etatPlanning.general.affectations || "Affectations",
+    agents: etatPlanning.general.agents || "Agents",
+    emargements: etatPlanning.general.emargements || "Emargements",
   });
   async function charger() {
-    config = await Socle.lireConfig();
-    general = Socle.general(config);
-    reglages = Socle.reglagesPlanning(config);
+    etatPlanning.config = await Socle.lireConfig();
+    etatPlanning.general = Socle.general(etatPlanning.config);
+    etatPlanning.reglages = Socle.reglagesPlanning(etatPlanning.config);
     // lectures indépendantes : en parallèle
     const [referentielLu, agentsLus, planningLu, emargementsLus, meta] = await Promise.all([
-      repartition.lireReferentiel(general, config),
-      repartition.lireAgents(general),
-      Socle.lirePlanning(general),
-      Socle.lireEmargements(general),
+      repartition.lireReferentiel(etatPlanning.general, etatPlanning.config),
+      repartition.lireAgents(etatPlanning.general),
+      Socle.lirePlanning(etatPlanning.general),
+      Socle.lireEmargements(etatPlanning.general),
       Socle.lireMeta(),
     ]);
-    referentiel = referentielLu;
-    agents = agentsLus;
-    planning = planningLu;
-    emargements = emargementsLus;
+    etatPlanning.referentiel = referentielLu;
+    etatPlanning.agents = agentsLus;
+    etatPlanning.planning = planningLu;
+    etatPlanning.emargements = emargementsLus;
     // tables créées par une version antérieure : colonnes du socle manquantes (Champ…)
     const ids = [
       ...[nomsTables().agents, nomsTables().creneaux, nomsTables().affectations, nomsTables().emargements].map(
@@ -139,9 +152,9 @@
       `formule-${nomsTables().agents}`,
       `table-${nomsTables().emargements}`,
     ];
-    manquantes = !meta[nomsTables().affectations]
+    etatPlanning.manquantes = !meta[nomsTables().affectations]
       ? []
-      : Socle.planInstallation(meta, config)
+      : Socle.planInstallation(meta, etatPlanning.config)
           .etapes.filter((etape) => ids.includes(etape.id))
           .map((etape) =>
             etape.id.startsWith("formule-")
@@ -151,15 +164,15 @@
                 : `${etape.titre.replace(/^Compléter la table /, "")} : ${etape.detail.replace(/^Colonnes ajoutées : /, "").replace(/\.$/, "")}`,
           );
   }
-  let manquantes = [];
-  const agentDe = (id) => (agents || []).find((agent) => agent.id === id) || null;
-  const creneauxDu = (iso) => planning.creneaux.filter((creneau) => jourDuCreneau(creneau) === iso);
-  const affectationsDe = (cId) => planning.affectations.filter((affectation) => affectation.creneau === cId);
+  const agentDe = (id) => (etatPlanning.agents || []).find((agent) => agent.id === id) || null;
+  const creneauxDu = (iso) => etatPlanning.planning.creneaux.filter((creneau) => jourDuCreneau(creneau) === iso);
+  const affectationsDe = (cId) =>
+    etatPlanning.planning.affectations.filter((affectation) => affectation.creneau === cId);
   const fonctionDeSaisie = (nom) =>
-    !!(reglages.fonctions.find((reglageFonction) => reglageFonction.nom === nom) || {}).saisie;
+    !!(etatPlanning.reglages.fonctions.find((reglageFonction) => reglageFonction.nom === nom) || {}).saisie;
   // Périmètre d'une affectation (vide = tous les établissements)
   const perimetreAffectation = (affectation) => ({
-    perimetre: repartition.perimetreObjet(referentiel, affectation.perimetre),
+    perimetre: repartition.perimetreObjet(etatPlanning.referentiel, affectation.perimetre),
     propre: false,
   });
   const resume = (perimetre) => repartition.resumePerimetre(perimetre) || "tous les établissements";
@@ -170,22 +183,23 @@
     const ids = new Set(jours.flatMap((iso) => creneauxDu(iso).map((creneau) => creneau.id)));
     const vues = [
       ...new Set(
-        planning.affectations
+        etatPlanning.planning.affectations
           .filter((affectation) => ids.has(affectation.creneau))
           .map((affectation) => affectation.fonction || "(sans fonction)"),
       ),
     ];
     return [
-      ...reglages.fonctions
+      ...etatPlanning.reglages.fonctions
         .filter((reglageFonction) => reglageFonction.ligne)
         .map((reglageFonction) => reglageFonction.nom),
       ...vues.filter(
-        (nomFonction) => !reglages.fonctions.some((reglageFonction) => reglageFonction.nom === nomFonction),
+        (nomFonction) =>
+          !etatPlanning.reglages.fonctions.some((reglageFonction) => reglageFonction.nom === nomFonction),
       ),
     ];
   };
   const fonctionsMasquees = () =>
-    reglages.fonctions
+    etatPlanning.reglages.fonctions
       .filter((reglageFonction) => !reglageFonction.ligne)
       .map((reglageFonction) => reglageFonction.nom);
   const CHAMPS = Socle.CHAMPS.map((definitionChamp) => definitionChamp.id);
@@ -193,8 +207,8 @@
     !champs || !champs.length || champs.length === CHAMPS.length ? "EN et ESR" : champs.join(" et ");
   // Dernier champ connu d'un agent : proposé par défaut quand on le mobilise
   function dernierChamp(agentId, avant) {
-    const parId = new Map(planning.creneaux.map((creneau) => [creneau.id, creneau]));
-    const affectationsAgent = planning.affectations
+    const parId = new Map(etatPlanning.planning.creneaux.map((creneau) => [creneau.id, creneau]));
+    const affectationsAgent = etatPlanning.planning.affectations
       .filter(
         (affectation) =>
           affectation.agent === agentId &&
@@ -208,8 +222,8 @@
   }
   // Dernier périmètre connu d'un agent avant un instant : proposé par défaut quand on l'affecte
   function dernierPerimetre(agentId, avant) {
-    const parId = new Map(planning.creneaux.map((creneau) => [creneau.id, creneau]));
-    const affectationsAgent = planning.affectations
+    const parId = new Map(etatPlanning.planning.creneaux.map((creneau) => [creneau.id, creneau]));
+    const affectationsAgent = etatPlanning.planning.affectations
       .filter(
         (affectation) =>
           affectation.agent === agentId &&
@@ -219,30 +233,32 @@
       .sort(
         (affectationA, affectationB) => parId.get(affectationB.creneau).debut - parId.get(affectationA.creneau).debut,
       );
-    return affectationsAgent.length ? repartition.perimetreObjet(referentiel, affectationsAgent[0].perimetre) : {};
+    return affectationsAgent.length
+      ? repartition.perimetreObjet(etatPlanning.referentiel, affectationsAgent[0].perimetre)
+      : {};
   }
 
   /* ---------- Rendu ---------- */
   function dessiner() {
-    if (!config) {
-      racine.innerHTML = `<div class="bandeau alerte">La table Config est absente : lancez d'abord l'installation.</div>`;
+    if (!etatPlanning.config) {
+      etatPlanning.racine.innerHTML = `<div class="bandeau alerte">La table Config est absente : lancez d'abord l'installation.</div>`;
       return;
     }
-    if (agents === null || planning === null) {
+    if (etatPlanning.agents === null || etatPlanning.planning === null) {
       const manque = [
-        agents === null ? nomsTables().agents : null,
-        planning === null ? `${nomsTables().creneaux} et ${nomsTables().affectations}` : null,
+        etatPlanning.agents === null ? nomsTables().agents : null,
+        etatPlanning.planning === null ? `${nomsTables().creneaux} et ${nomsTables().affectations}` : null,
       ]
         .filter(Boolean)
         .join(", ");
-      racine.innerHTML = `<div class="bandeau info">Tables à créer : ${esc(manque)}.</div>
+      etatPlanning.racine.innerHTML = `<div class="bandeau info">Tables à créer : ${esc(manque)}.</div>
         <section class="carte"><h2>Planning de la cellule</h2>
         <p class="aide">Des créneaux nommés pour chaque jour (matin, après-midi, astreinte…), et pour chacun les agents mobilisés, avec leur fonction et leur périmètre. La page de saisie d'un agent applique le périmètre du créneau en cours.</p>
         <div class="boutons"><button class="primaire" id="pl-creer-tables">Créer les tables du planning</button><span class="statut" id="pl-statut"></span></div></section>`;
       $("pl-creer-tables").addEventListener("click", creerTables);
       return;
     }
-    racine.innerHTML = `${manquantes.length ? `<div class="bandeau alerte">Les tables du planning datent d'une version antérieure (à ajouter : ${esc(manquantes.join(", "))}). <button class="primaire" id="pl-completer" style="margin-left:8px">Compléter les tables</button></div>` : ""}${vue === "grille" ? `<section class="carte" id="pl-grille">${contenuGrille()}</section>` : carteSemaine()}${edition ? carteEdition() : ""}${carteDuJour()}${carteSuivi()}${carteReglages()}`;
+    etatPlanning.racine.innerHTML = `${etatPlanning.manquantes.length ? `<div class="bandeau alerte">Les tables du planning datent d'une version antérieure (à ajouter : ${esc(etatPlanning.manquantes.join(", "))}). <button class="primaire" id="pl-completer" style="margin-left:8px">Compléter les tables</button></div>` : ""}${etatPlanning.vue === "grille" ? `<section class="carte" id="pl-grille">${contenuGrille()}</section>` : carteSemaine()}${etatPlanning.edition ? carteEdition() : ""}${carteDuJour()}${carteSuivi()}${carteReglages()}`;
     if ($("pl-completer")) $("pl-completer").addEventListener("click", creerTables);
     lier();
   }
@@ -254,17 +270,17 @@
     if (!affs.length) return ["aucun agent mobilisé"];
     const out = [];
     if (!saisie.length) out.push("aucun agent de saisie");
-    const crit = repartition.criteres(referentiel, config),
+    const crit = repartition.criteres(etatPlanning.referentiel, etatPlanning.config),
       premierCritere = crit[0];
     if (premierCritere && saisie.length) {
       const perims = saisie.map((affectation) => perimetreAffectation(affectation).perimetre);
       if (!perims.some((perimetre) => !(perimetre[premierCritere] || []).length)) {
-        const sans = referentiel.valeurs[premierCritere]
+        const sans = etatPlanning.referentiel.valeurs[premierCritere]
           .map((entree) => entree.v)
           .filter((valeur) => !perims.some((perimetre) => (perimetre[premierCritere] || []).includes(valeur)));
         if (sans.length)
           out.push(
-            `${repartition.libelleCritere(referentiel, premierCritere).toLowerCase()} sans agent de saisie : ${sans.join(", ")}`,
+            `${repartition.libelleCritere(etatPlanning.referentiel, premierCritere).toLowerCase()} sans agent de saisie : ${sans.join(", ")}`,
           );
       }
     }
@@ -272,13 +288,15 @@
   }
 
   function carteSemaine() {
-    const jours = [...Array(7)].map((_, i) => plusJours(lundi, i)),
-      premierJour = dateDe(lundi),
+    const jours = [...Array(7)].map((_, i) => plusJours(etatPlanning.lundi, i)),
+      premierJour = dateDe(etatPlanning.lundi),
       dernierJour = dateDe(jours[6]);
     const titre = `Semaine du ${premierJour.getDate()}${premierJour.getMonth() !== dernierJour.getMonth() ? ` ${MOIS[premierJour.getMonth()]}` : ""} au ${dernierJour.getDate()} ${MOIS[dernierJour.getMonth()]} ${dernierJour.getFullYear()}`;
     const auj = aujourdhui(),
       cls = (iso) =>
-        [iso === auj ? "auj" : "", edition && edition.jour === iso ? "choisi-col" : ""].filter(Boolean).join(" ");
+        [iso === auj ? "auj" : "", etatPlanning.edition && etatPlanning.edition.jour === iso ? "choisi-col" : ""]
+          .filter(Boolean)
+          .join(" ");
     const mobilises = (iso) =>
       new Set(creneauxDu(iso).flatMap((creneau) => affectationsDe(creneau.id).map((affectation) => affectation.agent)))
         .size;
@@ -350,13 +368,16 @@
                 })
                 .join("");
               const choisie =
-                edition && edition.mode === "cellule" && edition.jour === iso && edition.fonction === nomFonction;
+                etatPlanning.edition &&
+                etatPlanning.edition.mode === "cellule" &&
+                etatPlanning.edition.jour === iso &&
+                etatPlanning.edition.fonction === nomFonction;
               return `<td class="${cls(iso)}"><button type="button" class="pl-cellule${choisie ? " choisie" : ""}" data-cellule="${iso}" data-fonction="${esc(nomFonction)}" aria-label="${esc(nomFonction)}, ${esc(jourLong(iso))}">${noms || `<span class="pl-plus">+</span>`}</button></td>`;
             })
             .join("")}</tr>`,
       )
       .join("");
-    const modeles = reglages.modeles;
+    const modeles = etatPlanning.reglages.modeles;
     const choixModele = (iso) => {
       const finDeSemaine = [0, 6].includes(dateDe(iso).getDay());
       const modeleParDefaut =
@@ -392,13 +413,13 @@
 
   /* Édition : une case (jour × fonction) ou les créneaux d'un jour */
   function puces(perimetre, attrs) {
-    const crit = repartition.criteres(referentiel, config);
+    const crit = repartition.criteres(etatPlanning.referentiel, etatPlanning.config);
     if (!crit.length)
       return `<small class="aide">Aucun critère de répartition (réglages en bas de page) : tous les établissements.</small>`;
     return crit
       .map(
         (critere) =>
-          `<div class="pl-crit"><span class="eq-crit-lib">${esc(repartition.libelleCritere(referentiel, critere))}</span><span class="eq-puces">${referentiel.valeurs[
+          `<div class="pl-crit"><span class="eq-crit-lib">${esc(repartition.libelleCritere(etatPlanning.referentiel, critere))}</span><span class="eq-puces">${etatPlanning.referentiel.valeurs[
             critere
           ]
             .map((entree) => {
@@ -410,13 +431,13 @@
       .join("");
   }
   function carteEdition() {
-    return edition.mode === "jour" ? carteJour() : carteCellule();
+    return etatPlanning.edition.mode === "jour" ? carteJour() : carteCellule();
   }
   // Agents déjà dans cette fonction les jours précédents (les plus récents d'abord) : proposés en tête de liste
   function habitues(fonction, avant) {
-    const parId = new Map(planning.creneaux.map((creneau) => [creneau.id, creneau])),
+    const parId = new Map(etatPlanning.planning.creneaux.map((creneau) => [creneau.id, creneau])),
       vus = new Map();
-    planning.affectations.forEach((affectation) => {
+    etatPlanning.planning.affectations.forEach((affectation) => {
       const creneau = parId.get(affectation.creneau);
       if ((affectation.fonction || "(sans fonction)") === fonction && creneau && creneau.debut < avant)
         vus.set(affectation.agent, Math.max(vus.get(affectation.agent) || 0, creneau.debut));
@@ -424,7 +445,7 @@
     return [...vus.entries()].sort((entreeA, entreeB) => entreeB[1] - entreeA[1]).map(([id]) => id);
   }
   function carteCellule() {
-    const editionCellule = edition,
+    const editionCellule = etatPlanning.edition,
       creneauxDuJour = creneauxDu(editionCellule.jour);
     if (!creneauxDuJour.length)
       return `<section class="carte" id="pl-edition"><h2>${esc(editionCellule.fonction)} — ${esc(jourLong(editionCellule.jour))}</h2>
@@ -445,7 +466,7 @@
       );
       const ailleurs = cibles
         .map((cId) =>
-          planning.affectations.find(
+          etatPlanning.planning.affectations.find(
             (affectation) =>
               affectation.creneau === cId &&
               affectation.agent === agent.id &&
@@ -462,7 +483,7 @@
       if (ici.length || ailleurs.length) return { pris: false, texte: "déjà sur une partie de la journée" };
       return { pris: false, texte: "" };
     };
-    const actifs = agents.filter((agent) => agent.actif),
+    const actifs = etatPlanning.agents.filter((agent) => agent.actif),
       avant = Math.min(...creneauxDuJour.map((creneau) => creneau.debut || Infinity));
     const tete = habitues(editionCellule.fonction, avant)
       .map(agentDe)
@@ -559,7 +580,7 @@
         <span class="statut" id="pl-edition-statut" role="status"></span></div></section>`;
   }
   function carteJour() {
-    const editionJour = edition;
+    const editionJour = etatPlanning.edition;
     return `<section class="carte" id="pl-edition"><h2>Créneaux du ${esc(jourLong(editionJour.jour))}</h2>
       ${
         editionJour.creneaux
@@ -576,7 +597,7 @@
           .join("") || `<p class="vide">Aucun créneau.</p>`
       }
       <div class="pl-ajout-agent"><button type="button" class="lien" id="pl-plus-cr">+ créneau</button>
-        ${reglages.modeles.length ? `<select id="pl-modele-jour"><option value="">Ajouter les créneaux d'un modèle…</option>${reglages.modeles.map((modele, i) => `<option value="${i}">${esc(modele.nom)} (${esc(modele.creneaux.map((creneau) => creneau.nom).join(", "))})</option>`).join("")}</select>` : ""}</div>
+        ${etatPlanning.reglages.modeles.length ? `<select id="pl-modele-jour"><option value="">Ajouter les créneaux d'un modèle…</option>${etatPlanning.reglages.modeles.map((modele, i) => `<option value="${i}">${esc(modele.nom)} (${esc(modele.creneaux.map((creneau) => creneau.nom).join(", "))})</option>`).join("")}</select>` : ""}</div>
       <p class="aide">Fin avant le début : le créneau finit le lendemain. Supprimer un créneau retire aussi ses agents.</p>
       <div class="boutons"><button class="primaire" id="pl-enregistrer">Enregistrer les créneaux</button>
         <button class="secondaire" id="pl-fermer">Fermer</button>
@@ -585,7 +606,7 @@
 
   /* ---------- Émargement ---------- */
   const emargementsDe = (agentId) =>
-    (emargements || []).filter((emargement) => emargement.agent === agentId && emargement.debut);
+    (etatPlanning.emargements || []).filter((emargement) => emargement.agent === agentId && emargement.debut);
   const finE = (emargement) => emargement.fin || Date.now() / 1000;
   const heuresE = (emargement) => Math.max(0, finE(emargement) - emargement.debut) / 3600;
   // Émargements d'un agent qui couvrent un créneau (même créneau noté, ou chevauchement des horaires)
@@ -597,7 +618,7 @@
     );
   const plageE = (emargement) => `${heure(emargement.debut)}–${emargement.fin ? heure(emargement.fin) : "…"}`;
   function etatEmargement(agentId, creneau) {
-    if (!emargements) return "";
+    if (!etatPlanning.emargements) return "";
     const instantActuel = Date.now() / 1000,
       emargementsCouvrants = emargementsSur(agentId, creneau);
     if (emargementsCouvrants.length)
@@ -626,7 +647,7 @@
         const alertes = alertesCreneau(creneau),
           affs = affectationsDe(creneau.id);
         const ordre = (nomFonction) => {
-          const i = reglages.fonctions.findIndex((reglageFonction) => reglageFonction.nom === nomFonction);
+          const i = etatPlanning.reglages.fonctions.findIndex((reglageFonction) => reglageFonction.nom === nomFonction);
           return i < 0 ? 99 : i;
         };
         return `<div class="pl-jour-creneau${creneau.debut <= instantActuel && instantActuel < creneau.fin ? " en-cours" : ""}"><div><strong>${esc(creneau.nom)}</strong> ${esc(plage(creneau))} ${etat}</div>
@@ -641,7 +662,7 @@
       })
       .join("");
     // Services ouverts : hors planning du jour, ou restés ouverts (oubli de fin de service)
-    const ouverts = (emargements || []).filter((emargement) => emargement.debut && !emargement.fin);
+    const ouverts = (etatPlanning.emargements || []).filter((emargement) => emargement.debut && !emargement.fin);
     const prevus = new Set(
       creneauxDuJour.flatMap((creneau) => affectationsDe(creneau.id).map((affectation) => affectation.agent)),
     );
@@ -656,21 +677,21 @@
         ${anciens.map((emargement) => `${esc((agentDe(emargement.agent) || { nom: "?" }).nom)}, ${esc(jourLong(isoLocal(new Date(emargement.debut * 1000))))} ${esc(heure(emargement.debut))} <button type="button" class="lien" data-clore="${emargement.id}">clore à la fin du créneau</button>`).join(" ; ")}</div>`
           : ""
       }
-      ${emargements === null ? `<p class="aide">Émargement : la table ${esc(nomsTables().emargements)} n'existe pas encore (bandeau « Compléter les tables »).</p>` : ""}</section>`;
+      ${etatPlanning.emargements === null ? `<p class="aide">Émargement : la table ${esc(nomsTables().emargements)} n'existe pas encore (bandeau « Compléter les tables »).</p>` : ""}</section>`;
   }
 
   function carteSuivi() {
     const instantActuel = Date.now() / 1000,
-      jours = new Set([...Array(7)].map((_, i) => plusJours(lundi, i)));
+      jours = new Set([...Array(7)].map((_, i) => plusJours(etatPlanning.lundi, i)));
     const parAgent = new Map();
-    const parId = new Map(planning.creneaux.map((creneau) => [creneau.id, creneau]));
-    for (const affectation of planning.affectations) {
+    const parId = new Map(etatPlanning.planning.creneaux.map((creneau) => [creneau.id, creneau]));
+    for (const affectation of etatPlanning.planning.affectations) {
       const creneau = parId.get(affectation.creneau);
       if (!creneau) continue;
       if (!parAgent.has(affectation.agent)) parAgent.set(affectation.agent, []);
       parAgent.get(affectation.agent).push({ a: affectation, c: creneau });
     }
-    const lignes = agents
+    const lignes = etatPlanning.agents
       .filter((agent) => agent.actif || parAgent.has(agent.id))
       .map((agent) => {
         const mobilisations = parAgent.get(agent.id) || [],
@@ -686,15 +707,15 @@
           (mobilisation) =>
             jours.has(jourDuCreneau(mobilisation.c)) && !emargementsSur(agent.id, mobilisation.c).length,
         ).length;
-        return `<tr data-suivi="${agent.id}" class="eq-ligne${suivi === agent.id ? " choisi" : ""}" tabindex="0"><td><strong>${esc(agent.nom)}</strong></td>
+        return `<tr data-suivi="${agent.id}" class="eq-ligne${etatPlanning.suivi === agent.id ? " choisi" : ""}" tabindex="0"><td><strong>${esc(agent.nom)}</strong></td>
         <td>${sem.length}</td><td>${duree(sem.reduce((total, mobilisation) => total + heures(mobilisation.c), 0))}</td>
-        ${emargements ? `<td>${duree(emSem.reduce((total, emargement) => total + heuresE(emargement), 0))}${manques ? ` <span class="pastille manque">${manques} non émargé${manques > 1 ? "s" : ""}</span>` : ""}</td>` : ""}
+        ${etatPlanning.emargements ? `<td>${duree(emSem.reduce((total, emargement) => total + heuresE(emargement), 0))}${manques ? ` <span class="pastille manque">${manques} non émargé${manques > 1 ? "s" : ""}</span>` : ""}</td>` : ""}
         <td>${faits.length} · ${duree(faits.reduce((total, mobilisation) => total + heures(mobilisation.c), 0))}</td>
         <td>${prochain ? `${esc(jourCourt(jourDuCreneau(prochain.c)))} ${esc(prochain.c.nom)} (${esc(heure(prochain.c.debut))})` : `<span class="vide">—</span>`}</td></tr>`;
       })
       .join("");
     let detail = "";
-    const agentSuivi = suivi != null ? agentDe(suivi) : null;
+    const agentSuivi = etatPlanning.suivi != null ? agentDe(etatPlanning.suivi) : null;
     if (agentSuivi) {
       const mobilisations = (parAgent.get(agentSuivi.id) || []).sort(
         (mobilisationA, mobilisationB) => (mobilisationB.c.debut || 0) - (mobilisationA.c.debut || 0),
@@ -708,17 +729,17 @@
       const hors = ems
         .filter((emargement) => !couverts.has(emargement.id))
         .sort((emargementA, emargementB) => emargementB.debut - emargementA.debut);
-      detail = `<div class="pl-detail"><h3>${esc(agentSuivi.nom)} — ${mobilisations.length} créneau${mobilisations.length > 1 ? "x" : ""}, ${duree(mobilisations.reduce((total, mobilisation) => total + heures(mobilisation.c), 0))} prévues${emargements ? `, ${duree(ems.reduce((total, emargement) => total + heuresE(emargement), 0))} émargées` : ""}</h3>
+      detail = `<div class="pl-detail"><h3>${esc(agentSuivi.nom)} — ${mobilisations.length} créneau${mobilisations.length > 1 ? "x" : ""}, ${duree(mobilisations.reduce((total, mobilisation) => total + heures(mobilisation.c), 0))} prévues${etatPlanning.emargements ? `, ${duree(ems.reduce((total, emargement) => total + heuresE(emargement), 0))} émargées` : ""}</h3>
         ${
           mobilisations.length
-            ? `<table><thead><tr><th>Jour</th><th>Créneau</th><th>Fonction</th><th>Périmètre</th><th>Prévu</th>${emargements ? "<th>Émargé</th>" : ""}</tr></thead><tbody>
+            ? `<table><thead><tr><th>Jour</th><th>Créneau</th><th>Fonction</th><th>Périmètre</th><th>Prévu</th>${etatPlanning.emargements ? "<th>Émargé</th>" : ""}</tr></thead><tbody>
           ${mobilisations
             .map(({ a: affectation, c: creneau }) => {
               const perimetreAffecte = perimetreAffectation(affectation),
                 emargementsCouvrants = emargementsSur(agentSuivi.id, creneau);
               return `<tr${creneau.fin <= instantActuel ? "" : ` class="avenir"`}><td>${esc(jourLong(jourDuCreneau(creneau)))}</td><td>${esc(creneau.nom)} ${esc(plage(creneau))}</td><td>${esc(affectation.fonction)}</td>
             <td>${esc(resume(perimetreAffecte.perimetre))}</td><td>${duree(heures(creneau))}</td>
-            ${emargements ? `<td>${emargementsCouvrants.length ? emargementsCouvrants.map((emargement) => `${esc(plageE(emargement))} (${duree(heuresE(emargement))})`).join("<br>") : creneau.debut <= instantActuel ? `<span class="pastille manque">non émargé</span>` : ""}</td>` : ""}</tr>`;
+            ${etatPlanning.emargements ? `<td>${emargementsCouvrants.length ? emargementsCouvrants.map((emargement) => `${esc(plageE(emargement))} (${duree(heuresE(emargement))})`).join("<br>") : creneau.debut <= instantActuel ? `<span class="pastille manque">non émargé</span>` : ""}</td>` : ""}</tr>`;
             })
             .join("")}</tbody></table>`
             : `<p class="vide">Aucun créneau.</p>`
@@ -727,36 +748,39 @@
     }
     return `<section class="carte"><h2>Suivi individuel</h2>
       <p class="aide">Créneaux et heures prévus au planning, par agent ; heures émargées depuis les pages de saisie (« Je prends mon service »). « Effectués » compte les créneaux terminés. Cliquez sur un agent pour le détail.</p>
-      <table class="eq-table"><thead><tr><th>Agent</th><th>Créneaux (semaine affichée)</th><th>Heures prévues (semaine)</th>${emargements ? "<th>Heures émargées (semaine)</th>" : ""}<th>Créneaux effectués</th><th>Prochain créneau</th></tr></thead><tbody>${lignes}</tbody></table>
-      ${emargements ? `<p class="aide">L'émargement est un traitement de données personnelles sur les agents : à inscrire au registre des traitements, avec une durée de conservation, et à porter à la connaissance des agents.</p>` : ""}
+      <table class="eq-table"><thead><tr><th>Agent</th><th>Créneaux (semaine affichée)</th><th>Heures prévues (semaine)</th>${etatPlanning.emargements ? "<th>Heures émargées (semaine)</th>" : ""}<th>Créneaux effectués</th><th>Prochain créneau</th></tr></thead><tbody>${lignes}</tbody></table>
+      ${etatPlanning.emargements ? `<p class="aide">L'émargement est un traitement de données personnelles sur les agents : à inscrire au registre des traitements, avec une durée de conservation, et à porter à la connaissance des agents.</p>` : ""}
       ${detail}</section>`;
   }
 
   function carteReglages() {
-    const copieReglages = reglagesEdites || {
-      ...JSON.parse(JSON.stringify(reglages)),
-      fonctions: reglages.fonctions.map((reglageFonction) => ({ ...reglageFonction, ancien: reglageFonction.nom })),
+    const copieReglages = etatPlanning.reglagesEdites || {
+      ...JSON.parse(JSON.stringify(etatPlanning.reglages)),
+      fonctions: etatPlanning.reglages.fonctions.map((reglageFonction) => ({
+        ...reglageFonction,
+        ancien: reglageFonction.nom,
+      })),
     };
-    reglagesEdites = copieReglages;
-    return `<section class="carte"><details id="pl-reglages"${reglagesOuverts ? " open" : ""}><summary><strong>Réglages : périmètres, fonctions et modèles de journée</strong></summary>
+    etatPlanning.reglagesEdites = copieReglages;
+    return `<section class="carte"><details id="pl-reglages"${etatPlanning.reglagesOuverts ? " open" : ""}><summary><strong>Réglages : périmètres, fonctions et modèles de journée</strong></summary>
       <div class="eq-lib" style="margin-top:8px">Périmètres définis selon</div>
       <p class="aide">Les critères proposés pour le périmètre de chaque agent sur un créneau (un établissement en fait partie s'il remplit chaque critère coché).</p>
       <div class="eq-criteres">${
         repartition
-          .criteres(referentiel, config)
+          .criteres(etatPlanning.referentiel, etatPlanning.config)
           .map(
             (critere) =>
-              `<span class="crit">${esc(repartition.libelleCritere(referentiel, critere))}<button type="button" data-crit-retirer="${esc(critere)}" title="Retirer ce critère" aria-label="Retirer ${esc(repartition.libelleCritere(referentiel, critere))}">×</button></span>`,
+              `<span class="crit">${esc(repartition.libelleCritere(etatPlanning.referentiel, critere))}<button type="button" data-crit-retirer="${esc(critere)}" title="Retirer ce critère" aria-label="Retirer ${esc(repartition.libelleCritere(etatPlanning.referentiel, critere))}">×</button></span>`,
           )
           .join("") || `<span class="vide">aucun critère : chaque agent couvre tous les établissements</span>`
       }
         ${(() => {
-          const criteresAjoutables = repartition.criteresAjoutables(referentiel, config);
+          const criteresAjoutables = repartition.criteresAjoutables(etatPlanning.referentiel, etatPlanning.config);
           return criteresAjoutables.length
-            ? `<select id="pl-crit-ajouter" aria-label="Ajouter un critère"><option value="">+ critère…</option>${criteresAjoutables.map((critere) => `<option value="${esc(critere)}">${esc(repartition.libelleCritere(referentiel, critere))} (${referentiel.valeurs[critere].length})</option>`).join("")}</select>`
+            ? `<select id="pl-crit-ajouter" aria-label="Ajouter un critère"><option value="">+ critère…</option>${criteresAjoutables.map((critere) => `<option value="${esc(critere)}">${esc(repartition.libelleCritere(etatPlanning.referentiel, critere))} (${etatPlanning.referentiel.valeurs[critere].length})</option>`).join("")}</select>`
             : "";
         })()}</div>
-      ${referentiel.absent ? `<p class="avert">Le référentiel « ${esc(referentiel.table)} » est introuvable : terminez l'installation.</p>` : ""}
+      ${etatPlanning.referentiel.absent ? `<p class="avert">Le référentiel « ${esc(etatPlanning.referentiel.table)} » est introuvable : terminez l'installation.</p>` : ""}
       <div class="eq-lib" style="margin-top:14px">Fonctions : lignes du tableau</div>
       <p class="aide">Une ligne par fonction, dans cet ordre (↑ ↓). « Ligne affichée » : la fonction a sa ligne dans le tableau. « Saisit » : les agents de cette fonction ont une page de saisie (cochée d'office dans Équipe › Pages de saisie) et comptent pour la couverture des créneaux. Renommer une fonction met à jour le planning.</p>
       ${copieReglages.fonctions
@@ -811,17 +835,17 @@
     ]
       .map(
         ([nomVue, libelle]) =>
-          `<button type="button" data-vue="${nomVue}" aria-pressed="${vue === nomVue}"${vue === nomVue ? ' class="on"' : ""}>${libelle}</button>`,
+          `<button type="button" data-vue="${nomVue}" aria-pressed="${etatPlanning.vue === nomVue}"${etatPlanning.vue === nomVue ? ' class="on"' : ""}>${libelle}</button>`,
       )
       .join("")}</span>`;
   function quitterGrille() {
-    if (!grille || !nombreModifications()) return true;
+    if (!etatPlanning.grille || !nombreModifications()) return true;
     return confirm("Des cases de la grille sont modifiées et pas enregistrées. Les abandonner ?");
   }
   function changerVue(nouvelleVue) {
-    if (nouvelleVue === vue || (nouvelleVue !== "grille" && !quitterGrille())) return;
-    vue = nouvelleVue;
-    grille = null;
+    if (nouvelleVue === etatPlanning.vue || (nouvelleVue !== "grille" && !quitterGrille())) return;
+    etatPlanning.vue = nouvelleVue;
+    etatPlanning.grille = null;
     Outils.stockage.ecrire("socle-v2-planning-vue", nouvelleVue);
     dessiner();
   }
@@ -830,17 +854,18 @@
     const pris = new Set(),
       codes = new Map(),
       noms = [
-        ...reglages.fonctions.map((reglageFonction) => reglageFonction.nom),
+        ...etatPlanning.reglages.fonctions.map((reglageFonction) => reglageFonction.nom),
         ...new Set(
-          planning.affectations
+          etatPlanning.planning.affectations
             .map((affectation) => affectation.fonction)
             .filter(
               (nomFonction) =>
-                nomFonction && !reglages.fonctions.some((reglageFonction) => reglageFonction.nom === nomFonction),
+                nomFonction &&
+                !etatPlanning.reglages.fonctions.some((reglageFonction) => reglageFonction.nom === nomFonction),
             ),
         ),
       ];
-    reglages.fonctions.forEach((reglageFonction) => {
+    etatPlanning.reglages.fonctions.forEach((reglageFonction) => {
       if (reglageFonction.code && !pris.has(reglageFonction.code)) {
         pris.add(reglageFonction.code);
         codes.set(reglageFonction.nom, reglageFonction.code);
@@ -877,7 +902,7 @@
   function colonnesGrille() {
     const colonnesAffichees = [];
     [...Array(7)]
-      .map((_, i) => plusJours(lundi, i))
+      .map((_, i) => plusJours(etatPlanning.lundi, i))
       .forEach((iso) => {
         const creneauxDuJour = creneauxDu(iso);
         if (!creneauxDuJour.length) colonnesAffichees.push({ iso, vide: true });
@@ -886,14 +911,14 @@
     return colonnesAffichees;
   }
   function preparerGrille() {
-    if (grille && grille.lundi === lundi) return;
+    if (etatPlanning.grille && etatPlanning.grille.lundi === etatPlanning.lundi) return;
     const cases = new Map(),
       ids = new Set(
         colonnesGrille()
           .filter((colonne) => colonne.cr)
           .map((colonne) => colonne.cr.id),
       );
-    planning.affectations
+    etatPlanning.planning.affectations
       .filter((affectation) => ids.has(affectation.creneau))
       .forEach((affectation) =>
         cases.set(cleCase(affectation.agent, affectation.creneau), {
@@ -903,34 +928,34 @@
         }),
       );
     const pref = Outils.stockage.lireJSON("socle-v2-planning-grille", {});
-    grille = {
-      lundi,
+    etatPlanning.grille = {
+      lundi: etatPlanning.lundi,
       cases,
       orig: new Map([...cases].map(([k, caseGrille]) => [k, { ...caseGrille, ch: [...caseGrille.ch] }])),
       sel: { r: 0, c: 0, ar: 0, ac: 0 },
       filtre: "",
       message: "",
-      equipe: (grille && grille.equipe) || pref.equipe || "",
-      fonction: (grille && grille.fonction) || pref.fonction || "",
-      tri: (grille && grille.tri) || pref.tri || "nom",
+      equipe: (etatPlanning.grille && etatPlanning.grille.equipe) || pref.equipe || "",
+      fonction: (etatPlanning.grille && etatPlanning.grille.fonction) || pref.fonction || "",
+      tri: (etatPlanning.grille && etatPlanning.grille.tri) || pref.tri || "nom",
     };
   }
   const memoriserGrille = () => {
     Outils.stockage.ecrireJSON("socle-v2-planning-grille", {
-      equipe: grille.equipe,
-      fonction: grille.fonction,
-      tri: grille.tri,
+      equipe: etatPlanning.grille.equipe,
+      fonction: etatPlanning.grille.fonction,
+      tri: etatPlanning.grille.tri,
     });
   };
   const SANS = "\u0000"; // filtre « sans équipe » / « sans fonction »
   const equipesConnues = () =>
-    [...new Set(agents.map((agent) => agent.equipe).filter(Boolean))].sort((equipeA, equipeB) =>
+    [...new Set(etatPlanning.agents.map((agent) => agent.equipe).filter(Boolean))].sort((equipeA, equipeB) =>
       equipeA.localeCompare(equipeB, "fr", { numeric: true }),
     );
   // titre de groupe d'un agent selon le tri (null : pas de groupes)
   function groupeGrille(agent) {
-    if (grille.tri === "equipe") return agent.equipe || "Sans équipe";
-    if (grille.tri === "fonction") return agent.fonction || "Sans fonction habituelle";
+    if (etatPlanning.grille.tri === "equipe") return agent.equipe || "Sans équipe";
+    if (etatPlanning.grille.tri === "fonction") return agent.fonction || "Sans fonction habituelle";
     return null;
   }
   const memeCase = (caseA, caseB) =>
@@ -941,9 +966,9 @@
       toutChamp(caseA.ch) === toutChamp(caseB.ch) &&
       (toutChamp(caseA.ch) || caseA.ch.join() === caseB.ch.join()));
   function nombreModifications() {
-    if (!grille) return 0;
-    const cles = new Set([...grille.cases.keys(), ...grille.orig.keys()]);
-    return [...cles].filter((k) => !memeCase(grille.cases.get(k), grille.orig.get(k))).length;
+    if (!etatPlanning.grille) return 0;
+    const cles = new Set([...etatPlanning.grille.cases.keys(), ...etatPlanning.grille.orig.keys()]);
+    return [...cles].filter((k) => !memeCase(etatPlanning.grille.cases.get(k), etatPlanning.grille.orig.get(k))).length;
   }
   function lignesGrille() {
     const ids = new Set(
@@ -952,19 +977,19 @@
         .map((colonne) => colonne.cr.id),
     );
     const presents = new Set(
-      planning.affectations
+      etatPlanning.planning.affectations
         .filter((affectation) => ids.has(affectation.creneau))
         .map((affectation) => affectation.agent),
     );
-    const mots = String(grille.filtre || "")
+    const mots = String(etatPlanning.grille.filtre || "")
         .split(/\s+/)
         .map((mot) => Socle.normaliser(mot))
         .filter(Boolean),
-      grilleActive = grille;
+      grilleActive = etatPlanning.grille;
     const vise = (valeur, filtre) => !filtre || (filtre === SANS ? !valeur : valeur === filtre);
     const nombreCases = (agent) => [...ids].filter((id) => grilleActive.cases.has(cleCase(agent.id, id))).length;
     const rang = (nomFonction) => {
-      const i = reglages.fonctions.findIndex((reglageFonction) => reglageFonction.nom === nomFonction);
+      const i = etatPlanning.reglages.fonctions.findIndex((reglageFonction) => reglageFonction.nom === nomFonction);
       return nomFonction ? (i < 0 ? 99 : i) : 999;
     };
     const cmp =
@@ -975,7 +1000,7 @@
         fonction: (agentA, agentB) => rang(agentA.fonction) - rang(agentB.fonction),
         mobilise: (agentA, agentB) => nombreCases(agentB) - nombreCases(agentA),
       }[grilleActive.tri] || (() => 0);
-    return agents
+    return etatPlanning.agents
       .filter((agent) => agent.actif || presents.has(agent.id))
       .filter((agent) => vise(agent.equipe, grilleActive.equipe) && vise(agent.fonction, grilleActive.fonction))
       .filter((agent) => mots.every((mot) => Socle.normaliser(`${agent.nom} ${agent.equipe}`).includes(mot)))
@@ -986,15 +1011,15 @@
     const colonnesAffichees = colonnesGrille(),
       lignes = lignesGrille(),
       codes = codesFonctions(),
-      grilleActive = grille;
+      grilleActive = etatPlanning.grille;
     const bornesSelection = {
       r1: Math.min(grilleActive.sel.r, grilleActive.sel.ar),
       r2: Math.max(grilleActive.sel.r, grilleActive.sel.ar),
       c1: Math.min(grilleActive.sel.c, grilleActive.sel.ac),
       c2: Math.max(grilleActive.sel.c, grilleActive.sel.ac),
     };
-    const premierJour = dateDe(lundi),
-      dernierJour = dateDe(plusJours(lundi, 6));
+    const premierJour = dateDe(etatPlanning.lundi),
+      dernierJour = dateDe(plusJours(etatPlanning.lundi, 6));
     const titre = `Semaine du ${premierJour.getDate()}${premierJour.getMonth() !== dernierJour.getMonth() ? ` ${MOIS[premierJour.getMonth()]}` : ""} au ${dernierJour.getDate()} ${MOIS[dernierJour.getMonth()]} ${dernierJour.getFullYear()}`;
     const parJour = [];
     colonnesAffichees.forEach((colonne) => {
@@ -1003,7 +1028,7 @@
       else parJour.push({ iso: colonne.iso, n: 1, vide: colonne.vide });
     });
     const fonctionsSaisie = new Set(
-      reglages.fonctions
+      etatPlanning.reglages.fonctions
         .filter((reglageFonction) => reglageFonction.saisie)
         .map((reglageFonction) => reglageFonction.nom),
     );
@@ -1047,7 +1072,7 @@
                 code = caseGrille ? codes.get(caseGrille.f) || "?" : "",
                 champsTexte = caseGrille && !toutChamp(caseGrille.ch) ? caseGrille.ch.join("+") : "";
               const rang = caseGrille
-                ? reglages.fonctions.findIndex((reglageFonction) => reglageFonction.nom === caseGrille.f)
+                ? etatPlanning.reglages.fonctions.findIndex((reglageFonction) => reglageFonction.nom === caseGrille.f)
                 : -1;
               return `<td><button type="button" class="pg-c${caseGrille ? ` pg-f${rang < 0 ? 9 : Math.min(rang, 8)}` : ""}${choisi ? " sel" : ""}${modif ? " modif" : ""}" data-r="${indexLigne}" data-c="${indexColonne}" tabindex="${indexLigne === grilleActive.sel.r && indexColonne === grilleActive.sel.c ? 0 : -1}"
         aria-label="${esc(`${agent.nom}, ${jourCourt(colonne.iso)} ${colonne.cr.nom} : ${caseGrille ? `${caseGrille.f}, ${champsTexte || "EN et ESR"}` : "non mobilisé"}`)}"><span>${esc(code)}</span><small>${esc(champsTexte)}</small></button></td>`;
@@ -1060,7 +1085,7 @@
     const totaux = colonnesAffichees
       .map((colonne) => {
         if (colonne.vide) return `<td class="pg-sans"></td>`;
-        const casesColonne = agents
+        const casesColonne = etatPlanning.agents
             .map((agent) => grilleActive.cases.get(cleCase(agent.id, colonne.cr.id)))
             .filter(Boolean),
           nombre = casesColonne.length,
@@ -1112,7 +1137,9 @@
         <span class="aide">Remplir la sélection :</span>
         ${[...codes]
           .map(([nomFonction, k]) => {
-            const rang = reglages.fonctions.findIndex((reglageFonction) => reglageFonction.nom === nomFonction);
+            const rang = etatPlanning.reglages.fonctions.findIndex(
+              (reglageFonction) => reglageFonction.nom === nomFonction,
+            );
             return `<button type="button" class="pg-b pg-f${rang < 0 ? 9 : Math.min(rang, 8)}" data-pg-fonction="${esc(nomFonction)}" title="${esc(nomFonction)} (touche${k.length > 1 ? "s" : ""} ${k.split("").join(" puis ")})">${esc(k)} · ${esc(nomFonction)}</button>`;
           })
           .join("")}
@@ -1139,7 +1166,9 @@
     sectionGrille.innerHTML = contenuGrille();
     lierGrille();
     if (focus) {
-      const bouton = sectionGrille.querySelector(`.pg-c[data-r="${grille.sel.r}"][data-c="${grille.sel.c}"]`);
+      const bouton = sectionGrille.querySelector(
+        `.pg-c[data-r="${etatPlanning.grille.sel.r}"][data-c="${etatPlanning.grille.sel.c}"]`,
+      );
       if (bouton) bouton.focus({ preventScroll: false });
     }
   }
@@ -1147,20 +1176,20 @@
   function lierNav() {
     const semaine = (lundiChoisi) => {
       if (!quitterGrille()) return;
-      lundi = lundiChoisi;
-      grille = null;
+      etatPlanning.lundi = lundiChoisi;
+      etatPlanning.grille = null;
       dessiner();
     };
-    $("pl-prec").addEventListener("click", () => semaine(plusJours(lundi, -7)));
-    $("pl-suiv").addEventListener("click", () => semaine(plusJours(lundi, 7)));
+    $("pl-prec").addEventListener("click", () => semaine(plusJours(etatPlanning.lundi, -7)));
+    $("pl-suiv").addEventListener("click", () => semaine(plusJours(etatPlanning.lundi, 7)));
     $("pl-auj").addEventListener("click", () => semaine(lundiDe(aujourdhui())));
     $("pl-ouvrir-reglages").addEventListener("click", () => {
       const details = $("pl-reglages");
       details.open = true;
-      reglagesOuverts = true;
+      etatPlanning.reglagesOuverts = true;
       details.scrollIntoView({ block: "start" });
     });
-    racine
+    etatPlanning.racine
       .querySelectorAll("[data-vue]")
       .forEach((bouton) => bouton.addEventListener("click", () => changerVue(bouton.dataset.vue)));
   }
@@ -1172,7 +1201,7 @@
     const colonnesAffichees = colonnesGrille(),
       lignes = lignesGrille(),
       codes = codesFonctions(),
-      grilleActive = grille;
+      grilleActive = etatPlanning.grille;
     const bornes = () => ({
       r1: Math.min(grilleActive.sel.r, grilleActive.sel.ar),
       r2: Math.max(grilleActive.sel.r, grilleActive.sel.ar),
@@ -1265,11 +1294,11 @@
         )
       )
         return;
-      vue = "fonction";
-      grille = null;
+      etatPlanning.vue = "fonction";
+      etatPlanning.grille = null;
       ouvrirCellule(
         colonneGrille.iso,
-        caseGrille ? caseGrille.f : (reglages.fonctions[0] || {}).nom || "(sans fonction)",
+        caseGrille ? caseGrille.f : (etatPlanning.reglages.fonctions[0] || {}).nom || "(sans fonction)",
       );
     });
     table.addEventListener("keydown", (evenement) => {
@@ -1446,28 +1475,28 @@
     });
     $("pg-annuler").addEventListener("click", () => {
       const filtreActuel = grilleActive.filtre;
-      grille.lundi = null;
+      etatPlanning.grille.lundi = null;
       preparerGrille();
-      grille.filtre = filtreActuel;
-      grille.message = "Modifications annulées.";
+      etatPlanning.grille.filtre = filtreActuel;
+      etatPlanning.grille.message = "Modifications annulées.";
       redessinerGrille(false);
     });
     $("pg-enregistrer").addEventListener("click", enregistrerGrille);
     sectionGrille.querySelectorAll("[data-pg-jour]").forEach((bouton) =>
       bouton.addEventListener("click", () => {
         if (quitterGrille()) {
-          vue = "fonction";
-          grille = null;
+          etatPlanning.vue = "fonction";
+          etatPlanning.grille = null;
           ouvrirJour(bouton.dataset.pgJour);
         }
       }),
     );
   }
   async function enregistrerGrille() {
-    const grilleActive = grille,
+    const grilleActive = etatPlanning.grille,
       cles = new Set([...grilleActive.cases.keys(), ...grilleActive.orig.keys()]),
       actionsGrist = [],
-      parId = new Map(planning.creneaux.map((creneau) => [creneau.id, creneau]));
+      parId = new Map(etatPlanning.planning.creneaux.map((creneau) => [creneau.id, creneau]));
     let ajouts = 0,
       changes = 0,
       retraits = 0;
@@ -1517,15 +1546,15 @@
     try {
       $("pg-enregistrer").disabled = true;
       await actions(actionsGrist);
-      planning = await Socle.lirePlanning(general);
-      emargements = await Socle.lireEmargements(general);
+      etatPlanning.planning = await Socle.lirePlanning(etatPlanning.general);
+      etatPlanning.emargements = await Socle.lireEmargements(etatPlanning.general);
       const selection = grilleActive.sel,
         filtre = grilleActive.filtre;
-      grille.lundi = null;
+      etatPlanning.grille.lundi = null;
       preparerGrille();
-      grille.sel = selection;
-      grille.filtre = filtre;
-      grille.message = actionsGrist.length
+      etatPlanning.grille.sel = selection;
+      etatPlanning.grille.filtre = filtre;
+      etatPlanning.grille.message = actionsGrist.length
         ? `Enregistré : ${ajouts} mobilisation(s) ajoutée(s), ${changes} modifiée(s), ${retraits} retirée(s).`
         : "Aucun changement.";
       dessiner();
@@ -1537,21 +1566,21 @@
 
   /* ---------- Événements ---------- */
   function lier() {
-    racine
+    etatPlanning.racine
       .querySelectorAll("[data-cellule]")
       .forEach((bouton) =>
         bouton.addEventListener("click", () => ouvrirCellule(bouton.dataset.cellule, bouton.dataset.fonction)),
       );
-    racine
+    etatPlanning.racine
       .querySelectorAll("[data-jour]")
       .forEach((bouton) => bouton.addEventListener("click", () => ouvrirJour(bouton.dataset.jour)));
-    if (vue !== "grille") lierNav(); // vue Grille : lierGrille() s'en charge à chaque rendu de la grille
+    if (etatPlanning.vue !== "grille") lierNav(); // vue Grille : lierGrille() s'en charge à chaque rendu de la grille
     if ($("pl-appliquer-modeles")) $("pl-appliquer-modeles").addEventListener("click", appliquerModeles);
     if ($("pl-copier")) $("pl-copier").addEventListener("click", copierSemaine);
-    if (vue === "grille") lierGrille();
-    racine.querySelectorAll("[data-suivi]").forEach((ligne) => {
+    if (etatPlanning.vue === "grille") lierGrille();
+    etatPlanning.racine.querySelectorAll("[data-suivi]").forEach((ligne) => {
       const basculer = () => {
-        suivi = suivi === +ligne.dataset.suivi ? null : +ligne.dataset.suivi;
+        etatPlanning.suivi = etatPlanning.suivi === +ligne.dataset.suivi ? null : +ligne.dataset.suivi;
         dessiner();
       };
       ligne.addEventListener("click", basculer);
@@ -1559,10 +1588,10 @@
         if (evenement.key === "Enter") basculer();
       });
     });
-    racine
+    etatPlanning.racine
       .querySelectorAll("[data-clore]")
       .forEach((bouton) => bouton.addEventListener("click", () => clore(+bouton.dataset.clore)));
-    if (edition) edition.mode === "jour" ? lierJour() : lierCellule();
+    if (etatPlanning.edition) etatPlanning.edition.mode === "jour" ? lierJour() : lierCellule();
     lierReglages();
     lierCriteres();
   }
@@ -1572,17 +1601,17 @@
   };
   function ouvrirCellule(iso, fonction) {
     const ids = new Set(creneauxDu(iso).map((creneau) => creneau.id));
-    const lignes = planning.affectations
+    const lignes = etatPlanning.planning.affectations
       .filter((affectation) => ids.has(affectation.creneau) && (affectation.fonction || "(sans fonction)") === fonction)
       .map((affectation) => ({
         id: affectation.id,
         creneau: affectation.creneau,
         agent: affectation.agent,
-        perimetre: repartition.perimetreObjet(referentiel, affectation.perimetre),
+        perimetre: repartition.perimetreObjet(etatPlanning.referentiel, affectation.perimetre),
         champ: Socle.champsDe(affectation),
         note: affectation.note,
       }));
-    edition = {
+    etatPlanning.edition = {
       mode: "cellule",
       jour: iso,
       fonction,
@@ -1608,29 +1637,29 @@
     if (!creneaux.length) {
       const finDeSemaine = [0, 6].includes(dateDe(iso).getDay()),
         modele =
-          reglages.modeles.find((modeleCandidat) =>
+          etatPlanning.reglages.modeles.find((modeleCandidat) =>
             Socle.normaliser(modeleCandidat.nom).includes(finDeSemaine ? "week" : "semaine"),
-          ) || reglages.modeles[0];
+          ) || etatPlanning.reglages.modeles[0];
       (modele ? modele.creneaux : [{ nom: "Journée", debut: "09:00", fin: "18:00" }]).forEach((creneau) =>
         creneaux.push({ id: null, nom: creneau.nom, debut: creneau.debut, fin: creneau.fin, note: "", suppr: false }),
       );
     }
-    edition = { mode: "jour", jour: iso, creneaux };
+    etatPlanning.edition = { mode: "jour", jour: iso, creneaux };
     dessiner();
     versEdition();
   }
   function lierCellule() {
-    const editionCellule = edition,
+    const editionCellule = etatPlanning.edition,
       zone = $("pl-edition");
     $("pl-fermer").addEventListener("click", () => {
-      edition = null;
+      etatPlanning.edition = null;
       dessiner();
     });
     if (!$("pl-enregistrer")) return;
     const ajouter = (agentId, cId) => {
       if (editionCellule.lignes.some((ligne) => ligne.creneau === cId && ligne.agent === agentId)) return;
       if (
-        planning.affectations.some(
+        etatPlanning.planning.affectations.some(
           (affectation) =>
             affectation.creneau === cId &&
             affectation.agent === agentId &&
@@ -1638,7 +1667,7 @@
         )
       )
         return;
-      const creneau = planning.creneaux.find((candidat) => candidat.id === cId);
+      const creneau = etatPlanning.planning.creneaux.find((candidat) => candidat.id === cId);
       const instantCreneau = creneau ? creneau.debut : Date.now() / 1000;
       editionCellule.lignes.push({
         id: null,
@@ -1786,7 +1815,7 @@
     $("pl-enregistrer").addEventListener("click", enregistrerCellule);
   }
   function lierJour() {
-    const editionJour = edition,
+    const editionJour = etatPlanning.edition,
       zone = $("pl-edition");
     zone.addEventListener("input", (evenement) => {
       const ligneCreneau = evenement.target.closest("[data-cr]");
@@ -1810,7 +1839,7 @@
     });
     if ($("pl-modele-jour"))
       $("pl-modele-jour").addEventListener("change", (evenement) => {
-        const modele = reglages.modeles[+evenement.target.value];
+        const modele = etatPlanning.reglages.modeles[+evenement.target.value];
         if (!modele) return;
         const deja = new Set(
           editionJour.creneaux.filter((creneau) => !creneau.suppr).map((creneau) => Socle.normaliser(creneau.nom)),
@@ -1831,7 +1860,7 @@
         versEdition();
       });
     $("pl-fermer").addEventListener("click", () => {
-      edition = null;
+      etatPlanning.edition = null;
       dessiner();
     });
     $("pl-enregistrer").addEventListener("click", enregistrerJour);
@@ -1841,36 +1870,41 @@
     if (listeCriteres)
       listeCriteres.addEventListener("change", async () => {
         if (!listeCriteres.value) return;
-        await changerCriteres([...repartition.criteres(referentiel, config), listeCriteres.value]);
+        await changerCriteres([
+          ...repartition.criteres(etatPlanning.referentiel, etatPlanning.config),
+          listeCriteres.value,
+        ]);
       });
-    racine.querySelectorAll("[data-crit-retirer]").forEach((bouton) =>
+    etatPlanning.racine.querySelectorAll("[data-crit-retirer]").forEach((bouton) =>
       bouton.addEventListener("click", async () => {
         const critere = bouton.dataset.critRetirer;
         if (
           !confirm(
-            `Ne plus proposer le critère « ${repartition.libelleCritere(referentiel, critere)} » ? Les périmètres déjà enregistrés sur le planning restent inchangés.`,
+            `Ne plus proposer le critère « ${repartition.libelleCritere(etatPlanning.referentiel, critere)} » ? Les périmètres déjà enregistrés sur le planning restent inchangés.`,
           )
         )
           return;
-        await changerCriteres(repartition.criteres(referentiel, config).filter((k) => k !== critere));
+        await changerCriteres(
+          repartition.criteres(etatPlanning.referentiel, etatPlanning.config).filter((k) => k !== critere),
+        );
       }),
     );
   }
   async function changerCriteres(liste) {
     try {
-      config = await repartition.enregistrerCriteres(config, liste);
+      etatPlanning.config = await repartition.enregistrerCriteres(etatPlanning.config, liste);
     } catch (erreur) {
       dire("pl-reg-statut", `Critères non enregistrés : ${erreur.message || erreur}`, true);
       return;
     }
-    reglagesOuverts = true;
+    etatPlanning.reglagesOuverts = true;
     dessiner();
   }
   function lierReglages() {
     const details = $("pl-reglages"),
-      copieReglages = reglagesEdites;
+      copieReglages = etatPlanning.reglagesEdites;
     details.addEventListener("toggle", () => {
-      reglagesOuverts = details.open;
+      etatPlanning.reglagesOuverts = details.open;
     });
     details.addEventListener("input", (evenement) => {
       const cible = evenement.target,
@@ -1949,8 +1983,8 @@
     if (actionsGrist.length) return Donnees.ecrire(actionsGrist);
   }
   async function recharger() {
-    planning = await Socle.lirePlanning(general);
-    emargements = await Socle.lireEmargements(general);
+    etatPlanning.planning = await Socle.lirePlanning(etatPlanning.general);
+    etatPlanning.emargements = await Socle.lireEmargements(etatPlanning.general);
     dessiner();
   }
 
@@ -1965,7 +1999,7 @@
     Modifie_le: maintenant(),
   });
   async function enregistrerCellule() {
-    const editionCellule = edition,
+    const editionCellule = etatPlanning.edition,
       avant = new Map(editionCellule.origine.map((ligne) => [ligne.id, ligne])),
       gardes = new Set(editionCellule.lignes.filter((ligne) => ligne.id).map((ligne) => ligne.id));
     const actionsGrist = [
@@ -1991,7 +2025,7 @@
     ];
     try {
       await actions(actionsGrist);
-      edition = null;
+      etatPlanning.edition = null;
       await recharger();
       dire(
         "pl-statut",
@@ -2005,11 +2039,11 @@
   }
   // Service resté ouvert : clos à la fin de son créneau (ou 8 h après le début, à défaut de créneau)
   async function clore(id) {
-    const emargement = (emargements || []).find((candidat) => candidat.id === id);
+    const emargement = (etatPlanning.emargements || []).find((candidat) => candidat.id === id);
     if (!emargement) return;
     const creneau =
-      planning.creneaux.find((candidat) => candidat.id === emargement.creneau) ||
-      planning.creneaux.find(
+      etatPlanning.planning.creneaux.find((candidat) => candidat.id === emargement.creneau) ||
+      etatPlanning.planning.creneaux.find(
         (candidat) =>
           affectationsDe(candidat.id).some((affectation) => affectation.agent === emargement.agent) &&
           candidat.debut <= emargement.debut + 3600 &&
@@ -2028,7 +2062,7 @@
           },
         ],
       ]);
-      emargements = await Socle.lireEmargements(general);
+      etatPlanning.emargements = await Socle.lireEmargements(etatPlanning.general);
       dessiner();
       dire("pl-statut", "Service clos.");
     } catch (erreur) {
@@ -2036,7 +2070,7 @@
     }
   }
   async function enregistrerJour() {
-    const editionJour = edition,
+    const editionJour = etatPlanning.edition,
       garder = editionJour.creneaux.filter((creneau) => !creneau.suppr),
       suppr = editionJour.creneaux.filter((creneau) => creneau.suppr && creneau.id);
     const vide = garder.find((creneau) => !creneau.nom.trim() || !creneau.debut || !creneau.fin);
@@ -2081,7 +2115,7 @@
     ];
     try {
       await actions(actionsGrist);
-      edition = null;
+      etatPlanning.edition = null;
       await recharger();
       dire("pl-statut", `Créneaux du ${jourLong(editionJour.jour)} enregistrés.`);
     } catch (erreur) {
@@ -2090,10 +2124,10 @@
   }
   async function appliquerModeles() {
     const actionsGrist = [];
-    racine.querySelectorAll("[data-modele-jour]").forEach((selecteur) => {
+    etatPlanning.racine.querySelectorAll("[data-modele-jour]").forEach((selecteur) => {
       if (selecteur.value === "") return;
       const iso = selecteur.dataset.modeleJour,
-        modele = reglages.modeles[+selecteur.value],
+        modele = etatPlanning.reglages.modeles[+selecteur.value],
         deja = new Set(creneauxDu(iso).map((creneau) => Socle.normaliser(creneau.nom)));
       for (const creneau of modele.creneaux) {
         if (!creneau.nom || deja.has(Socle.normaliser(creneau.nom))) continue;
@@ -2119,7 +2153,9 @@
     }
   }
   async function copierSemaine() {
-    const jours = [...Array(7)].map((_, i) => plusJours(lundi, i)).filter((iso) => !creneauxDu(iso).length);
+    const jours = [...Array(7)]
+      .map((_, i) => plusJours(etatPlanning.lundi, i))
+      .filter((iso) => !creneauxDu(iso).length);
     const sources = jours.flatMap((iso) => creneauxDu(plusJours(iso, -7)).map((creneau) => ({ c: creneau, iso })));
     if (!sources.length) {
       dire("pl-statut", "Rien à copier : la semaine précédente n'a pas de créneau sur les jours encore vides.", true);
@@ -2170,14 +2206,14 @@
     }
   }
   async function enregistrerReglages() {
-    const copieReglages = reglagesEdites;
+    const copieReglages = etatPlanning.reglagesEdites;
     const renommages = copieReglages.fonctions
       .filter(
         (reglageFonction) =>
           reglageFonction.ancien && reglageFonction.nom.trim() && reglageFonction.ancien !== reglageFonction.nom.trim(),
       )
       .map((reglageFonction) => [reglageFonction.ancien, reglageFonction.nom.trim()]);
-    const supprimees = reglages.fonctions
+    const supprimees = etatPlanning.reglages.fonctions
       .map((reglageFonction) => reglageFonction.nom)
       .filter(
         (nomFonction) => !copieReglages.fonctions.some((reglageFonction) => reglageFonction.ancien === nomFonction),
@@ -2214,8 +2250,8 @@
     }
     const utilisees = supprimees.filter(
       (nomFonction) =>
-        planning.affectations.some((affectation) => affectation.fonction === nomFonction) ||
-        agents.some((agent) => agent.fonction === nomFonction),
+        etatPlanning.planning.affectations.some((affectation) => affectation.fonction === nomFonction) ||
+        etatPlanning.agents.some((agent) => agent.fonction === nomFonction),
     );
     if (
       utilisees.length &&
@@ -2230,12 +2266,12 @@
         actionsGrist = [];
       // renommage reporté sur les fiches et sur le planning
       for (const [ancien, nouveau] of renommages) {
-        agents
+        etatPlanning.agents
           .filter((agent) => agent.fonction === ancien)
           .forEach((agent) =>
             actionsGrist.push(["UpdateRecord", nomsTables().agents, agent.id, { Fonction: nouveau }]),
           );
-        planning.affectations
+        etatPlanning.planning.affectations
           .filter((affectation) => affectation.fonction === ancien)
           .forEach((affectation) =>
             actionsGrist.push(["UpdateRecord", nomsTables().affectations, affectation.id, { Fonction: nouveau }]),
@@ -2257,10 +2293,10 @@
           { widgetOptions: JSON.stringify({ ...options, choices: JSON.parse(choix).choices }) },
         ]);
       }
-      await actions([Socle.actionConfig(config, "planning", copieReglages), ...actionsGrist]);
+      await actions([Socle.actionConfig(etatPlanning.config, "planning", copieReglages), ...actionsGrist]);
       await charger();
-      reglagesEdites = null;
-      reglagesOuverts = true;
+      etatPlanning.reglagesEdites = null;
+      etatPlanning.reglagesOuverts = true;
       dessiner();
       dire(
         "pl-reg-statut",
@@ -2272,7 +2308,7 @@
   }
   async function creerTables() {
     const meta = await Socle.lireMeta(),
-      plan = Socle.planInstallation(meta, config);
+      plan = Socle.planInstallation(meta, etatPlanning.config);
     const noms = [nomsTables().agents, nomsTables().creneaux, nomsTables().affectations, nomsTables().emargements];
     const etapes = plan.etapes.filter(
       (etape) =>
@@ -2290,16 +2326,16 @@
   }
 
   async function afficher() {
-    racine = $("planning");
-    racine.innerHTML = `<div class="bandeau info">Lecture du planning…</div>`;
+    etatPlanning.racine = $("planning");
+    etatPlanning.racine.innerHTML = `<div class="bandeau info">Lecture du planning…</div>`;
     try {
       await charger();
     } catch (erreur) {
-      racine.innerHTML = `<div class="bandeau alerte">Lecture impossible : ${esc(erreur.message || erreur)}</div>`;
+      etatPlanning.racine.innerHTML = `<div class="bandeau alerte">Lecture impossible : ${esc(erreur.message || erreur)}</div>`;
       return;
     }
-    if (!lundi) lundi = lundiDe(aujourdhui());
-    edition = null;
+    if (!etatPlanning.lundi) etatPlanning.lundi = lundiDe(aujourdhui());
+    etatPlanning.edition = null;
     dessiner();
   }
   window.OngletPlanning = { afficher };
