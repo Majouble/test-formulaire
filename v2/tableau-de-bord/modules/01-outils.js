@@ -1,5 +1,6 @@
 /* PRISME — tableau de bord, module 01/15 : Outils : textes riches, infobulles.
    Publie sur tableauDeBord : segs, svgRich, norm, nf, fmtNum, EMPTY, rich, plain, TIP_SEP, SERIES, MAX_SERIES.
+   Utilise (tableauDeBord.) : .
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 
 TableauDeBord.modules["outils"] = function (tableauDeBord) {

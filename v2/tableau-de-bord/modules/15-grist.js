@@ -1,7 +1,5 @@
 /* PRISME — tableau de bord, module 15/15 : Branchement Grist : structure du document, colonnes, démarrage.
-   Utilise (tableauDeBord.) : accessLevel, colLabels, colTypes, columnIds, columns, config, configLoaded, contexte,
-     defaultConfig, diagError, diagSource, docMeta, kindCache, labelOf, mainTable, records, refCache, render,
-     saveConfig, typeOf.
+   Utilise (tableauDeBord.) : contexte, defaultConfig, generation, labelOf, refCache, render, saveConfig, typeOf.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 
 TableauDeBord.modules["grist"] = function (tableauDeBord) {
@@ -18,6 +16,15 @@ TableauDeBord.modules["grist"] = function (tableauDeBord) {
       const C = await Donnees.lire("_grist_Tables_column");
       tableauDeBord.docMeta = { T, C };
       tableauDeBord.mainTable = tableId;
+      try {
+        if (window.Socle && window.Socle.lireConfig) {
+          const g = window.Socle.general(await window.Socle.lireConfig());
+          if (Array.isArray(g.retour_normale) && g.retour_normale.length)
+            tableauDeBord.retourNormale = g.retour_normale;
+        }
+      } catch (_) {
+        /* RAS seul */
+      }
       const types = {},
         labels = {},
         order = [];
@@ -79,6 +86,7 @@ TableauDeBord.modules["grist"] = function (tableauDeBord) {
   });
   async function recevoir(rows) {
     tableauDeBord.records = rows || [];
+    tableauDeBord.generation++;
     const meta = await loadMeta();
     tableauDeBord.diagSource =
       tableauDeBord.contexte.mode === "edition" ? "table " + tableauDeBord.contexte.table : "widget";

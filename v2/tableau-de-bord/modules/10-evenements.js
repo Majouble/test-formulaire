@@ -1,12 +1,13 @@
 /* PRISME — tableau de bord, module 10/15 : Événements : clics, saisies, glisser-déposer, atelier.
    État posé sur tableauDeBord : dragFrom, resizeTimer.
    Publie sur tableauDeBord : ouvrirFenetre, renderStudio, downloadCsv.
-   Utilise (tableauDeBord.) : CFG_TABLE, CHART_TYPES, TIP_SEP, aCoordonnees, aggregate, baseRows, blockEditor, cellRatio,
-     cibleDe, colDeBloc, columns, config, configLoaded, copyForWord, coverInfo, crossData, detailOpen, downloadPng,
-     editing, ensureRefs, expectCells, exportWord, fenetre, fileSafe, inSrc, isBool, isCover, isDate, isNumCol,
-     keyLabel, labelOf, logicOf, mainTable, measureText, newId, ongletSt, passAll, plain, quick, racine,
-     readCfgTable, refColumns, refNorm, remapBlockCols, render, renderGlobal, rich, rowHead, saveConfig, scopeHost,
-     selId, showMsg, studio, tableDeBloc, triggerDownload, valeursColonnes.
+   Utilise (tableauDeBord.) : CFG_TABLE, CHART_TYPES, PREFIXE_REF, SRC_EPISODES, TIP_SEP, aCoordonnees, aggregate,
+     arreterLecture, basculerLecture, baseRows, blockEditor, categoriesEleves, cellRatio, choisirZone, cibleDe,
+     colDeBloc, colonnesEpisodes, columns, copyForWord, coverInfo, crossData, detailOpen, downloadPng, ensureRefs,
+     etatAnim, expectCells, exportWord, exporterAnimation, fileSafe, inSrc, isBool, isCover, isDate, isNumCol, keyLabel,
+     labelOf, logicOf, mainTable, measureText, newId, passAll, plain, quick, racine, readCfgTable, refColumns, refNorm,
+     reglagesEleves, remapBlockCols, render, renderGlobal, rich, rowHead, saveConfig, scopeHost, showMsg, studio,
+     tableDeBloc, triggerDownload, valeursColonnes.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 
 TableauDeBord.modules["evenements"] = function (tableauDeBord) {
@@ -38,8 +39,88 @@ TableauDeBord.modules["evenements"] = function (tableauDeBord) {
 
   tableauDeBord.racine.addEventListener("change", (e) => {
     const t = e.target;
+    if (t.classList && t.classList.contains("anim-curseur")) return;
+    if (t.classList && t.classList.contains("anim-vitesse")) {
+      // vitesse choisie par le lecteur, pour cette page
+      const cle = t.closest("[data-anim]").dataset.anim,
+        e2 = tableauDeBord.etatAnim(cle),
+        enLecture = !!e2.minuteur;
+      e2.vitesse = Number(t.value);
+      if (enLecture) {
+        tableauDeBord.arreterLecture(cle);
+        tableauDeBord.basculerLecture(cle);
+      }
+      return;
+    }
     if (t.id === "dashName") {
       tableauDeBord.config.name = t.value.trim() || "Tableau de bord";
+      commit();
+      return;
+    }
+    if (t.dataset && t.dataset.couleur !== undefined) {
+      // couleur choisie pour une valeur d'un graphique
+      const b = tableauDeBord.config.blocks[Number(t.dataset.b)],
+        c = (b.couleurs = b.couleurs || {});
+      c.valeurs = { ...(c.valeurs || {}), [t.dataset.couleur]: t.value };
+      commit();
+      return;
+    }
+    if (t.dataset && t.dataset.epgroupe !== undefined) {
+      // regroupement d'une qualification
+      const ep = { ...(tableauDeBord.config.episodes || {}) },
+        g = { ...(ep.groupes || {}) },
+        v = t.value.trim();
+      if (v && v !== t.dataset.epgroupe) g[t.dataset.epgroupe] = v;
+      else delete g[t.dataset.epgroupe];
+      if (Object.keys(g).length) ep.groupes = g;
+      else delete ep.groupes;
+      if (Object.keys(ep).length) tableauDeBord.config.episodes = ep;
+      else delete tableauDeBord.config.episodes;
+      commit();
+      return;
+    }
+    if (t.dataset && t.dataset.elq !== undefined) {
+      // élèves concernés : qualification comptée ou non
+      const b = tableauDeBord.config.blocks[Number(t.dataset.b)],
+        toutes = tableauDeBord.inSrc(b, () => tableauDeBord.categoriesEleves(b, tableauDeBord.reglagesEleves(b)));
+      const l = new Set(b.eleves && b.eleves.qualifs ? b.eleves.qualifs : toutes);
+      t.checked ? l.add(t.dataset.elq) : l.delete(t.dataset.elq);
+      b.eleves = { ...(b.eleves || {}) };
+      if (toutes.every((q) => l.has(q))) delete b.eleves.qualifs;
+      else b.eleves.qualifs = toutes.filter((q) => l.has(q));
+      commit();
+      return;
+    }
+    if (t.dataset && t.dataset.epcol !== undefined) {
+      // colonne reprise dans les sources calculées
+      const ep = { ...(tableauDeBord.config.episodes || {}) },
+        l = new Set(ep.colonnes || []);
+      t.checked ? l.add(t.dataset.epcol) : l.delete(t.dataset.epcol);
+      const ordre = [
+        ...tableauDeBord.columns.map((c) => c.id),
+        ...tableauDeBord.refColumns(tableauDeBord.colonnesEpisodes().ref).map((c) => tableauDeBord.PREFIXE_REF + c.id),
+      ];
+      if (l.size) ep.colonnes = ordre.filter((id) => l.has(id));
+      else delete ep.colonnes;
+      if (Object.keys(ep).length) tableauDeBord.config.episodes = ep;
+      else delete tableauDeBord.config.episodes;
+      commit();
+      return;
+    }
+    if (t.dataset && t.dataset.ep) {
+      // durées de qualification : colonnes, classes
+      const ep = { ...(tableauDeBord.config.episodes || {}) };
+      if (t.dataset.ep === "bornes") {
+        const n = t.value
+          .split(/[^0-9]+/)
+          .map(Number)
+          .filter((x) => x >= 1);
+        if (n.length) ep.bornes = n;
+        else delete ep.bornes;
+      } else if (t.value) ep[t.dataset.ep] = t.value;
+      else delete ep[t.dataset.ep];
+      if (Object.keys(ep).length) tableauDeBord.config.episodes = ep;
+      else delete tableauDeBord.config.episodes;
       commit();
       return;
     }
@@ -67,6 +148,14 @@ TableauDeBord.modules["evenements"] = function (tableauDeBord) {
       const b = tableauDeBord.config.blocks[Number(t.dataset.b)];
       const v = t.type === "checkbox" ? t.checked : t.type === "number" ? Number(t.value) : t.value;
       setPath(b, t.dataset.k, v);
+      if (t.dataset.k === "anim.actif" && v && (b.view || "both") === "both") b.view = "chart";
+      if (t.dataset.k === "eleves.mesure") {
+        delete b.eleves.unite;
+        if (!v) delete b.eleves.mesure;
+      }
+      if (t.dataset.k === "eleves.categorie" || t.dataset.k === "eleves.entite") delete b.eleves.qualifs;
+      if (/^eleves\.(mot|entite|categorie|valeur|zone|agg)/.test(t.dataset.k) && !String(v).trim())
+        delete b.eleves[t.dataset.k.slice(7)];
       if (t.dataset.k === "source") {
         const oldSrc = t.dataset.prev || null;
         if (!v) delete b.source;
@@ -183,6 +272,20 @@ TableauDeBord.modules["evenements"] = function (tableauDeBord) {
     if (!t) return;
     const act = t.dataset.act,
       i = Number(t.dataset.b);
+    if (act === "el-france") {
+      const z = t.closest(".chart") && t.closest(".chart").querySelector("[data-anim]");
+      if (z) tableauDeBord.choisirZone(z.dataset.anim, null);
+      return;
+    }
+    if (act === "anim-lecture") {
+      const z = t.closest("[data-anim]");
+      if (z) tableauDeBord.basculerLecture(z.dataset.anim);
+      return;
+    }
+    if (act === "anim-mp4" || act === "anim-gif") {
+      tableauDeBord.exporterAnimation(tableauDeBord.config.blocks[i], i, act === "anim-mp4" ? "mp4" : "gif", t);
+      return;
+    }
     if (act === "clrdetail") {
       delete tableauDeBord.config.blocks[i].detailCols;
       commit();
@@ -190,6 +293,17 @@ TableauDeBord.modules["evenements"] = function (tableauDeBord) {
     }
     if (act === "autodesc") {
       delete tableauDeBord.config.blocks[i].desc;
+      commit();
+      return;
+    }
+    if (act === "coulreset") {
+      delete tableauDeBord.config.blocks[i].couleurs;
+      commit();
+      return;
+    }
+    if (act === "coulsuppr") {
+      const c = tableauDeBord.config.blocks[i].couleurs;
+      if (c && c.valeurs) delete c.valeurs[t.dataset.v];
       commit();
       return;
     }
@@ -295,9 +409,13 @@ TableauDeBord.modules["evenements"] = function (tableauDeBord) {
     pie: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5V8l4 3.8"/></svg>`,
     map: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4l4-1.5 4 1.5 4-1.5v9.5l-4 1.5-4-1.5-4 1.5z"/><path d="M6 2.5v9.5M10 4v9.5"/></svg>`,
     points: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="1.6"/><circle cx="11" cy="5" r="2.2"/><circle cx="8" cy="11" r="1.2"/></svg>`,
+    gantt: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2v12"/><path d="M4 4h5M7 8h6M5 12h4"/></svg>`,
+    eleves: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3.5"/><circle cx="11.5" cy="10.5" r="2"/><path d="M2 14h12"/></svg>`,
+    durees: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>`,
   };
   function genreBloc(b) {
     if (b.type === "tile") return { icone: ICONES.tile, nom: "Chiffre clé" };
+    if (b.chart === "gantt" && (b.view || "both") === "chart") return { icone: ICONES.gantt, nom: "Frise des durées" };
     if ((b.view || "both") === "table") return { icone: ICONES.table, nom: "Tableau" };
     const c = b.chart || "barh";
     return {
@@ -351,10 +469,84 @@ TableauDeBord.modules["evenements"] = function (tableauDeBord) {
       nom: "Carte des établissements",
       desc: "Un point par établissement, taille selon la valeur.",
     },
+    {
+      cle: "eleves",
+      icone: ICONES.eleves,
+      nom: "Élèves concernés",
+      desc: "Carte à cercles, compteur et carrés des élèves des établissements touchés, animés jour par jour.",
+    },
+    {
+      cle: "fusion",
+      icone: ICONES.eleves,
+      nom: "Établissements et élèves concernés",
+      desc: "Carte à camemberts des établissements, tableau de barres par qualification (établissements et élèves), deux histogrammes.",
+    },
+    {
+      cle: "etablissements",
+      icone: ICONES.eleves,
+      nom: "Établissements concernés",
+      desc: "La même vue en nombre d'établissements : 1 carré = 1 établissement, détail par qualification.",
+    },
+    {
+      cle: "frise",
+      icone: ICONES.gantt,
+      nom: "Frise des durées (Gantt)",
+      desc: "Une ligne par établissement, une barre par période de qualification.",
+    },
+    {
+      cle: "durees",
+      icone: ICONES.durees,
+      nom: "Typologie des durées",
+      desc: "Épisodes de qualification par classe de durée (1 jour, 2 à 3 jours…).",
+    },
   ];
+  // Frise et typologie des durées : sur la source calculée des épisodes (colonnes reconnues), sinon sur la table du widget
+  function blocDurees(cle, id) {
+    const c = tableauDeBord.colonnesEpisodes();
+    if (!c.ok)
+      tableauDeBord.showMsg(
+        "warn",
+        "Colonnes de l'établissement, de la qualification ou de la date non reconnues : le bloc lit la table du widget. Choisissez ces colonnes dans les réglages du tableau de bord (« Durées de qualification »), puis la source « Épisodes de qualification ».",
+      );
+    const src = c.ok ? { source: tableauDeBord.SRC_EPISODES } : {};
+    if (cle === "frise")
+      return {
+        id,
+        type: "cross",
+        title: "Durée des qualifications",
+        ...src,
+        measure: c.ok ? { agg: "sum", col: "Duree" } : { agg: "count" },
+        rows: { col: c.ok ? "Etablissement" : c.etab, grain: "jour" },
+        cols: { col: c.ok ? "Qualification" : c.qualif, grain: "jour" },
+        colSort: "choices",
+        conds: [],
+        view: "chart",
+        chart: "gantt",
+        sort: "value",
+        top: 20,
+        ...(c.ok ? {} : { frise: { debut: c.faits || c.cree } }),
+      };
+    return {
+      id,
+      type: "cross",
+      title: "Épisodes par classe de durée",
+      ...src,
+      measure: { agg: "count" },
+      rows: { col: c.ok ? "Qualification" : c.qualif, grain: "jour" },
+      cols: { col: c.ok ? "Classe_duree" : "", grain: "jour" },
+      colSort: "choices",
+      conds: [],
+      view: "both",
+      chart: "barh",
+      stack: "stack",
+      sort: "value",
+      top: 0,
+    };
+  }
   function creerBloc(cle) {
     const id = tableauDeBord.newId();
-    if (cle === "tile")
+    if (cle === "frise" || cle === "durees") tableauDeBord.config.blocks.push(blocDurees(cle, id));
+    else if (cle === "tile")
       tableauDeBord.config.blocks.push({
         id,
         type: "tile",
@@ -376,7 +568,7 @@ TableauDeBord.modules["evenements"] = function (tableauDeBord) {
       const col =
         cle === "line" || cle === "barv"
           ? (date || choix).id
-          : cle === "map"
+          : cle === "map" || cle === "eleves" || cle === "etablissements" || cle === "fusion"
             ? (geo || choix).id
             : cle === "points"
               ? (etab || choix).id
@@ -389,13 +581,31 @@ TableauDeBord.modules["evenements"] = function (tableauDeBord) {
         rows: { col: col || "", grain: "jour" },
         cols: { col: "", grain: "jour" },
         conds: [],
-        view: cle === "table" ? "table" : ["map", "points", "pie"].includes(cle) ? "chart" : "both",
+        view:
+          cle === "table"
+            ? "table"
+            : ["map", "points", "pie", "eleves", "etablissements", "fusion"].includes(cle)
+              ? "chart"
+              : "both",
         sort: cle === "line" || cle === "barv" ? "label" : "value",
         top: cle === "pie" ? 6 : 20,
       };
       if (cle !== "table") b.chart = cle;
       if (cle === "map" && geo) b.rows.grain = /acad/i.test(geo.id) ? "aca_norm" : "dep_norm";
-      if (cle === "map" || cle === "points") b.top = 0;
+      if (cle === "etablissements" || cle === "fusion") {
+        b.chart = "eleves";
+        b.eleves = { mesure: cle };
+      }
+      if (cle === "eleves" || cle === "etablissements" || cle === "fusion") {
+        // lignes : l'académie ; colonnes : la date des faits, par jour
+        const ce = tableauDeBord.colonnesEpisodes(),
+          aca = tableauDeBord.columns.find((c) => /^academie$/i.test(c.id)) || geo;
+        b.rows = { col: aca ? aca.id : "", grain: aca && !/acad/i.test(aca.id) ? "dep_norm" : "aca_norm" };
+        b.cols = { col: ce.faits || ce.cree || (date || {}).id || "", grain: "jour" };
+        b.view = "chart";
+        b.top = 0;
+      }
+      if (["map", "points", "eleves", "etablissements", "fusion"].includes(cle)) b.top = 0;
       b.title = `${(MODELES.find((m) => m.cle === cle) || {}).nom || "Bloc"}${col ? ` — ${tableauDeBord.plain(tableauDeBord.labelOf(col))}` : ""}`;
       tableauDeBord.config.blocks.push(b);
     }

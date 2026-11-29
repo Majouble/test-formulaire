@@ -1,12 +1,14 @@
 /* PRISME — tableau de bord, module 08/15 : Rendu des blocs : chiffres clés, tableaux croisés, réglages.
    Publie sur tableauDeBord : showMsg, scopeHost, logicOf, renderGlobal, blockEditor, baseRows, attachedTo, cardParts,
-     renderTile, crossData, expectCells, renderCross, opt, fmtPct, cellRatio, withRatio.
-   Utilise (tableauDeBord.) : ADDITIVE, AGGS, CFG_TABLE, CHART_TYPES, DATE_PRECS, EMPTY, GEO_GRAINS, GEO_T, LABEL_MODES,
-     LOGIC_MODES, MAX_SERIES, NO_VALUE, OPS, REL_KINDS, SERIES, STACK_MODES, aggregate, autoDesc, blockDesc,
-     choixGrist, columns, condText, condsText, config, coverNote, dashName, detailOpen, drillCell, fenetre, fmtNum,
-     hasTime, inSrc, isCover, isDate, isMainSrc, keyLabel, keysOf, labelOf, logicError, logicTree, mainTable,
-     mapEditor, measureText, missingColsNote, nf, passAll, plain, pointsEditor, quickPass, rangColonne, records,
-     refColumns, refList, refNorm, refStateText, refTables, renderChart, rich, rowHead, shareUnit, srcNote, studio,
+     renderTile, crossData, expectCells, renderCross, opt, fmtPct, cellRatio, withRatio, colOptions.
+   Utilise (tableauDeBord.) : ADDITIVE, AGGS, CFG_TABLE, CHART_TYPES, COLONNES_CALCULEES, COLONNES_COPIEES, DATE_PRECS,
+     EMPTY, GEO_GRAINS, GEO_T, LABEL_MODES, LOGIC_MODES, MAX_SERIES, NO_VALUE, OPS, PREFIXE_REF, REL_KINDS, SERIES,
+     SRC_DUREES, SRC_EPISODES, STACK_MODES, VIRTUELLES, aggregate, autoDesc, blockDesc, chartSpec, choixGrist,
+     colonnesEpisodes, columns, condText, condsText, config, couleurChoix, couleurDe, coverNote, curSrc, dashName,
+     detailOpen, drillCell, elevesEditor, estVirtuelle, fenetre, fmtNum, friseEditor, hasTime, hexOf, inSrc, isCover,
+     isDate, isMainSrc, isNumCol, keyLabel, keysOf, labelOf, logicError, logicTree, mainTable, mapEditor, measureText,
+     missingColsNote, nf, nomSource, passAll, plain, pointsEditor, quickPass, rangColonne, records, refColumns, refList,
+     refNorm, refStateText, refTables, renderChart, rich, rowHead, shareUnit, sourcesBlocs, srcNote, studio, tableDeBloc,
      tileNumbers, topOf, valeursColonnes.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 
@@ -26,6 +28,7 @@ TableauDeBord.modules["rendu"] = function (tableauDeBord) {
     crossData,
     expectCells,
     renderCross,
+    colOptions,
   });
   // =============================================================================
   // Rendu
@@ -128,7 +131,7 @@ TableauDeBord.modules["rendu"] = function (tableauDeBord) {
                   : prec === "datetime"
                     ? `<input type="datetime-local" data-scope="${scope}" data-ci="${i}" data-f="val" value="${esc(String(c.val || "").slice(0, 16))}">`
                     : `<input type="date" data-scope="${scope}" data-ci="${i}" data-f="val" value="${esc(String(c.val || "").slice(0, 10))}">`)
-              : `<input type="text" list="${dl}" data-scope="${scope}" data-ci="${i}" data-f="val" value="${esc(c.val ?? "")}" placeholder="${c.op === "in" ? "valeur 1 ; valeur 2" : "valeur"}">
+              : `<input type="text" list="${dl}"${c.op === "in" ? ' data-separateur=";"' : ""} data-scope="${scope}" data-ci="${i}" data-f="val" value="${esc(c.val ?? "")}" placeholder="${c.op === "in" ? "valeur 1 ; valeur 2" : "valeur"}">
          <datalist id="${dl}">${valueSuggestions(c.col)
            .map((v) => `<option value="${esc(v)}">`)
            .join("")}</datalist>`;
@@ -193,6 +196,7 @@ TableauDeBord.modules["rendu"] = function (tableauDeBord) {
           (tableauDeBord.config.wordTiles || {}).deltaColor || "color",
         )}</select>
       </div>
+      ${reglagesDurees()}
       <h2>Filtres rapides proposés aux lecteurs</h2>
       <div class="desc">Ils apparaissent en haut du tableau de bord, hors mode modification. Chaque lecteur filtre pour lui-même, sans changer le tableau de bord des autres.</div>
       <div class="chips" style="margin:6px 0 4px">${(tableauDeBord.config.quickFilters || []).map((c, k) => `<span class="chip">${esc(tableauDeBord.plain(tableauDeBord.labelOf(c)))}${tableauDeBord.isDate(c) ? " (période)" : ""} <button class="ghost" data-act="delqf" data-k="${k}" aria-label="Retirer ce filtre rapide">✕</button></span>`).join("") || `<span class="hint">Aucun filtre rapide pour l'instant.</span>`}</div>
@@ -215,6 +219,121 @@ TableauDeBord.modules["rendu"] = function (tableauDeBord) {
     $("globalBox").innerHTML = `${vue}<div class="edit-only card">${reglages}</div>`;
   }
 
+  // Regroupements de qualifications (config.episodes.groupes : qualification -> groupe) : une case par qualification
+  function groupesEditeur(auto) {
+    const g = (tableauDeBord.config.episodes || {}).groupes || {},
+      E = window.EpisodesQualification;
+    const qs =
+      auto.qualif && E
+        ? tableauDeBord.choixGrist(tableauDeBord.mainTable, auto.qualif).filter((q) => !E.estRAS(q))
+        : [];
+    if (!qs.length) return "";
+    const noms = [...new Set(Object.values(g).filter(Boolean))];
+    const n = Object.keys(g).filter((q) => qs.includes(q)).length;
+    return `<details data-detailbox="__ep-groupes" ${tableauDeBord.detailOpen.has("__ep-groupes") ? "open" : ""} style="margin-bottom:12px"><summary><span class="sub">Regroupements de qualifications</span>
+      <span class="hint">${n ? `${n} qualification(s) regroupée(s) : ${esc(noms.join(", "))}` : "aucun : chaque qualification forme sa propre série"}</span></summary>
+      <datalist id="ep-groupes">${noms.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+      <div style="display:grid;grid-template-columns:max-content max-content;gap:4px 10px;align-items:center;margin-top:6px">
+        ${qs.map((q) => `<span>${esc(q)}</span><input type="text" list="ep-groupes" data-epgroupe="${esc(q)}" value="${esc(g[q] || "")}" placeholder="${esc(q)}" style="width:220px">`).join("")}</div>
+      <p class="hint">Donnez le même nom de groupe à plusieurs qualifications (par exemple « Blocage » pour Blocage, Blocage partiel et Tentative de blocage) : elles forment une seule série, et des jours consécutifs de l'une puis de l'autre un seul épisode. Case vide : la qualification garde son nom. Le groupe prend le rang de gravité et la couleur de sa qualification la plus grave. S'applique aux deux sources calculées (frise, typologie, durées).</p></details>`;
+  }
+  // Réglage « Couleurs » d'un graphique : une case de couleur par série (ou par part d'un anneau), une teinte pour les cartes
+  const versHex = (c) => {
+    const h = tableauDeBord.hexOf(c).toLowerCase();
+    return "#" + (h.length === 3 ? h.replace(/./g, (x) => x + x) : h);
+  };
+  function couleursEditor(b, i) {
+    if (b.chart === "eleves") return ""; // couleurs des qualifications dans Grist
+    const c = b.couleurs || {},
+      carte = b.chart === "map" || b.chart === "points";
+    const effacer =
+      (c.valeurs && Object.keys(c.valeurs).length) || c.teinte || c.grist !== undefined
+        ? `<button class="ghost" data-act="coulreset" data-b="${i}" title="Revenir aux couleurs automatiques">Couleurs automatiques</button>`
+        : "";
+    if (carte)
+      return `<div class="row"><span class="lbl">Couleurs</span><label>Teinte <input type="color" data-b="${i}" data-k="couleurs.teinte" value="${esc(c.teinte || "#3987e5")}"></label>
+      <span class="hint">Les classes vont du clair (peu) au foncé (beaucoup).</span>${effacer}</div>`;
+    const d = tableauDeBord.crossData(b);
+    let col = null,
+      entrees = [];
+    if (b.chart === "gantt") {
+      col = d.cc;
+      entrees = d.cc
+        ? d.colKeys.map((k) => ({ k, nom: tableauDeBord.keyLabel(d.cc, k, d.cg), coul: d.colorOf.get(k) }))
+        : [];
+    } else {
+      const spec = tableauDeBord.chartSpec(b, d, d.rowKeys.slice(0, tableauDeBord.topOf(b)));
+      if (spec.error) return "";
+      if (spec.type === "pie") {
+        col = d.rc;
+        entrees = spec.cats.map((x, j) => ({ k: x.key, nom: x.label, coul: spec.series[0].colors[j] }));
+      } else {
+        col = spec.swap ? d.rc : d.cc;
+        entrees = spec.series.map((x) => ({ k: x.key, nom: x.name, coul: x.color }));
+      }
+    }
+    if ((!d.cc && b.chart !== "pie") || !entrees.length)
+      entrees = [
+        { k: "__serie", nom: "Couleur du graphique", coul: tableauDeBord.couleurDe(b, null, "__serie", "var(--s1)") },
+      ];
+    entrees = entrees.filter((x) => x.k !== "__autres").slice(0, 40);
+    const choix =
+      col && d.colKeys.concat(d.rowKeys).some((k) => tableauDeBord.couleurChoix(tableauDeBord.tableDeBloc(b), col, k));
+    return `<div class="row" style="align-items:flex-start"><span class="lbl">Couleurs</span><div style="flex:1">
+      <div class="chips">${entrees
+        .map(
+          (
+            x,
+          ) => `<label class="chip" style="display:inline-flex;gap:4px;align-items:center"><input type="color" data-b="${i}" data-couleur="${esc(x.k)}" value="${versHex(x.coul)}" style="width:28px;height:20px;padding:0;border:0;background:none">
+        ${tableauDeBord.rich(x.nom)}${c.valeurs && c.valeurs[x.k] ? ` <button class="ghost" data-act="coulsuppr" data-b="${i}" data-v="${esc(x.k)}" title="Couleur automatique pour cette valeur" aria-label="Couleur automatique pour ${esc(tableauDeBord.plain(x.nom))}">✕</button>` : ""}</label>`,
+        )
+        .join("")}</div>
+      <p class="hint">${choix ? `<label><input type="checkbox" data-b="${i}" data-k="couleurs.grist" ${(c.grist ?? b.chart === "gantt") ? "checked" : ""}> Reprendre les couleurs des choix de Grist</label> · ` : ""}Une couleur choisie s'applique à l'écran, à l'image et dans Word. ${effacer}</p></div></div>`;
+  }
+  // Réglages des sources calculées (épisodes, durées) : colonnes lues dans la table du widget, bornes des classes de durée
+  function reglagesDurees() {
+    const reg = tableauDeBord.config.episodes || {},
+      auto = tableauDeBord.colonnesEpisodes(),
+      detecte = tableauDeBord.colonnesEpisodes({}); // detecte : sans le réglage
+    const choix = (k, titre, filtre) =>
+      `<label>${titre} <select data-ep="${k}">${colOptions(reg[k] || "", { allowEmpty: true, emptyLabel: detecte[k] ? `${tableauDeBord.labelOf(detecte[k])} (automatique)` : "non reconnue — choisir…", filter: filtre })}</select></label>`;
+    const repSig = tableauDeBord.columns.filter(
+      (c) =>
+        !tableauDeBord.COLONNES_COPIEES.includes(c.id) &&
+        ![auto.etab, auto.qualif, auto.faits, auto.cree].includes(c.id) &&
+        !tableauDeBord.COLONNES_CALCULEES.test(c.id),
+    );
+    const refCols = auto.ref ? tableauDeBord.refColumns(auto.ref).filter((c) => !/^(id|manualSort)$/.test(c.id)) : [];
+    const puce = (id, label) =>
+      `<label class="chip" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" data-epcol="${esc(id)}" ${(reg.colonnes || []).includes(id) ? "checked" : ""}> ${esc(tableauDeBord.plain(label))}</label>`;
+    const bornes = (
+      reg.bornes ||
+      (window.EpisodesQualification && window.EpisodesQualification.BORNES_DEFAUT) ||
+      []
+    ).join(", ");
+    return `<h2>Durées de qualification</h2>
+      <div class="desc">Sources « ${esc(tableauDeBord.VIRTUELLES[tableauDeBord.SRC_EPISODES])} » et « ${esc(tableauDeBord.VIRTUELLES[tableauDeBord.SRC_DUREES])} », calculées à partir des signalements de la table du widget : seuls les jours avec un signalement comptent, chaque jour prend la qualification la plus grave de ses versions (ordre des choix dans Grist), « RAS » ne compte pas.</div>
+      <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px">
+        ${choix("etab", "Établissement", (c) => !tableauDeBord.isDate(c.id))}${choix("qualif", "Qualification", (c) => !tableauDeBord.isDate(c.id) && !tableauDeBord.isNumCol(c.id))}
+        ${choix("faits", "Date des faits", (c) => tableauDeBord.isDate(c.id))}${choix("cree", "Date de saisie", (c) => tableauDeBord.isDate(c.id))}
+        <label title="Nom de l'établissement dans les lignes, la frise et le détail ; à défaut (valeur vide), nom (commune)">Nom affiché <select data-ep="nom">${opt(
+          [
+            ["", "nom (commune) — automatique"],
+            ...repSig.map((c) => [c.id, c.label]),
+            ...refCols.map((c) => [tableauDeBord.PREFIXE_REF + c.id, `${c.label} (référentiel)`]),
+          ],
+          reg.nom || "",
+        )}</select></label>
+        <label title="Bornes des classes de durée, en jours : « 1, 3, 7, 14 » donne 1 jour, 2 à 3 jours, 4 à 7 jours, 8 à 14 jours, 15 jours et plus">Classes de durée <input type="text" data-ep="bornes" value="${esc(bornes)}" style="width:110px"></label>
+        <span class="hint">${auto.ok ? "Colonnes reconnues : sources disponibles pour les blocs." : "Choisissez au moins l'établissement, la qualification et une date."}</span>
+      </div>
+      ${groupesEditeur(auto)}
+      <details data-detailbox="__ep-colonnes" ${tableauDeBord.detailOpen.has("__ep-colonnes") ? "open" : ""} style="margin-bottom:12px"><summary><span class="sub">Colonnes reprises de la table du widget</span>
+        <span class="hint">${(reg.colonnes || []).length ? `${reg.colonnes.length} colonne(s) choisie(s) en plus de celles de l'établissement` : "celles de l'établissement (UAI, nom, commune, département, académie…) ; d'autres au choix, du référentiel aussi"}</span></summary>
+        <div class="chips" style="margin-top:6px"><span class="sub">Table des signalements :</span>${repSig.map((c) => puce(c.id, c.label)).join("")}</div>
+        ${refCols.length ? `<div class="chips" style="margin-top:6px"><span class="sub">Référentiel « ${esc(auto.ref)} » :</span>${refCols.map((c) => puce(tableauDeBord.PREFIXE_REF + c.id, c.label)).join("")}</div>` : ""}
+        <p class="hint">Chaque épisode et chaque établissement reçoivent la valeur de la version la plus récente de l'établissement (colonnes des signalements) ou celle de sa ligne du référentiel (suffixe « (référentiel) ») : à réserver aux colonnes qui décrivent l'établissement (sigle, type, circonscription, secteur…). Elles deviennent proposées en lignes, en colonnes, dans les conditions et le détail.</p></details>`;
+  }
   // Ordre personnalisé des colonnes d'un tableau croisé : flèches pour avancer ou reculer chaque colonne
   function ordreColonnesEditeur(b, i) {
     const vals = tableauDeBord.valeursColonnes(b),
@@ -315,6 +434,7 @@ TableauDeBord.modules["rendu"] = function (tableauDeBord) {
           : ""
       }</div>
     ${b.cols && b.cols.col && !tableauDeBord.isDate(b.cols.col) && b.colSort === "manual" ? ordreColonnesEditeur(b, i) : ""}
+    ${b.chart === "gantt" ? tableauDeBord.friseEditor(b, i) : ""}
 `;
     const crossVue =
       b.type !== "cross"
@@ -329,13 +449,7 @@ TableauDeBord.modules["rendu"] = function (tableauDeBord) {
         ],
         b.view || "both",
       )}</select>
-      <select data-b="${i}" data-k="sort">${opt(
-        [
-          ["value", "Tri par valeur décroissante"],
-          ["label", "Tri alphabétique ou chronologique"],
-        ],
-        b.sort || "value",
-      )}</select>
+      <select data-b="${i}" data-k="sort">${opt([["value", "Tri par valeur décroissante"], ["label", "Tri alphabétique ou chronologique"], ...(b.chart === "gantt" ? [["debut", "Frise : par date de début"]] : [])], b.sort || "value")}</select>
       <label title="Nombre de lignes du tableau et du graphique ; 0 = toutes">Lignes affichées <input type="number" min="0" style="width:70px" data-b="${i}" data-k="top" value="${b.top === 0 ? 0 : b.top || 20}"> <span class="hint">(0 = toutes)</span></label>
       <label><input type="checkbox" data-b="${i}" data-k="percent" ${b.percent ? "checked" : ""}> Afficher en % du total</label>
     </div>
@@ -346,7 +460,18 @@ TableauDeBord.modules["rendu"] = function (tableauDeBord) {
           ? tableauDeBord.mapEditor(b, i)
           : b.chart === "points"
             ? tableauDeBord.pointsEditor(b, i)
-            : `${b.cols && b.cols.col && (b.chart || "barh") !== "pie" ? `<select data-b="${i}" data-k="stack">${opt(tableauDeBord.STACK_MODES, b.stack || "stack")}</select>` : ""}
+            : b.chart === "eleves"
+              ? tableauDeBord.elevesEditor(b, i)
+              : b.chart === "gantt"
+                ? `<label>Dans Word <select data-b="${i}" data-k="wordChart">${opt(
+                    [
+                      ["native", "graphique modifiable (Word et Excel)"],
+                      ["image", "image"],
+                    ],
+                    b.wordChart || "native",
+                  )}</select></label>
+      <span class="hint">Période : réglage « Période », avec les lignes et les colonnes.</span>`
+                : `${b.cols && b.cols.col && (b.chart || "barh") !== "pie" ? `<select data-b="${i}" data-k="stack">${opt(tableauDeBord.STACK_MODES, b.stack || "stack")}</select>` : ""}
       ${
         b.cols && b.cols.col && (b.chart || "barh") !== "pie"
           ? `<select data-b="${i}" data-k="swap" title="Ce qui va en abscisse (ou en barres) et ce qui forme les séries (couleurs, courbes)">${opt(
@@ -367,7 +492,8 @@ TableauDeBord.modules["rendu"] = function (tableauDeBord) {
         b.wordChart || "native",
       )}</select></label>`
       }
-    </div>`;
+    </div>
+    ${(b.view || "both") !== "table" ? couleursEditor(b, i) : ""}`;
     const others =
       b.type !== "tile"
         ? []
@@ -410,11 +536,11 @@ TableauDeBord.modules["rendu"] = function (tableauDeBord) {
           : `<div class="row"><label><input type="checkbox" data-b="${i}" data-k="showShare" ${b.showShare ? "checked" : ""}> Afficher le pourcentage : même mesure avec les conditions du bloc ÷ même mesure sans elles</label>
       ${b.showShare ? `<label><input type="checkbox" data-b="${i}" data-k="shareMain" ${b.shareMain ? "checked" : ""}> Mettre le pourcentage en grand</label>` : ""}</div>`;
     const srcSel = `<div class="row"><span class="lbl">Source</span>
-      <select data-b="${i}" data-k="source" data-prev="${esc(tableauDeBord.isMainSrc(b) ? "" : b.source)}">${opt([["", `Table du widget${tableauDeBord.mainTable ? " (" + tableauDeBord.mainTable + ")" : ""}`], ...tableauDeBord.refTables().map((t) => [t, "Table " + t])], tableauDeBord.isMainSrc(b) ? "" : b.source)}</select>
+      <select data-b="${i}" data-k="source" data-prev="${esc(tableauDeBord.isMainSrc(b) ? "" : b.source)}">${opt([["", `Table du widget${tableauDeBord.mainTable ? " (" + tableauDeBord.mainTable + ")" : ""}`], ...tableauDeBord.sourcesBlocs(b).map((t) => [t, tableauDeBord.nomSource(t)])], tableauDeBord.isMainSrc(b) ? "" : b.source)}</select>
       <span class="hint">Les conditions et colonnes proposées sont celles de cette table. Filtres communs et rapides : appliqués quand la table a une colonne du même nom.</span></div>`;
     const nc = (b.conds || []).filter((c) => c.col).length;
     const resume = [
-      tableauDeBord.isMainSrc(b) ? "" : "table " + b.source,
+      tableauDeBord.isMainSrc(b) ? "" : tableauDeBord.nomSource(b.source).replace(/^Table/, "table"),
       tableauDeBord.plain(tableauDeBord.measureText(b.measure)),
       nc ? `${nc} condition${nc > 1 ? "s" : ""}` : "sans condition",
     ]
@@ -465,6 +591,7 @@ TableauDeBord.modules["rendu"] = function (tableauDeBord) {
   }
 
   function baseRows(except) {
+    if (tableauDeBord.estVirtuelle(tableauDeBord.curSrc)) return tableauDeBord.records.slice();
     return tableauDeBord.records.filter(
       (r) =>
         tableauDeBord.passAll(r, tableauDeBord.config.filters, tableauDeBord.config.filtersLogic) &&
@@ -688,7 +815,15 @@ TableauDeBord.modules["rendu"] = function (tableauDeBord) {
       );
       const ordered = [...all.entries()].sort((a, c) => c[1] - a[1] || a[0].localeCompare(c[0], "fr")).map((e) => e[0]);
       ordered.forEach((k, j) =>
-        colorOf.set(k, j < tableauDeBord.MAX_SERIES ? `var(${tableauDeBord.SERIES[j]})` : "var(--other)"),
+        colorOf.set(
+          k,
+          tableauDeBord.couleurDe(
+            b,
+            cc,
+            k,
+            j < tableauDeBord.MAX_SERIES ? `var(${tableauDeBord.SERIES[j]})` : "var(--other)",
+          ),
+        ),
       );
     }
     const expTotal = expected ? [...expected.values()].filter((v) => !isNaN(v)).reduce((a, v) => a + v, 0) : NaN;

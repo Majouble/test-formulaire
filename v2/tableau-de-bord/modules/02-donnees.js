@@ -3,7 +3,7 @@
      kindCache.
    Publie sur tableauDeBord : toJsDate, dayOf, minuteOf, dateLabel, textOf, keysOf, choixGrist, rangColonne,
      valeursColonnes, keyLabel, typeOf, isDate, isNumCol, isBool, labelOf, hasTime, DATE_PRECS.
-   Utilise (tableauDeBord.) : EMPTY, GEO_T, docMeta, geoT, isMainSrc, mainTable, nf.
+   Utilise (tableauDeBord.) : EMPTY, GEO_T, calculVirtuel, docMeta, estVirtuelle, geoT, isMainSrc, mainTable, nf.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 
 TableauDeBord.modules["donnees"] = function (tableauDeBord) {
@@ -180,6 +180,10 @@ TableauDeBord.modules["donnees"] = function (tableauDeBord) {
   }
   // Choix d'une colonne Choice / ChoiceList, dans l'ordre réglé dans Grist (table du bloc)
   function choixGrist(table, col) {
+    if (tableauDeBord.estVirtuelle(table)) {
+      const v = tableauDeBord.calculVirtuel();
+      return (v && v.choix[col]) || [];
+    }
     if (!tableauDeBord.docMeta || !table || !col) return [];
     const { T, C } = tableauDeBord.docMeta,
       ref = T.id[T.tableId.indexOf(table)];

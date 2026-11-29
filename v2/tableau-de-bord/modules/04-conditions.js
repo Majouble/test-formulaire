@@ -1,7 +1,8 @@
 /* PRISME — tableau de bord, module 04/15 : Conditions (filtres des blocs) et mesures (nombre, somme, moyenne…).
    Publie sur tableauDeBord : logicTree, passAll, condsText, condText, OPS, NO_VALUE, colMissing, REL_KINDS, hasRelConds,
-     LOGIC_MODES, logicError, AGGS, ADDITIVE, isCover.
-   Utilise (tableauDeBord.) : columnIds, config, dateLabel, dayOf, hasTime, isDate, keysOf, labelOf, minuteOf, norm, numOf.
+     LOGIC_MODES, logicError, AGGS, ADDITIVE, isCover, shiftDay.
+   Utilise (tableauDeBord.) : columnIds, config, dateLabel, dayOf, hasTime, isDate, keysOf, labelOf, minuteOf, norm,
+     numOf.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 
 TableauDeBord.modules["conditions"] = function (tableauDeBord) {
@@ -324,5 +325,6 @@ TableauDeBord.modules["conditions"] = function (tableauDeBord) {
     AGGS,
     ADDITIVE,
     isCover,
+    shiftDay,
   });
 };

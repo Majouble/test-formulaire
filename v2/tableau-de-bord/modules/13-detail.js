@@ -2,9 +2,9 @@
    État posé sur tableauDeBord : drillState, lastDrillFocus.
    Publie sur tableauDeBord : drillRows, openDrill, renderDrill, drillCsv, drillFilter, drillPt, drillAttr, drillCell.
    Utilise (tableauDeBord.) : EMPTY, GEO_T, PIE_MAX, baseRows, closeQuick, columns, config, coverInfo, crossData,
-     dateLabel, dayOf, downloadCsv, editing, fileSafe, fmtPct, isCover, isDate, isMainSrc, isNumCol, keyLabel,
-     keysOf, labelOf, measureText, numOf, passAll, plain, quick, racine, records, render, rich, showMsg, textOf,
-     toJsDate, triggerDownload, typeOf.
+     dateLabel, dayOf, downloadCsv, editing, fileSafe, fmtPct, isCover, isDate, isMainSrc, isNumCol, keyLabel, keysOf,
+     labelOf, measureText, numOf, passAll, plain, quick, racine, records, render, rich, showMsg, textOf, toJsDate,
+     triggerDownload, typeOf.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 
 TableauDeBord.modules["detail"] = function (tableauDeBord) {
