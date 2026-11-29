@@ -11,15 +11,15 @@
    ===================================================================== */
 (function () {
   "use strict";
-  const refId = (v) =>
-    typeof v === "number"
-      ? v
-      : v && typeof v === "object" && "rowId" in v
-        ? v.rowId
-        : Array.isArray(v) && v[0] === "R"
-          ? v[2]
+  const refId = (valeur) =>
+    typeof valeur === "number"
+      ? valeur
+      : valeur && typeof valeur === "object" && "rowId" in valeur
+        ? valeur.rowId
+        : Array.isArray(valeur) && valeur[0] === "R"
+          ? valeur[2]
           : null;
-  const liste = (v) => (Array.isArray(v) ? v.slice(v[0] === "L" ? 1 : 0) : []);
+  const liste = (valeur) => (Array.isArray(valeur) ? valeur.slice(valeur[0] === "L" ? 1 : 0) : []);
 
   async function chercher(meta, table, ids, opts = {}) {
     const cherche = ids instanceof Set ? ids : new Set(ids),
@@ -29,37 +29,47 @@
     // tables de synthèse (résumés) : calculées par Grist, leurs colonnes de regroupement ne s'écrivent pas
     const resumes = new Set();
     try {
-      const gt = await grist.docApi.fetchTable("_grist_Tables");
-      (gt.summarySourceTable || []).forEach((src, i) => {
-        if (src) resumes.add(gt.tableId[i]);
+      const tablesGrist = await grist.docApi.fetchTable("_grist_Tables");
+      (tablesGrist.summarySourceTable || []).forEach((src, i) => {
+        if (src) resumes.add(tablesGrist.tableId[i]);
       });
     } catch (_) {
       /* métadonnées illisibles */
     }
-    for (const [t, m] of Object.entries(meta)) {
-      if (t.startsWith("_grist") || resumes.has(t) || /_summary_/.test(t)) continue;
-      const cols = Object.values(m.colonnes).filter(
-        (c) => !c.isFormula && (c.type === `Ref:${table}` || c.type === `RefList:${table}`) && !exclure(t, c.colId),
+    for (const [identifiantTable, metaTable] of Object.entries(meta)) {
+      if (identifiantTable.startsWith("_grist") || resumes.has(identifiantTable) || /_summary_/.test(identifiantTable))
+        continue;
+      const cols = Object.values(metaTable.colonnes).filter(
+        (colonne) =>
+          !colonne.isFormula &&
+          (colonne.type === `Ref:${table}` || colonne.type === `RefList:${table}`) &&
+          !exclure(identifiantTable, colonne.colId),
       );
       if (!cols.length) continue;
-      const d = await grist.docApi.fetchTable(t);
-      for (const c of cols)
-        (d[c.colId] || []).forEach((v, i) => {
-          const estListe = c.type.startsWith("RefList"),
-            l = estListe ? liste(v) : [refId(v)];
-          if (l.some((x) => cherche.has(x)))
-            refs.push({ table: t, col: c.colId, id: d.id[i], liste: estListe, valeur: v });
+      const donnees = await grist.docApi.fetchTable(identifiantTable);
+      for (const colonne of cols)
+        (donnees[colonne.colId] || []).forEach((valeur, i) => {
+          const estListe = colonne.type.startsWith("RefList"),
+            identifiants = estListe ? liste(valeur) : [refId(valeur)];
+          if (identifiants.some((identifiant) => cherche.has(identifiant)))
+            refs.push({
+              table: identifiantTable,
+              col: colonne.colId,
+              id: donnees.id[i],
+              liste: estListe,
+              valeur: valeur,
+            });
         });
     }
     return refs;
   }
 
   function actions(refs, vers) {
-    return refs.map((r) => {
-      const v = r.liste
-        ? ["L", ...new Set(liste(r.valeur).map((x) => vers.get(x) || x))]
-        : vers.get(refId(r.valeur)) || refId(r.valeur);
-      return ["UpdateRecord", r.table, r.id, { [r.col]: v }];
+    return refs.map((reference) => {
+      const nouvelleValeur = reference.liste
+        ? ["L", ...new Set(liste(reference.valeur).map((identifiant) => vers.get(identifiant) || identifiant))]
+        : vers.get(refId(reference.valeur)) || refId(reference.valeur);
+      return ["UpdateRecord", reference.table, reference.id, { [reference.col]: nouvelleValeur }];
     });
   }
 
