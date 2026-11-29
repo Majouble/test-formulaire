@@ -4,39 +4,39 @@
 // ---------------------------------------------------------------------------
 // Conversion des valeurs Grist
 // ---------------------------------------------------------------------------
-function toNumber(v) {
-  if (v === null || v === undefined || v === "") return NaN;
-  if (typeof v === "number") return v;
-  const s = String(v).trim().replace(/\s/g, "").replace(",", ".");
-  return s === "" ? NaN : Number(s);
+function toNumber(valeur) {
+  if (valeur === null || valeur === undefined || valeur === "") return NaN;
+  if (typeof valeur === "number") return valeur;
+  const texte = String(valeur).trim().replace(/\s/g, "").replace(",", ".");
+  return texte === "" ? NaN : Number(texte);
 }
 
 // Types des colonnes Grist (lus dans les métadonnées du document) : "Date", "DateTime:Europe/Paris", …
 let colTypes = {};
 
-function dateTypeOf(col, v) {
-  const t = colTypes[col] || "";
-  if (t === "Date") return { kind: "date" };
+function dateTypeOf(col, valeur) {
+  const typeColonne = colTypes[col] || "";
+  if (typeColonne === "Date") return { kind: "date" };
   // date-heure : toujours à l'heure de Paris (quel que soit le fuseau de la colonne ou du poste)
-  if (t.startsWith("DateTime")) return { kind: "datetime", tz: Outils.dates.FUSEAU };
-  if (v instanceof Date) return { kind: "datetime", tz: Outils.dates.FUSEAU };
+  if (typeColonne.startsWith("DateTime")) return { kind: "datetime", tz: Outils.dates.FUSEAU };
+  if (valeur instanceof Date) return { kind: "datetime", tz: Outils.dates.FUSEAU };
   return null;
 }
 
-function toJsDate(v) {
-  if (v === null || v === undefined || v === "") return null;
-  if (v instanceof Date) return isNaN(v) ? null : v;
-  if (typeof v === "number") return new Date(v * 1000); // Grist stocke les dates en secondes
-  if (Array.isArray(v) && (v[0] === "D" || v[0] === "d")) return new Date(v[1] * 1000);
-  if (typeof v === "object" && typeof v.toISOString === "function") return new Date(v.toISOString());
-  const d = new Date(v);
-  return isNaN(d) ? null : d;
+function toJsDate(valeur) {
+  if (valeur === null || valeur === undefined || valeur === "") return null;
+  if (valeur instanceof Date) return isNaN(valeur) ? null : valeur;
+  if (typeof valeur === "number") return new Date(valeur * 1000); // Grist stocke les dates en secondes
+  if (Array.isArray(valeur) && (valeur[0] === "D" || valeur[0] === "d")) return new Date(valeur[1] * 1000);
+  if (typeof valeur === "object" && typeof valeur.toISOString === "function") return new Date(valeur.toISOString());
+  const date = new Date(valeur);
+  return isNaN(date) ? null : date;
 }
 
-function tzParts(d, tz) {
+function tzParts(date, fuseau) {
   try {
-    const f = new Intl.DateTimeFormat("en-CA", {
-      timeZone: tz,
+    const formateur = new Intl.DateTimeFormat("en-CA", {
+      timeZone: fuseau,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -46,112 +46,114 @@ function tzParts(d, tz) {
       hour12: false,
       timeZoneName: "longOffset",
     });
-    const o = {};
-    f.formatToParts(d).forEach((p) => (o[p.type] = p.value));
-    const off = (o.timeZoneName || "").replace("GMT", "") || "+00:00";
+    const parties = {};
+    formateur.formatToParts(date).forEach((partie) => (parties[partie.type] = partie.value));
+    const off = (parties.timeZoneName || "").replace("GMT", "") || "+00:00";
     return {
-      day: `${o.year}-${o.month}-${o.day}`,
-      time: `${o.hour === "24" ? "00" : o.hour}:${o.minute}:${o.second}`,
+      day: `${parties.year}-${parties.month}-${parties.day}`,
+      time: `${parties.hour === "24" ? "00" : parties.hour}:${parties.minute}:${parties.second}`,
       off: off.length === 3 ? off + ":00" : off,
     };
-  } catch (e) {
-    const iso = d.toISOString();
+  } catch (erreur) {
+    const iso = date.toISOString();
     return { day: iso.slice(0, 10), time: iso.slice(11, 19), off: "Z" };
   }
 }
 
 // Valeur d'export d'une cellule date : "2026-09-29" (Date) ou "2026-09-29T17:59:00+02:00" (DateTime)
-function formatDateCell(col, v) {
-  const dt = dateTypeOf(col, v);
-  if (!dt) return undefined;
-  const d = toJsDate(v);
-  if (!d) return null;
-  if (dt.kind === "date") return d.toISOString().slice(0, 10);
-  const p = tzParts(d, dt.tz);
-  return `${p.day}T${p.time}${p.off === "Z" ? "Z" : p.off}`;
+function formatDateCell(col, valeur) {
+  const typeDate = dateTypeOf(col, valeur);
+  if (!typeDate) return undefined;
+  const date = toJsDate(valeur);
+  if (!date) return null;
+  if (typeDate.kind === "date") return date.toISOString().slice(0, 10);
+  const parties = tzParts(date, typeDate.tz);
+  return `${parties.day}T${parties.time}${parties.off === "Z" ? "Z" : parties.off}`;
 }
 
 // Jour (AAAA-MM-JJ) d'une cellule date, utilisé par les filtres
-function dayOf(col, v) {
-  const dt = dateTypeOf(col, v);
-  if (!dt) return undefined;
-  const d = toJsDate(v);
-  if (!d) return null;
-  return dt.kind === "date" ? d.toISOString().slice(0, 10) : tzParts(d, dt.tz).day;
+function dayOf(col, valeur) {
+  const typeDate = dateTypeOf(col, valeur);
+  if (!typeDate) return undefined;
+  const date = toJsDate(valeur);
+  if (!date) return null;
+  return typeDate.kind === "date" ? date.toISOString().slice(0, 10) : tzParts(date, typeDate.tz).day;
 }
 
 const frDay = (k) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? `${k.slice(8, 10)}/${k.slice(5, 7)}/${k.slice(0, 4)}` : k);
 
-function cleanCell(col, v) {
-  const f = formatDateCell(col, v);
-  return f !== undefined ? f : cleanValue(v);
+function cleanCell(col, valeur) {
+  const dateFormatee = formatDateCell(col, valeur);
+  return dateFormatee !== undefined ? dateFormatee : cleanValue(valeur);
 }
 
-function cleanValue(v) {
-  if (v === null || v === undefined) return null;
-  if (v instanceof Date) return isNaN(v) ? null : v.toISOString();
-  if (Array.isArray(v)) {
+function cleanValue(valeur) {
+  if (valeur === null || valeur === undefined) return null;
+  if (valeur instanceof Date) return isNaN(valeur) ? null : valeur.toISOString();
+  if (Array.isArray(valeur)) {
     // listes de choix / références multiples
-    const arr = v[0] === "L" ? v.slice(1) : v;
-    return arr.map((x) => (x && typeof x === "object" ? JSON.stringify(x) : String(x))).join(", ");
+    const arr = valeur[0] === "L" ? valeur.slice(1) : valeur;
+    return arr
+      .map((element) => (element && typeof element === "object" ? JSON.stringify(element) : String(element)))
+      .join(", ");
   }
-  if (typeof v === "object") {
-    if (v.constructor && v.constructor.name === "Reference") return v.rowId ?? null;
-    return JSON.stringify(v);
+  if (typeof valeur === "object") {
+    if (valeur.constructor && valeur.constructor.name === "Reference") return valeur.rowId ?? null;
+    return JSON.stringify(valeur);
   }
-  return v;
+  return valeur;
 }
 
 // ---------------------------------------------------------------------------
 // Géométrie : WKT et GeoJSON
 // ---------------------------------------------------------------------------
 function parseWKT(txt) {
-  const s = String(txt)
+  const texteNettoye = String(txt)
     .trim()
     .replace(/^SRID=\d+;/i, "");
-  const m = s.match(/^([A-Za-z]+)\s*(Z|M|ZM)?\s*(\(.*\)|EMPTY)$/s);
-  if (!m) throw new Error("WKT illisible");
-  const type = m[1].toUpperCase();
-  if (m[3].toUpperCase() === "EMPTY") return null;
-  const body = m[3];
+  const correspondance = texteNettoye.match(/^([A-Za-z]+)\s*(Z|M|ZM)?\s*(\(.*\)|EMPTY)$/s);
+  if (!correspondance) throw new Error("WKT illisible");
+  const type = correspondance[1].toUpperCase();
+  if (correspondance[3].toUpperCase() === "EMPTY") return null;
+  const body = correspondance[3];
   let i = 0;
-  function ws() {
+  function passerEspaces() {
     while (i < body.length && /\s/.test(body[i])) i++;
   }
   function num() {
-    ws();
-    const r = body.slice(i).match(/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/);
-    if (!r) throw new Error("nombre attendu");
-    i += r[0].length;
-    return Number(r[0]);
+    passerEspaces();
+    const resultat = body.slice(i).match(/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/);
+    if (!resultat) throw new Error("nombre attendu");
+    i += resultat[0].length;
+    return Number(resultat[0]);
   }
   function coord() {
-    const c = [num(), num()];
-    ws();
+    const coordonnees = [num(), num()];
+    passerEspaces();
     while (/[-+\d.]/.test(body[i] || "")) {
       num();
-      ws();
+      passerEspaces();
     }
-    return c;
+    return coordonnees;
   }
-  function list(fn) {
+  function list(lireElement) {
     // "(" item ("," item)* ")"
-    ws();
+    passerEspaces();
     if (body[i] !== "(") throw new Error("( attendue");
     i++;
-    const out = [fn()];
-    ws();
+    const out = [lireElement()];
+    passerEspaces();
     while (body[i] === ",") {
       i++;
-      out.push(fn());
-      ws();
+      out.push(lireElement());
+      passerEspaces();
     }
     if (body[i] !== ")") throw new Error(") attendue");
     i++;
     return out;
   }
   const pointMaybeParen = () => {
-    ws();
+    passerEspaces();
     return body[i] === "(" ? list(coord)[0] : coord();
   };
   const ring = () => list(coord);
@@ -174,51 +176,53 @@ function parseWKT(txt) {
   }
 }
 
-function parseGeometryCell(v) {
-  if (v === null || v === undefined || v === "") return null;
-  if (typeof v === "object" && v.type) return v.type === "Feature" ? v.geometry : v;
-  const s = String(v).trim();
-  if (s.startsWith("{")) {
-    const g = JSON.parse(s);
-    return g.type === "Feature" ? g.geometry : g;
+function parseGeometryCell(valeur) {
+  if (valeur === null || valeur === undefined || valeur === "") return null;
+  if (typeof valeur === "object" && valeur.type) return valeur.type === "Feature" ? valeur.geometry : valeur;
+  const texte = String(valeur).trim();
+  if (texte.startsWith("{")) {
+    const geometrie = JSON.parse(texte);
+    return geometrie.type === "Feature" ? geometrie.geometry : geometrie;
   }
-  return parseWKT(s);
+  return parseWKT(texte);
 }
 
-function eachCoord(g, fn) {
-  if (!g) return;
-  const walk = (c) => (typeof c[0] === "number" ? fn(c) : c.forEach(walk));
-  if (g.type === "GeometryCollection") g.geometries.forEach((x) => eachCoord(x, fn));
-  else walk(g.coordinates);
+function eachCoord(geometrie, action) {
+  if (!geometrie) return;
+  const walk = (coordonnees) => (typeof coordonnees[0] === "number" ? action(coordonnees) : coordonnees.forEach(walk));
+  if (geometrie.type === "GeometryCollection")
+    geometrie.geometries.forEach((sousGeometrie) => eachCoord(sousGeometrie, action));
+  else walk(geometrie.coordinates);
 }
 
-function geomValid(g) {
-  let ok = true,
-    n = 0;
-  eachCoord(g, ([x, y]) => {
-    n++;
-    if (!isFinite(x) || !isFinite(y) || Math.abs(x) > 180 || Math.abs(y) > 90) ok = false;
+function geomValid(geometrie) {
+  let valide = true,
+    nombrePoints = 0;
+  eachCoord(geometrie, ([longitude, latitude]) => {
+    nombrePoints++;
+    if (!isFinite(longitude) || !isFinite(latitude) || Math.abs(longitude) > 180 || Math.abs(latitude) > 90)
+      valide = false;
   });
-  return ok && n > 0;
+  return valide && nombrePoints > 0;
 }
 
-function toWKT(g) {
-  const c = (p) => `${p[0]} ${p[1]}`;
-  const l = (a) => `(${a.map(c).join(", ")})`;
-  const p = (r) => `(${r.map(l).join(", ")})`;
-  switch (g.type) {
+function toWKT(geometrie) {
+  const coordonneesTexte = (point) => `${point[0]} ${point[1]}`;
+  const ligneTexte = (points) => `(${points.map(coordonneesTexte).join(", ")})`;
+  const polygoneTexte = (anneaux) => `(${anneaux.map(ligneTexte).join(", ")})`;
+  switch (geometrie.type) {
     case "Point":
-      return `POINT (${c(g.coordinates)})`;
+      return `POINT (${coordonneesTexte(geometrie.coordinates)})`;
     case "LineString":
-      return `LINESTRING ${l(g.coordinates)}`;
+      return `LINESTRING ${ligneTexte(geometrie.coordinates)}`;
     case "Polygon":
-      return `POLYGON ${p(g.coordinates)}`;
+      return `POLYGON ${polygoneTexte(geometrie.coordinates)}`;
     case "MultiPoint":
-      return `MULTIPOINT (${g.coordinates.map((x) => `(${c(x)})`).join(", ")})`;
+      return `MULTIPOINT (${geometrie.coordinates.map((point) => `(${coordonneesTexte(point)})`).join(", ")})`;
     case "MultiLineString":
-      return `MULTILINESTRING ${p(g.coordinates)}`;
+      return `MULTILINESTRING ${polygoneTexte(geometrie.coordinates)}`;
     case "MultiPolygon":
-      return `MULTIPOLYGON (${g.coordinates.map(p).join(", ")})`;
+      return `MULTIPOLYGON (${geometrie.coordinates.map(polygoneTexte).join(", ")})`;
     default:
       return "";
   }
@@ -233,16 +237,16 @@ function buildCollection(records, mapped, opts) {
     problems = [];
   const mappedCols = new Set(Object.values(mapped.cols || {}).filter(Boolean));
   records.forEach((rec, idx) => {
-    const m = mapped.rows[idx] || {};
+    const valeursLigne = mapped.rows[idx] || {};
     let geom = null,
       why = null;
     try {
       if (mapped.cols.Geometrie) {
-        geom = parseGeometryCell(m.Geometrie);
+        geom = parseGeometryCell(valeursLigne.Geometrie);
         if (!geom) why = "géométrie vide";
       } else {
-        const lat = toNumber(m.Latitude),
-          lon = toNumber(m.Longitude);
+        const lat = toNumber(valeursLigne.Latitude),
+          lon = toNumber(valeursLigne.Longitude);
         if (isNaN(lat) || isNaN(lon)) why = "coordonnées vides ou non numériques";
         else geom = { type: "Point", coordinates: [lon, lat] };
       }
@@ -250,8 +254,8 @@ function buildCollection(records, mapped, opts) {
         why = "coordonnées hors limites (latitude/longitude inversées ?)";
         geom = null;
       }
-    } catch (e) {
-      why = "géométrie illisible (" + e.message + ")";
+    } catch (erreur) {
+      why = "géométrie illisible (" + erreur.message + ")";
       geom = null;
     }
     if (!geom) {
@@ -261,13 +265,14 @@ function buildCollection(records, mapped, opts) {
 
     const props = {};
     if (opts.withId) props.grist_id = rec.id;
-    for (const [k, v] of Object.entries(rec)) {
+    for (const [k, valeur] of Object.entries(rec)) {
       if (k === "id" || k === "manualSort" || k.startsWith("gristHelper_")) continue;
       if (mapped.cols.Geometrie && k === mapped.cols.Geometrie) continue; // déjà dans la géométrie
       if (opts.selected && !opts.selected.has(k)) continue; // colonne décochée
-      props[k] = cleanCell(k, v);
+      props[k] = cleanCell(k, valeur);
     }
-    const name = m.Nom != null && m.Nom !== "" ? String(cleanCell(mapped.cols.Nom, m.Nom)) : null;
+    const name =
+      valeursLigne.Nom != null && valeursLigne.Nom !== "" ? String(cleanCell(mapped.cols.Nom, valeursLigne.Nom)) : null;
     features.push({ type: "Feature", geometry: geom, properties: props, _name: name, _id: rec.id });
   });
   return { features, problems, mappedCols };
@@ -276,7 +281,7 @@ function buildCollection(records, mapped, opts) {
 function publicCollection(features) {
   return {
     type: "FeatureCollection",
-    features: features.map((f) => ({ type: "Feature", geometry: f.geometry, properties: f.properties })),
+    features: features.map((entite) => ({ type: "Feature", geometry: entite.geometry, properties: entite.properties })),
   };
 }
 
@@ -286,53 +291,58 @@ function publicCollection(features) {
 const { esc, $ } = Outils;
 
 function toKML(features, docName) {
-  const coords = (a) => a.map((c) => `${c[0]},${c[1]}`).join(" ");
-  const ring = (r) => `<LinearRing><coordinates>${coords(r)}</coordinates></LinearRing>`;
-  const poly = (p) =>
-    `<Polygon><outerBoundaryIs>${ring(p[0])}</outerBoundaryIs>${p
+  const coords = (positions) => positions.map((position) => `${position[0]},${position[1]}`).join(" ");
+  const ring = (contour) => `<LinearRing><coordinates>${coords(contour)}</coordinates></LinearRing>`;
+  const poly = (contours) =>
+    `<Polygon><outerBoundaryIs>${ring(contours[0])}</outerBoundaryIs>${contours
       .slice(1)
-      .map((r) => `<innerBoundaryIs>${ring(r)}</innerBoundaryIs>`)
+      .map((contour) => `<innerBoundaryIs>${ring(contour)}</innerBoundaryIs>`)
       .join("")}</Polygon>`;
-  const geom = (g) => {
-    switch (g.type) {
+  const geom = (geometrie) => {
+    switch (geometrie.type) {
       case "Point":
-        return `<Point><coordinates>${g.coordinates[0]},${g.coordinates[1]}</coordinates></Point>`;
+        return `<Point><coordinates>${geometrie.coordinates[0]},${geometrie.coordinates[1]}</coordinates></Point>`;
       case "LineString":
-        return `<LineString><coordinates>${coords(g.coordinates)}</coordinates></LineString>`;
+        return `<LineString><coordinates>${coords(geometrie.coordinates)}</coordinates></LineString>`;
       case "Polygon":
-        return poly(g.coordinates);
+        return poly(geometrie.coordinates);
       case "MultiPoint":
-        return `<MultiGeometry>${g.coordinates.map((c) => geom({ type: "Point", coordinates: c })).join("")}</MultiGeometry>`;
+        return `<MultiGeometry>${geometrie.coordinates.map((coordonnees) => geom({ type: "Point", coordinates: coordonnees })).join("")}</MultiGeometry>`;
       case "MultiLineString":
-        return `<MultiGeometry>${g.coordinates.map((c) => geom({ type: "LineString", coordinates: c })).join("")}</MultiGeometry>`;
+        return `<MultiGeometry>${geometrie.coordinates.map((coordonnees) => geom({ type: "LineString", coordinates: coordonnees })).join("")}</MultiGeometry>`;
       case "MultiPolygon":
-        return `<MultiGeometry>${g.coordinates.map(poly).join("")}</MultiGeometry>`;
+        return `<MultiGeometry>${geometrie.coordinates.map(poly).join("")}</MultiGeometry>`;
       default:
         return "";
     }
   };
-  const pm = features
-    .map((f) => {
-      const data = Object.entries(f.properties)
-        .map(([k, v]) => `<Data name="${esc(k)}"><value>${esc(v)}</value></Data>`)
+  const reperes = features
+    .map((entite) => {
+      const data = Object.entries(entite.properties)
+        .map(([k, valeur]) => `<Data name="${esc(k)}"><value>${esc(valeur)}</value></Data>`)
         .join("");
-      return `<Placemark><name>${esc(f._name ?? "Ligne " + f._id)}</name><ExtendedData>${data}</ExtendedData>${geom(f.geometry)}</Placemark>`;
+      return `<Placemark><name>${esc(entite._name ?? "Ligne " + entite._id)}</name><ExtendedData>${data}</ExtendedData>${geom(entite.geometry)}</Placemark>`;
     })
     .join("\n");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc(docName)}</name>\n${pm}\n</Document></kml>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc(docName)}</name>\n${reperes}\n</Document></kml>\n`;
 }
 
 function toGPX(features) {
   const pts = [];
-  features.forEach((f) => {
-    const g = f.geometry;
-    const list = g.type === "Point" ? [g.coordinates] : g.type === "MultiPoint" ? g.coordinates : [];
-    const desc = Object.entries(f.properties)
-      .map(([k, v]) => `${k} : ${v ?? ""}`)
+  features.forEach((entite) => {
+    const geometrie = entite.geometry;
+    const list =
+      geometrie.type === "Point"
+        ? [geometrie.coordinates]
+        : geometrie.type === "MultiPoint"
+          ? geometrie.coordinates
+          : [];
+    const desc = Object.entries(entite.properties)
+      .map(([k, valeur]) => `${k} : ${valeur ?? ""}`)
       .join("\n");
-    list.forEach((c) =>
+    list.forEach((coordonnees) =>
       pts.push(
-        `<wpt lat="${c[1]}" lon="${c[0]}"><name>${esc(f._name ?? "Ligne " + f._id)}</name><desc>${esc(desc)}</desc></wpt>`,
+        `<wpt lat="${coordonnees[1]}" lon="${coordonnees[0]}"><name>${esc(entite._name ?? "Ligne " + entite._id)}</name><desc>${esc(desc)}</desc></wpt>`,
       ),
     );
   });
@@ -341,17 +351,21 @@ function toGPX(features) {
 
 function toCSV(features) {
   const cols = [];
-  features.forEach((f) =>
-    Object.keys(f.properties).forEach((k) => {
+  features.forEach((entite) =>
+    Object.keys(entite.properties).forEach((k) => {
       if (!cols.includes(k)) cols.push(k);
     }),
   );
-  const q = (v) => {
-    const s = v == null ? "" : String(v);
-    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const echapperCsv = (valeur) => {
+    const texte = valeur == null ? "" : String(valeur);
+    return /[";\n\r]/.test(texte) ? `"${texte.replace(/"/g, '""')}"` : texte;
   };
-  const lines = [["WKT", ...cols].map(q).join(";")];
-  features.forEach((f) => lines.push([toWKT(f.geometry), ...cols.map((c) => f.properties[c])].map(q).join(";")));
+  const lines = [["WKT", ...cols].map(echapperCsv).join(";")];
+  features.forEach((entite) =>
+    lines.push(
+      [toWKT(entite.geometry), ...cols.map((colonne) => entite.properties[colonne])].map(echapperCsv).join(";"),
+    ),
+  );
   return "\uFEFF" + lines.join("\r\n") + "\r\n"; // BOM : accents corrects dans Excel
 }
 
@@ -360,14 +374,14 @@ function loadShpWrite() {
   if (window.shpwrite) return Promise.resolve(window.shpwrite);
   if (!shpLoading)
     shpLoading = new Promise((res, rej) => {
-      const s = document.createElement("script");
-      s.src = "../vendor/shp-write/shpwrite.js";
-      s.onload = () => (window.shpwrite ? res(window.shpwrite) : rej(new Error("bibliothèque absente")));
-      s.onerror = () => {
+      const balise = document.createElement("script");
+      balise.src = "../vendor/shp-write/shpwrite.js";
+      balise.onload = () => (window.shpwrite ? res(window.shpwrite) : rej(new Error("bibliothèque absente")));
+      balise.onerror = () => {
         shpLoading = null;
         rej(new Error("impossible de charger la bibliothèque Shapefile (réseau bloqué ?)"));
       };
-      document.head.appendChild(s);
+      document.head.appendChild(balise);
     });
   return shpLoading;
 }
@@ -395,8 +409,8 @@ function renderMessages() {
   }
   if (state.problems.length) {
     const byWhy = {};
-    state.problems.forEach((p) => {
-      (byWhy[p.why] = byWhy[p.why] || []).push(p.id);
+    state.problems.forEach((probleme) => {
+      (byWhy[probleme.why] = byWhy[probleme.why] || []).push(probleme.id);
     });
     const items = Object.entries(byWhy)
       .map(
@@ -413,19 +427,21 @@ function renderMessages() {
 
 function renderStats() {
   const types = {};
-  state.features.forEach((f) => (types[f.geometry.type] = (types[f.geometry.type] || 0) + 1));
-  const t = Object.entries(types)
-    .map(([k, v]) => `<div class="stat">${esc(k)} <b>${v}</b></div>`)
+  state.features.forEach((entite) => (types[entite.geometry.type] = (types[entite.geometry.type] || 0) + 1));
+  const blocTypes = Object.entries(types)
+    .map(([k, nombre]) => `<div class="stat">${esc(k)} <b>${nombre}</b></div>`)
     .join("");
-  const f =
+  const blocFiltres =
     (state.filteredOut ? `<div class="stat">Écartées par les filtres <b>${state.filteredOut}</b></div>` : "") +
     (state.anciennes ? `<div class="stat">Versions antérieures écartées <b>${state.anciennes}</b></div>` : "");
-  const g = grpCol
-    ? `<div class="stat">Établissements <b>${state.features.filter((x) => !x._ref).length}</b></div>`
+  const blocEtablissements = grpCol
+    ? `<div class="stat">Établissements <b>${state.features.filter((entite) => !entite._ref).length}</b></div>`
     : "";
-  const r = state.ref ? `<div class="stat">Ajoutés depuis « ${esc(ref.table)} » <b>${state.ref.added}</b></div>` : "";
+  const blocReference = state.ref
+    ? `<div class="stat">Ajoutés depuis « ${esc(ref.table)} » <b>${state.ref.added}</b></div>`
+    : "";
   $("stats").innerHTML =
-    `<div class="stat">Lignes <b>${state.total}</b></div>${f}${g}${r}<div class="stat">Entités exportées <b>${state.features.length}</b></div>${t}`;
+    `<div class="stat">Lignes <b>${state.total}</b></div>${blocFiltres}${blocEtablissements}${blocReference}<div class="stat">Entités exportées <b>${state.features.length}</b></div>${blocTypes}`;
   $("legend").style.display = state.ref ? "flex" : "none";
   let info = "";
   if (state.ref) {
@@ -433,7 +449,8 @@ function renderStats() {
       parts = [];
     if (i.skipped) parts.push(`${i.skipped} sans coordonnées valides`);
     if (i.filteredOut) parts.push(`${i.filteredOut} écartés par les filtres`);
-    const unmatched = ref.enrich && i.concerned ? state.features.filter((x) => !x._ref).length - i.matched : 0;
+    const unmatched =
+      ref.enrich && i.concerned ? state.features.filter((entite) => !entite._ref).length - i.matched : 0;
     info =
       `Référence : ${i.added} établissement(s) ajouté(s)${parts.length ? " · non ajoutés : " + parts.join(", ") : ""}` +
       (unmatched > 0 && grpCol
@@ -451,41 +468,45 @@ function renderStats() {
 
 // Sans Leaflet (réseau filtré) : points sur le fond de carte du socle (départements, académies, encarts), si tous sont en France
 function renderPreviewFond() {
-  const G = window.Geo,
+  const geo = window.Geo,
     svg = $("preview");
-  if (!G || !state.features.length || !state.features.every((f) => f.geometry && f.geometry.type === "Point"))
+  if (
+    !geo ||
+    !state.features.length ||
+    !state.features.every((entite) => entite.geometry && entite.geometry.type === "Point")
+  )
     return false;
-  const places = state.features.map((f) => ({
-    f,
-    p: G.placer(f.geometry.coordinates[1], f.geometry.coordinates[0]),
+  const places = state.features.map((entite) => ({
+    f: entite,
+    p: geo.placer(entite.geometry.coordinates[1], entite.geometry.coordinates[0]),
   }));
-  if (places.some((x) => !x.p)) return false;
+  if (places.some((lieu) => !lieu.p)) return false;
   const pal = legendeCouleurs(),
     k = 1;
   const sombre = document.documentElement.getAttribute("data-theme") === "dark";
   svg.style.height = "auto";
-  svg.style.aspectRatio = `${G.GEO.w} / ${G.GEO.h}`;
-  svg.setAttribute("viewBox", `0 0 ${G.GEO.w} ${G.GEO.h}`);
-  const cadres = G.GEO.frames
+  svg.style.aspectRatio = `${geo.GEO.w} / ${geo.GEO.h}`;
+  svg.setAttribute("viewBox", `0 0 ${geo.GEO.w} ${geo.GEO.h}`);
+  const cadres = geo.GEO.frames
     .map(
-      (f) =>
-        `<rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" fill="none" stroke="${sombre ? "#4a4a58" : "#c3c2b7"}" stroke-width="1.5" rx="4"></rect><text x="${f.x + 6}" y="${f.y + 18}" font-size="15" fill="${sombre ? "#a0a0b2" : "#666"}">${esc(f.t)}</text>`,
+      (cadre) =>
+        `<rect x="${cadre.x}" y="${cadre.y}" width="${cadre.w}" height="${cadre.h}" fill="none" stroke="${sombre ? "#4a4a58" : "#c3c2b7"}" stroke-width="1.5" rx="4"></rect><text x="${cadre.x + 6}" y="${cadre.y + 18}" font-size="15" fill="${sombre ? "#a0a0b2" : "#666"}">${esc(cadre.t)}</text>`,
     )
     .join("");
   let ronds = "";
   [...places]
-    .sort((a, b) => !!b.f._ref - !!a.f._ref)
-    .forEach(({ f, p }) => {
-      const coul = f._ref ? "#a3a3b2" : pal ? pal.get(valeurCouleur(f)) || "#000091" : "#000091",
-        r = f._ref ? 6 : 10;
-      const att = `r="${r}" fill="${coul}" fill-opacity="${f._ref ? 0.6 : 0.9}" stroke="#fff" stroke-width="1.5"`;
-      const titre = `<title>${esc(String(f._name ?? ""))}</title>`;
-      ronds += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" ${att}>${titre}</circle>`;
-      if (p.paris)
-        ronds += `<circle cx="${p.paris.x.toFixed(1)}" cy="${p.paris.y.toFixed(1)}" ${att}>${titre}</circle>`;
+    .sort((lieuA, lieuB) => !!lieuB.f._ref - !!lieuA.f._ref)
+    .forEach(({ f: entite, p: position }) => {
+      const coul = entite._ref ? "#a3a3b2" : pal ? pal.get(valeurCouleur(entite)) || "#000091" : "#000091",
+        rayon = entite._ref ? 6 : 10;
+      const att = `r="${rayon}" fill="${coul}" fill-opacity="${entite._ref ? 0.6 : 0.9}" stroke="#fff" stroke-width="1.5"`;
+      const titre = `<title>${esc(String(entite._name ?? ""))}</title>`;
+      ronds += `<circle cx="${position.x.toFixed(1)}" cy="${position.y.toFixed(1)}" ${att}>${titre}</circle>`;
+      if (position.paris)
+        ronds += `<circle cx="${position.paris.x.toFixed(1)}" cy="${position.paris.y.toFixed(1)}" ${att}>${titre}</circle>`;
     });
   svg.innerHTML =
-    G.fondSvg(
+    geo.fondSvg(
       k,
       sombre
         ? { fond: "#3a3a48", trait: "#1f1f28", traitAcademie: "#8a8aa0" }
@@ -495,7 +516,9 @@ function renderPreviewFond() {
     ronds;
   $("couleurs").innerHTML =
     pal && pal.size
-      ? [...pal.entries()].map(([v, c]) => `<span><i style="background:${c}"></i>${esc(v)}</span>`).join("")
+      ? [...pal.entries()]
+          .map(([valeur, couleur]) => `<span><i style="background:${couleur}"></i>${esc(valeur)}</span>`)
+          .join("")
       : "";
   return true;
 }
@@ -503,84 +526,97 @@ function renderPreview() {
   const svg = $("preview");
   svg.style.height = "";
   svg.style.aspectRatio = "";
-  const W = svg.clientWidth || 600,
-    H = svg.clientHeight || 190;
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const largeur = svg.clientWidth || 600,
+    hauteur = svg.clientHeight || 190;
+  svg.setAttribute("viewBox", `0 0 ${largeur} ${hauteur}`);
   svg.innerHTML = "";
   let minX = Infinity,
     minY = Infinity,
     maxX = -Infinity,
     maxY = -Infinity;
-  state.features.forEach((f) =>
-    eachCoord(f.geometry, ([x, y]) => {
-      minX = Math.min(minX, x);
-      maxX = Math.max(maxX, x);
-      minY = Math.min(minY, y);
-      maxY = Math.max(maxY, y);
+  state.features.forEach((entite) =>
+    eachCoord(entite.geometry, ([longitude, latitude]) => {
+      minX = Math.min(minX, longitude);
+      maxX = Math.max(maxX, longitude);
+      minY = Math.min(minY, latitude);
+      maxY = Math.max(maxY, latitude);
     }),
   );
   if (!isFinite(minX)) {
-    svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="currentColor" opacity=".5">Aucune entité à afficher</text>`;
+    svg.innerHTML = `<text x="${largeur / 2}" y="${hauteur / 2}" text-anchor="middle" fill="currentColor" opacity=".5">Aucune entité à afficher</text>`;
     return;
   }
   const k = Math.cos((((minY + maxY) / 2) * Math.PI) / 180) || 1; // correction de latitude
-  const dx = Math.max((maxX - minX) * k, 1e-6),
-    dy = Math.max(maxY - minY, 1e-6),
+  const etendueX = Math.max((maxX - minX) * k, 1e-6),
+    etendueY = Math.max(maxY - minY, 1e-6),
     pad = 12;
-  const s = Math.min((W - 2 * pad) / dx, (H - 2 * pad) / dy);
-  const ox = (W - dx * s) / 2,
-    oy = (H - dy * s) / 2;
-  const P = ([x, y]) => [ox + (x - minX) * k * s, H - (oy + (y - minY) * s)];
-  const ns = "http://www.w3.org/2000/svg";
+  const echelle = Math.min((largeur - 2 * pad) / etendueX, (hauteur - 2 * pad) / etendueY);
+  const decalageX = (largeur - etendueX * echelle) / 2,
+    decalageY = (hauteur - etendueY * echelle) / 2;
+  const projeter = ([longitude, latitude]) => [
+    decalageX + (longitude - minX) * k * echelle,
+    hauteur - (decalageY + (latitude - minY) * echelle),
+  ];
+  const espaceNoms = "http://www.w3.org/2000/svg";
   const frag = document.createDocumentFragment();
   const path = (rings) =>
     rings
       .map(
-        (r) =>
+        (anneau) =>
           "M" +
-          r
-            .map((c) =>
-              P(c)
-                .map((v) => v.toFixed(1))
+          anneau
+            .map((coordonnees) =>
+              projeter(coordonnees)
+                .map((valeur) => valeur.toFixed(1))
                 .join(","),
             )
             .join("L"),
       )
       .join("");
   [...state.features]
-    .sort((a, b) => !!b._ref - !!a._ref)
-    .forEach((f) => {
-      const g = f.geometry;
-      if (g.type === "Point" || g.type === "MultiPoint") {
-        (g.type === "Point" ? [g.coordinates] : g.coordinates).forEach((c) => {
-          const e = document.createElementNS(ns, "circle");
-          const [x, y] = P(c);
-          e.setAttribute("cx", x);
-          e.setAttribute("cy", y);
-          e.setAttribute("r", f._ref ? 1.8 : 2.6);
-          e.setAttribute("fill", f._ref ? "var(--pt2)" : "var(--pt)");
-          e.setAttribute("fill-opacity", f._ref ? ".6" : ".8");
-          frag.appendChild(e);
+    .sort((entiteA, entiteB) => !!entiteB._ref - !!entiteA._ref)
+    .forEach((entite) => {
+      const geometrie = entite.geometry;
+      if (geometrie.type === "Point" || geometrie.type === "MultiPoint") {
+        (geometrie.type === "Point" ? [geometrie.coordinates] : geometrie.coordinates).forEach((coordonnees) => {
+          const cercle = document.createElementNS(espaceNoms, "circle");
+          const [abscisse, ordonnee] = projeter(coordonnees);
+          cercle.setAttribute("cx", abscisse);
+          cercle.setAttribute("cy", ordonnee);
+          cercle.setAttribute("r", entite._ref ? 1.8 : 2.6);
+          cercle.setAttribute("fill", entite._ref ? "var(--pt2)" : "var(--pt)");
+          cercle.setAttribute("fill-opacity", entite._ref ? ".6" : ".8");
+          frag.appendChild(cercle);
         });
       } else {
-        const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : null;
-        const lines = g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : null;
-        const e = document.createElementNS(ns, "path");
-        e.setAttribute("d", polys ? polys.map(path).join("") : path(lines));
-        e.setAttribute("fill", polys ? "var(--pt)" : "none");
-        e.setAttribute("fill-opacity", ".2");
-        e.setAttribute("stroke", "var(--pt)");
-        e.setAttribute("stroke-width", "1");
-        frag.appendChild(e);
+        const polys =
+          geometrie.type === "Polygon"
+            ? [geometrie.coordinates]
+            : geometrie.type === "MultiPolygon"
+              ? geometrie.coordinates
+              : null;
+        const lines =
+          geometrie.type === "LineString"
+            ? [geometrie.coordinates]
+            : geometrie.type === "MultiLineString"
+              ? geometrie.coordinates
+              : null;
+        const chemin = document.createElementNS(espaceNoms, "path");
+        chemin.setAttribute("d", polys ? polys.map(path).join("") : path(lines));
+        chemin.setAttribute("fill", polys ? "var(--pt)" : "none");
+        chemin.setAttribute("fill-opacity", ".2");
+        chemin.setAttribute("stroke", "var(--pt)");
+        chemin.setAttribute("stroke-width", "1");
+        frag.appendChild(chemin);
       }
     });
   svg.appendChild(frag);
 }
 
 function renderDiag() {
-  const n = typeof tableColumns === "function" ? tableColumns().length : 0;
+  const nombreColonnes = typeof tableColumns === "function" ? tableColumns().length : 0;
   $("diag").textContent =
-    `Diagnostic : accès « ${accessLevel || "inconnu"} » · ${state.total} ligne(s) reçue(s) · ${n} colonne(s) lue(s) · source : ${diagSource}` +
+    `Diagnostic : accès « ${accessLevel || "inconnu"} » · ${state.total} ligne(s) reçue(s) · ${nombreColonnes} colonne(s) lue(s) · source : ${diagSource}` +
     (socle ? ` · socle : établissements de « ${socle.referentiel} »` : "") +
     (diagError ? ` · erreur : ${diagError}` : "");
 }
@@ -590,12 +626,12 @@ function render() {
   renderStats();
   renderCarte();
   renderDiag();
-  const ok = state.features.length > 0;
+  const aDesEntites = state.features.length > 0;
   const atlas = $("format").value === "atlas";
   $("atlasBox").style.display = atlas ? "flex" : "none";
   if (atlas) initAtlas();
-  $("download").disabled = !ok;
-  $("copy").disabled = !ok || $("format").value === "shp" || atlas;
+  $("download").disabled = !aDesEntites;
+  $("copy").disabled = !aDesEntites || $("format").value === "shp" || atlas;
 }
 
 /* Atlas QGIS : voir atlas.js (profils, données, projet QGIS), chargé après ce script. */
@@ -603,10 +639,10 @@ function render() {
 async function buildOutput() {
   const fmt = $("format").value;
   const name = ($("filename").value || "export").replace(/[\\/:*?"<>|]+/g, "_");
-  const fc = publicCollection(state.features);
+  const collection = publicCollection(state.features);
   switch (fmt) {
     case "geojson":
-      return { name: name + ".geojson", type: "application/geo+json", text: JSON.stringify(fc) };
+      return { name: name + ".geojson", type: "application/geo+json", text: JSON.stringify(collection) };
     case "kml":
       return {
         name: name + ".kml",
@@ -614,8 +650,9 @@ async function buildOutput() {
         text: toKML(state.features, name),
       };
     case "gpx": {
-      const n = state.features.filter((f) => /Point/.test(f.geometry.type)).length;
-      if (!n) throw new Error("Le GPX ne contient que des points : aucune entité ponctuelle à exporter.");
+      const nombrePonctuelles = state.features.filter((entite) => /Point/.test(entite.geometry.type)).length;
+      if (!nombrePonctuelles)
+        throw new Error("Le GPX ne contient que des points : aucune entité ponctuelle à exporter.");
       return { name: name + ".gpx", type: "application/gpx+xml", text: toGPX(state.features) };
     }
     case "csv":
@@ -627,14 +664,14 @@ async function buildOutput() {
       // le Shapefile ne gère pas les MultiPoint : on les éclate en points
       const shpFc = {
         type: "FeatureCollection",
-        features: fc.features.flatMap((f) =>
-          f.geometry.type === "MultiPoint"
-            ? f.geometry.coordinates.map((c) => ({
+        features: collection.features.flatMap((entite) =>
+          entite.geometry.type === "MultiPoint"
+            ? entite.geometry.coordinates.map((coordonnees) => ({
                 type: "Feature",
-                geometry: { type: "Point", coordinates: c },
-                properties: f.properties,
+                geometry: { type: "Point", coordinates: coordonnees },
+                properties: entite.properties,
               }))
-            : [f],
+            : [entite],
         ),
       };
       const blob = await shp.zip(shpFc, {
@@ -657,21 +694,21 @@ $("download").addEventListener("click", async () => {
   try {
     const out = await buildOutput();
     const blob = out.blob || new Blob([out.text], { type: out.type });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = out.name;
-    document.body.appendChild(a);
-    a.click();
+    const lien = document.createElement("a");
+    lien.href = URL.createObjectURL(blob);
+    lien.download = out.name;
+    document.body.appendChild(lien);
+    lien.click();
     setTimeout(() => {
-      URL.revokeObjectURL(a.href);
-      a.remove();
+      URL.revokeObjectURL(lien.href);
+      lien.remove();
     }, 1000);
     if (out.text) {
       $("output").value = out.text.length > 2e6 ? out.text.slice(0, 2e6) + "\n…" : out.text;
       $("fallback").style.display = "block";
     }
-  } catch (e) {
-    showError(e.message);
+  } catch (erreur) {
+    showError(erreur.message);
   }
 });
 
@@ -689,8 +726,8 @@ $("copy").addEventListener("click", async () => {
       $("copy").textContent = "Copié ✓";
     }
     setTimeout(() => ($("copy").textContent = "Copier le contenu"), 1800);
-  } catch (e) {
-    showError(e.message);
+  } catch (erreur) {
+    showError(erreur.message);
   }
 });
 
@@ -716,8 +753,8 @@ let accessLevel = null,
 
 function tableColumns() {
   const cols = [];
-  lastRecords.forEach((r) =>
-    Object.keys(r).forEach((k) => {
+  lastRecords.forEach((enregistrement) =>
+    Object.keys(enregistrement).forEach((k) => {
       if (k === "id" || k === "manualSort" || k.startsWith("gristHelper_")) return;
       if (lastMappings && lastMappings.Geometrie && k === lastMappings.Geometrie) return;
       if (!cols.includes(k)) cols.push(k);
@@ -733,28 +770,28 @@ function selectedSet() {
 function renderColumns() {
   const cols = tableColumns(),
     sel = selectedSet(),
-    f = $("colsFilter").value.trim().toLowerCase();
-  const n = sel ? cols.filter((c) => sel.has(c)).length : cols.length;
-  $("colsCount").textContent = `(${n} sur ${cols.length})`;
+    filtreTexte = $("colsFilter").value.trim().toLowerCase();
+  const nombreCochees = sel ? cols.filter((colonne) => sel.has(colonne)).length : cols.length;
+  $("colsCount").textContent = `(${nombreCochees} sur ${cols.length})`;
   $("colsList").innerHTML = cols
-    .filter((c) => !f || c.toLowerCase().includes(f))
+    .filter((colonne) => !filtreTexte || colonne.toLowerCase().includes(filtreTexte))
     .map(
-      (c) =>
-        `<label title="${esc(c)}"><input type="checkbox" data-col="${esc(c)}" ${!sel || sel.has(c) ? "checked" : ""}> ${esc(c)}</label>`,
+      (colonne) =>
+        `<label title="${esc(colonne)}"><input type="checkbox" data-col="${esc(colonne)}" ${!sel || sel.has(colonne) ? "checked" : ""}> ${esc(colonne)}</label>`,
     )
     .join("");
 }
 
 async function saveColumns(list) {
   const cols = tableColumns();
-  savedCols = list.length === cols.length && cols.every((c) => list.includes(c)) ? null : list;
+  savedCols = list.length === cols.length && cols.every((colonne) => list.includes(colonne)) ? null : list;
   let msg = "";
   try {
     if (window.grist && grist.setOption) {
       await grist.setOption("colonnes", savedCols);
       msg = "Sélection enregistrée avec le widget.";
     }
-  } catch (e) {
+  } catch (erreur) {
     msg = "Sélection valable pour cette session (droits insuffisants pour l'enregistrer dans le document).";
   }
   $("colsSaved").textContent = msg;
@@ -762,12 +799,12 @@ async function saveColumns(list) {
   recompute();
 }
 
-$("colsList").addEventListener("change", (e) => {
-  if (!e.target.dataset.col) return;
+$("colsList").addEventListener("change", (evenement) => {
+  if (!evenement.target.dataset.col) return;
   const cols = tableColumns(),
     sel = selectedSet() || new Set(cols);
-  e.target.checked ? sel.add(e.target.dataset.col) : sel.delete(e.target.dataset.col);
-  saveColumns(cols.filter((c) => sel.has(c)));
+  evenement.target.checked ? sel.add(evenement.target.dataset.col) : sel.delete(evenement.target.dataset.col);
+  saveColumns(cols.filter((colonne) => sel.has(colonne)));
 });
 $("colsAll").addEventListener("click", () => saveColumns(tableColumns()));
 $("colsNone").addEventListener("click", () => saveColumns([]));
@@ -781,56 +818,59 @@ const EMPTY = "(vide)";
 const MAX_VALUES = 400;
 
 function isDateCol(col) {
-  return /^Date/.test(colTypes[col] || "") || lastRecords.some((r) => r[col] instanceof Date);
+  return /^Date/.test(colTypes[col] || "") || lastRecords.some((enregistrement) => enregistrement[col] instanceof Date);
 }
 
-function valueKeys(col, v) {
+function valueKeys(col, valeur) {
   if (isDateCol(col)) {
-    const d = dayOf(col, v) ?? dayOf(col, toJsDate(v));
-    return [d || EMPTY];
+    const jour = dayOf(col, valeur) ?? dayOf(col, toJsDate(valeur));
+    return [jour || EMPTY];
   }
-  if (v === null || v === undefined || v === "") return [EMPTY];
-  if (Array.isArray(v)) {
-    const a = v[0] === "L" ? v.slice(1) : v;
-    return a.length ? a.map((x) => String(cleanValue(x))) : [EMPTY];
+  if (valeur === null || valeur === undefined || valeur === "") return [EMPTY];
+  if (Array.isArray(valeur)) {
+    const elements = valeur[0] === "L" ? valeur.slice(1) : valeur;
+    return elements.length ? elements.map((element) => String(cleanValue(element))) : [EMPTY];
   }
-  const c = cleanValue(v);
-  return [c === null || c === "" ? EMPTY : String(c)];
+  const valeurNettoyee = cleanValue(valeur);
+  return [valeurNettoyee === null || valeurNettoyee === "" ? EMPTY : String(valeurNettoyee)];
 }
 
-function rowPasses(r, except) {
+function rowPasses(enregistrement, except) {
   for (const [col, allowed] of Object.entries(filters)) {
     if (col === except) continue;
     const set = allowed instanceof Set ? allowed : new Set(allowed);
-    if (!valueKeys(col, r[col]).some((k) => set.has(k))) return false;
+    if (!valueKeys(col, enregistrement[col]).some((k) => set.has(k))) return false;
   }
   return true;
 }
 
 function filteredRecords() {
-  return lastRecords.filter((r) => rowPasses(r));
+  return lastRecords.filter((enregistrement) => rowPasses(enregistrement));
 }
 
 function distinctValues(col) {
   // comptes calculés sur les lignes qui passent les AUTRES filtres
   const counts = new Map();
-  lastRecords.forEach((r) => {
-    if (!rowPasses(r, col)) return;
-    valueKeys(col, r[col]).forEach((k) => counts.set(k, (counts.get(k) || 0) + 1));
+  lastRecords.forEach((enregistrement) => {
+    if (!rowPasses(enregistrement, col)) return;
+    valueKeys(col, enregistrement[col]).forEach((k) => counts.set(k, (counts.get(k) || 0) + 1));
   });
   // valeurs cochées mais absentes des données : on les garde visibles
   (filters[col] || []).forEach((k) => {
     if (!counts.has(k)) counts.set(k, 0);
   });
   const entries = [...counts.entries()];
-  if (isDateCol(col)) return entries.sort((a, b) => (a[0] === EMPTY) - (b[0] === EMPTY) || b[0].localeCompare(a[0])); // plus récent d'abord
-  return entries.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
+  if (isDateCol(col))
+    return entries.sort(
+      (entreeA, entreeB) => (entreeA[0] === EMPTY) - (entreeB[0] === EMPTY) || entreeB[0].localeCompare(entreeA[0]),
+    ); // plus récent d'abord
+  return entries.sort((entreeA, entreeB) => entreeB[1] - entreeA[1] || entreeA[0].localeCompare(entreeB[0], "fr"));
 }
 
 async function saveFilters() {
   try {
     if (window.grist && grist.setOption) await grist.setOption("filtres", filters);
-  } catch (e) {
+  } catch (erreur) {
     /* droits insuffisants */
   }
   renderFilters();
@@ -840,10 +880,10 @@ async function saveFilters() {
 function renderFilterSelect() {
   const sel = $("filtCol"),
     cur = sel.value;
-  const cols = tableColumns().filter((c) => !(c in filters));
+  const cols = tableColumns().filter((colonne) => !(colonne in filters));
   sel.innerHTML =
     `<option value="">Choisir une colonne…</option>` +
-    cols.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+    cols.map((colonne) => `<option value="${esc(colonne)}">${esc(colonne)}</option>`).join("");
   if (cols.includes(cur)) sel.value = cur;
 }
 
@@ -858,16 +898,19 @@ function renderFilters() {
     .map((col) => {
       const vals = distinctValues(col),
         allowed = new Set(filters[col]);
-      const q = (searches[col] || "").toLowerCase(),
+      const recherche = (searches[col] || "").toLowerCase(),
         isD = isDateCol(col);
-      const lab = (v) => (isD ? frDay(v) : v);
-      const shown = vals.filter(([v]) => !q || lab(v).toLowerCase().includes(q) || v.toLowerCase().includes(q));
-      const nChecked = vals.filter(([v]) => allowed.has(v)).length;
+      const lab = (valeur) => (isD ? frDay(valeur) : valeur);
+      const shown = vals.filter(
+        ([valeur]) =>
+          !recherche || lab(valeur).toLowerCase().includes(recherche) || valeur.toLowerCase().includes(recherche),
+      );
+      const nChecked = vals.filter(([valeur]) => allowed.has(valeur)).length;
       const list = shown
         .slice(0, MAX_VALUES)
         .map(
-          ([v, n]) =>
-            `<label title="${esc(v)}"><input type="checkbox" data-fcol="${esc(col)}" data-fval="${esc(v)}" ${allowed.has(v) ? "checked" : ""}> <span>${esc(lab(v))}</span> <span class="c">${n}</span></label>`,
+          ([valeur, nombre]) =>
+            `<label title="${esc(valeur)}"><input type="checkbox" data-fcol="${esc(col)}" data-fval="${esc(valeur)}" ${allowed.has(valeur) ? "checked" : ""}> <span>${esc(lab(valeur))}</span> <span class="c">${nombre}</span></label>`,
         )
         .join("");
       const more =
@@ -893,47 +936,47 @@ function renderFilters() {
 $("filtAdd").addEventListener("click", () => {
   const col = $("filtCol").value;
   if (!col) return;
-  filters[col] = distinctValues(col).map(([v]) => v); // au départ tout est coché : décochez ce que vous excluez
+  filters[col] = distinctValues(col).map(([valeur]) => valeur); // au départ tout est coché : décochez ce que vous excluez
   saveFilters();
 });
 $("filtClear").addEventListener("click", () => {
   filters = {};
   saveFilters();
 });
-$("filtList").addEventListener("change", (e) => {
-  const t = e.target;
-  if (!t.dataset.fcol) return;
-  const set = new Set(filters[t.dataset.fcol] || []);
-  t.checked ? set.add(t.dataset.fval) : set.delete(t.dataset.fval);
-  filters[t.dataset.fcol] = [...set];
+$("filtList").addEventListener("change", (evenement) => {
+  const cible = evenement.target;
+  if (!cible.dataset.fcol) return;
+  const set = new Set(filters[cible.dataset.fcol] || []);
+  cible.checked ? set.add(cible.dataset.fval) : set.delete(cible.dataset.fval);
+  filters[cible.dataset.fcol] = [...set];
   saveFilters();
 });
-$("filtList").addEventListener("click", (e) => {
-  const t = e.target;
-  if (t.dataset.frm) {
-    delete filters[t.dataset.frm];
+$("filtList").addEventListener("click", (evenement) => {
+  const cible = evenement.target;
+  if (cible.dataset.frm) {
+    delete filters[cible.dataset.frm];
     saveFilters();
-  } else if (t.dataset.fall) {
-    filters[t.dataset.fall] = distinctValues(t.dataset.fall).map(([v]) => v);
+  } else if (cible.dataset.fall) {
+    filters[cible.dataset.fall] = distinctValues(cible.dataset.fall).map(([valeur]) => valeur);
     saveFilters();
-  } else if (t.dataset.fnone) {
-    filters[t.dataset.fnone] = [];
+  } else if (cible.dataset.fnone) {
+    filters[cible.dataset.fnone] = [];
     saveFilters();
-  } else if (t.dataset.fperiod) {
-    const col = t.dataset.fperiod,
+  } else if (cible.dataset.fperiod) {
+    const col = cible.dataset.fperiod,
       box = $("filtList");
     const from = box.querySelector(`input[data-from="${CSS.escape(col)}"]`).value || "0000-01-01";
-    const to = box.querySelector(`input[data-to="${CSS.escape(col)}"]`).value || "9999-12-31";
+    const fin = box.querySelector(`input[data-to="${CSS.escape(col)}"]`).value || "9999-12-31";
     filters[col] = distinctValues(col)
-      .map(([v]) => v)
-      .filter((v) => v !== EMPTY && v >= from && v <= to);
+      .map(([valeur]) => valeur)
+      .filter((valeur) => valeur !== EMPTY && valeur >= from && valeur <= fin);
     saveFilters();
   }
 });
-$("filtList").addEventListener("input", (e) => {
-  if (!e.target.dataset.search) return;
-  const col = e.target.dataset.search,
-    pos = e.target.selectionStart;
+$("filtList").addEventListener("input", (evenement) => {
+  if (!evenement.target.dataset.search) return;
+  const col = evenement.target.dataset.search,
+    pos = evenement.target.selectionStart;
   renderFilters();
   const i = $("filtList").querySelector(`input[data-search="${CSS.escape(col)}"]`);
   if (i) {
@@ -946,55 +989,60 @@ $("filtList").addEventListener("input", (e) => {
 // Regroupement par établissement
 // ---------------------------------------------------------------------------
 let grpCol = "";
-const normKey = (v) => {
-  const c = cleanValue(v);
-  return c === null || c === "" ? null : String(c).trim().toUpperCase();
+const normKey = (valeur) => {
+  const valeurNettoyee = cleanValue(valeur);
+  return valeurNettoyee === null || valeurNettoyee === "" ? null : String(valeurNettoyee).trim().toUpperCase();
 };
 
 function groupFeatures(features, recs) {
-  const recById = new Map(recs.map((r) => [r.id, r]));
+  const recById = new Map(recs.map((enregistrement) => [enregistrement.id, enregistrement]));
   const groups = new Map(),
     loose = [];
-  features.forEach((f) => {
-    const k = normKey((recById.get(f._id) || {})[grpCol]);
+  features.forEach((entite) => {
+    const k = normKey((recById.get(entite._id) || {})[grpCol]);
     if (k === null) {
-      loose.push(f);
+      loose.push(entite);
       return;
     }
-    (groups.get(k) || groups.set(k, []).get(k)).push(f);
+    (groups.get(k) || groups.set(k, []).get(k)).push(entite);
   });
   const out = [];
   groups.forEach((list, k) => {
     const props = {},
       keys = [];
-    list.forEach((f) =>
-      Object.keys(f.properties).forEach((c) => {
-        if (!keys.includes(c)) keys.push(c);
+    list.forEach((entite) =>
+      Object.keys(entite.properties).forEach((colonne) => {
+        if (!keys.includes(colonne)) keys.push(colonne);
       }),
     );
-    keys.forEach((c) => {
-      const vals = list.map((f) => f.properties[c]).filter((v) => v !== null && v !== undefined && v !== "");
-      if (c === "grist_id") {
+    keys.forEach((colonne) => {
+      const vals = list
+        .map((entite) => entite.properties[colonne])
+        .filter((valeur) => valeur !== null && valeur !== undefined && valeur !== "");
+      if (colonne === "grist_id") {
         props.grist_id = list[0].properties.grist_id;
         return;
       }
-      if (dateTypeOf(c)) {
+      if (dateTypeOf(colonne)) {
         // dates : première, dernière, nombre de jours
         const sorted = vals.map(String).sort();
-        props[c + "_premier"] = sorted[0] ?? null;
-        props[c + "_dernier"] = sorted[sorted.length - 1] ?? null;
-        props[c + "_nb_jours"] = new Set(sorted.map((v) => v.slice(0, 10))).size;
+        props[colonne + "_premier"] = sorted[0] ?? null;
+        props[colonne + "_dernier"] = sorted[sorted.length - 1] ?? null;
+        props[colonne + "_nb_jours"] = new Set(sorted.map((date) => date.slice(0, 10))).size;
         return;
       }
-      const distinct = [...new Set(vals.map((v) => (typeof v === "object" ? JSON.stringify(v) : v)))];
-      if (distinct.length <= 1) props[c] = distinct.length ? vals[0] : null;
-      else if (vals.every((v) => typeof v === "number")) props[c] = +vals.reduce((a, v) => a + v, 0).toFixed(6);
-      else if (vals.every((v) => typeof v === "boolean")) props[c] = vals.filter(Boolean).length;
+      const distinct = [
+        ...new Set(vals.map((valeur) => (typeof valeur === "object" ? JSON.stringify(valeur) : valeur))),
+      ];
+      if (distinct.length <= 1) props[colonne] = distinct.length ? vals[0] : null;
+      else if (vals.every((valeur) => typeof valeur === "number"))
+        props[colonne] = +vals.reduce((somme, valeur) => somme + valeur, 0).toFixed(6);
+      else if (vals.every((valeur) => typeof valeur === "boolean")) props[colonne] = vals.filter(Boolean).length;
       else
-        props[c] = distinct
+        props[colonne] = distinct
           .map(String)
-          .flatMap((v) => v.split(", "))
-          .filter((v, i, a) => a.indexOf(v) === i)
+          .flatMap((valeur) => valeur.split(", "))
+          .filter((valeur, i, liste) => liste.indexOf(valeur) === i)
           .join(", ");
     });
     props[grpCol] = props[grpCol] ?? list[0].properties[grpCol] ?? k;
@@ -1008,9 +1056,9 @@ function groupFeatures(features, recs) {
       _key: k,
     });
   });
-  loose.forEach((f) => {
-    f.properties.nb_lignes = 1;
-    out.push(f);
+  loose.forEach((entite) => {
+    entite.properties.nb_lignes = 1;
+    out.push(entite);
   });
   return out;
 }
@@ -1043,11 +1091,11 @@ function typesOfTable(tableId) {
 function docTables() {
   if (!metaT) return [];
   return metaT.tableId.filter(
-    (t, i) =>
-      t &&
-      !t.startsWith("GristHidden") &&
+    (identifiantTable, i) =>
+      identifiantTable &&
+      !identifiantTable.startsWith("GristHidden") &&
       !(metaT.summarySourceTable && metaT.summarySourceTable[i]) &&
-      t !== mainTableId,
+      identifiantTable !== mainTableId,
   );
 }
 async function loadRefTable(tableId) {
@@ -1057,76 +1105,80 @@ async function loadRefTable(tableId) {
   }
   if (refData && refData.table === tableId) return;
   if (refLoading && refLoading.table === tableId) return refLoading.p;
-  const p = (async () => {
+  const promesse = (async () => {
     try {
       await loadMeta();
       const data = await Donnees.lire(tableId);
-      const cols = Object.keys(data).filter((c) => c !== "id" && c !== "manualSort" && !c.startsWith("gristHelper_"));
+      const cols = Object.keys(data).filter(
+        (colonne) => colonne !== "id" && colonne !== "manualSort" && !colonne.startsWith("gristHelper_"),
+      );
       const rows = (data.id || []).map((id, i) => {
-        const r = { id };
-        cols.forEach((c) => (r[c] = data[c][i]));
-        return r;
+        const ligne = { id };
+        cols.forEach((colonne) => (ligne[colonne] = data[colonne][i]));
+        return ligne;
       });
       refData = { table: tableId, rows, cols, types: typesOfTable(tableId) };
       refError = "";
-    } catch (e) {
+    } catch (erreur) {
       refData = null;
-      refError = e && e.message ? e.message : String(e);
+      refError = erreur && erreur.message ? erreur.message : String(erreur);
     }
     refLoading = null;
   })();
-  refLoading = { table: tableId, p };
-  return p;
+  refLoading = { table: tableId, p: promesse };
+  return promesse;
 }
-const guess = (cols, re) => cols.find((c) => re.test(c)) || "";
+const guess = (cols, motif) => cols.find((colonne) => motif.test(colonne)) || "";
 function autoRef() {
   // colonnes devinées à la première sélection d'une table
-  const c = refData.cols;
-  if (!c.includes(ref.key)) ref.key = guess(c, /uai|^identifiant|numero_uai/i) || c[0] || "";
-  if (!c.includes(ref.lat)) ref.lat = guess(c, /^lat|latitude/i);
-  if (!c.includes(ref.lon)) ref.lon = guess(c, /^lon|^lng|longitude/i);
+  const colonnes = refData.cols;
+  if (!colonnes.includes(ref.key)) ref.key = guess(colonnes, /uai|^identifiant|numero_uai/i) || colonnes[0] || "";
+  if (!colonnes.includes(ref.lat)) ref.lat = guess(colonnes, /^lat|latitude/i);
+  if (!colonnes.includes(ref.lon)) ref.lon = guess(colonnes, /^lon|^lng|longitude/i);
   if (!tableColumns().includes(ref.keyMain)) ref.keyMain = grpCol || guess(tableColumns(), /uai/i) || "";
   if (!Array.isArray(ref.cols))
-    ref.cols = c
+    ref.cols = colonnes
       .filter(
-        (x) =>
-          x !== ref.lat &&
-          x !== ref.lon &&
-          /nom|type|statut|commune|acad|depart|secteur|voie|ips|appartenance|ministere|^etat/i.test(x),
+        (colonne) =>
+          colonne !== ref.lat &&
+          colonne !== ref.lon &&
+          /nom|type|statut|commune|acad|depart|secteur|voie|ips|appartenance|ministere|^etat/i.test(colonne),
       )
       .slice(0, 12);
 }
-function withTypes(types, fn) {
+function withTypes(types, action) {
   const saved = colTypes;
   colTypes = types;
   try {
-    return fn();
+    return action();
   } finally {
     colTypes = saved;
   }
 }
-function refKeys(col, v) {
-  return withTypes(refData.types, () => valueKeys(col, v));
+function refKeys(col, valeur) {
+  return withTypes(refData.types, () => valueKeys(col, valeur));
 }
-function refPasses(r, except) {
+function refPasses(ligne, except) {
   if (ref.mode !== "some") return true;
   for (const [col, allowed] of Object.entries(ref.filters || {})) {
     if (col === except) continue;
     const set = new Set(allowed);
-    if (!refKeys(col, r[col]).some((k) => set.has(k))) return false;
+    if (!refKeys(col, ligne[col]).some((k) => set.has(k))) return false;
   }
   return true;
 }
 function refDistinct(col) {
   const counts = new Map();
-  refData.rows.forEach((r) => {
-    if (!refPasses(r, col)) return;
-    refKeys(col, r[col]).forEach((k) => counts.set(k, (counts.get(k) || 0) + 1));
+  refData.rows.forEach((ligne) => {
+    if (!refPasses(ligne, col)) return;
+    refKeys(col, ligne[col]).forEach((k) => counts.set(k, (counts.get(k) || 0) + 1));
   });
   (ref.filters[col] || []).forEach((k) => {
     if (!counts.has(k)) counts.set(k, 0);
   });
-  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
+  return [...counts.entries()].sort(
+    (entreeA, entreeB) => entreeB[1] - entreeA[1] || entreeA[0].localeCompare(entreeB[0], "fr"),
+  );
 }
 
 // entités ajoutées + enrichissement des entités concernées
@@ -1135,54 +1187,60 @@ function addReference(features, recs) {
   if (!ref.mode || !refData || !ref.key || !ref.lat || !ref.lon) return { features, info };
   const keyName = ref.keyMain || ref.key;
   const index = new Map();
-  refData.rows.forEach((r) => {
-    const k = normKey(r[ref.key]);
-    if (k !== null && !index.has(k)) index.set(k, r);
+  refData.rows.forEach((ligne) => {
+    const k = normKey(ligne[ref.key]);
+    if (k !== null && !index.has(k)) index.set(k, ligne);
   });
-  const carry = (ref.cols || []).filter((c) => refData.cols.includes(c));
-  const props = (r) => {
-    const o = {};
-    carry.forEach((c) => (o[c] = withTypes(refData.types, () => cleanCell(c, r[c]))));
-    return o;
+  const carry = (ref.cols || []).filter((colonne) => refData.cols.includes(colonne));
+  const props = (ligne) => {
+    const proprietes = {};
+    carry.forEach(
+      (colonne) => (proprietes[colonne] = withTypes(refData.types, () => cleanCell(colonne, ligne[colonne]))),
+    );
+    return proprietes;
   };
   // établissements concernés : toutes les lignes exportées (après filtres), même sans coordonnées
-  const concerned = new Set(recs.map((r) => normKey(r[ref.keyMain])).filter((k) => k !== null));
-  const recById = new Map(recs.map((r) => [r.id, r]));
-  features.forEach((f) => {
-    f.properties.concerne = 1;
+  const concerned = new Set(
+    recs.map((enregistrement) => normKey(enregistrement[ref.keyMain])).filter((k) => k !== null),
+  );
+  const recById = new Map(recs.map((enregistrement) => [enregistrement.id, enregistrement]));
+  features.forEach((entite) => {
+    entite.properties.concerne = 1;
     if (!ref.enrich) return;
     const k =
-      f._key !== undefined && ref.keyMain === grpCol ? f._key : normKey((recById.get(f._id) || {})[ref.keyMain]);
-    const r = k !== null && k !== undefined ? index.get(k) : null;
-    if (!r) return;
+      entite._key !== undefined && ref.keyMain === grpCol
+        ? entite._key
+        : normKey((recById.get(entite._id) || {})[ref.keyMain]);
+    const ligneRef = k !== null && k !== undefined ? index.get(k) : null;
+    if (!ligneRef) return;
     info.matched++;
-    Object.entries(props(r)).forEach(([c, v]) => {
-      if (!(c in f.properties)) f.properties[c] = v;
+    Object.entries(props(ligneRef)).forEach(([colonne, valeur]) => {
+      if (!(colonne in entite.properties)) entite.properties[colonne] = valeur;
     });
   });
   const extra = [];
-  index.forEach((r, k) => {
+  index.forEach((ligne, k) => {
     if (concerned.has(k)) return;
-    if (!refPasses(r)) {
+    if (!refPasses(ligne)) {
       info.filteredOut++;
       return;
     }
-    const lat = toNumber(r[ref.lat]),
-      lon = toNumber(r[ref.lon]);
-    const g = { type: "Point", coordinates: [lon, lat] };
-    if (isNaN(lat) || isNaN(lon) || !geomValid(g)) {
+    const lat = toNumber(ligne[ref.lat]),
+      lon = toNumber(ligne[ref.lon]);
+    const geometrie = { type: "Point", coordinates: [lon, lat] };
+    if (isNaN(lat) || isNaN(lon) || !geomValid(geometrie)) {
       info.skipped++;
       return;
     }
-    const p = { [keyName]: cleanValue(r[ref.key]), ...props(r), concerne: 0 };
-    if (grpCol) p.nb_lignes = 0;
+    const proprietes = { [keyName]: cleanValue(ligne[ref.key]), ...props(ligne), concerne: 0 };
+    if (grpCol) proprietes.nb_lignes = 0;
     const nameCol = guess(carry, /^nom|appellation|denomination/i);
     extra.push({
       type: "Feature",
-      geometry: g,
-      properties: p,
-      _name: nameCol ? String(p[nameCol] ?? k) : k,
-      _id: "ref-" + r.id,
+      geometry: geometrie,
+      properties: proprietes,
+      _name: nameCol ? String(proprietes[nameCol] ?? k) : k,
+      _id: "ref-" + ligne.id,
       _ref: true,
     });
   });
@@ -1193,7 +1251,9 @@ function addReference(features, recs) {
 
 const opt = (list, cur, empty) =>
   (empty !== undefined ? `<option value="">${esc(empty)}</option>` : "") +
-  list.map((c) => `<option value="${esc(c)}" ${c === cur ? "selected" : ""}>${esc(c)}</option>`).join("");
+  list
+    .map((colonne) => `<option value="${esc(colonne)}" ${colonne === cur ? "selected" : ""}>${esc(colonne)}</option>`)
+    .join("");
 
 function renderGroup() {
   const cols = tableColumns();
@@ -1228,35 +1288,35 @@ function renderRef() {
     body.innerHTML = `<p class="hint">Lecture de la table…</p>`;
     return;
   }
-  const c = refData.cols,
+  const colonnes = refData.cols,
     sel = new Set(ref.cols || []);
-  const f = ref.filters || {};
+  const filtres = ref.filters || {};
   const filtHtml =
     ref.mode !== "some"
       ? ""
       : `<div class="sec"><b>Quels établissements ajouter ?</b>
       <div class="row" style="margin-bottom:6px"><select id="refFiltCol">${opt(
-        c.filter((x) => !(x in f)),
+        colonnes.filter((colonne) => !(colonne in filtres)),
         "",
         "Filtrer sur la colonne…",
       )}</select>
         <button type="button" id="refFiltAdd">Ajouter un filtre</button></div>
       ${
-        Object.keys(f)
+        Object.keys(filtres)
           .map((col) => {
             const vals = refDistinct(col),
-              allowed = new Set(f[col]);
-            const q = (refSearch[col] || "").toLowerCase(),
-              shown = vals.filter(([v]) => !q || v.toLowerCase().includes(q));
-            return `<div class="filt"><div class="filt-head"><b>${esc(col)}</b><span class="n">${vals.filter(([v]) => allowed.has(v)).length} sur ${vals.length}</span>
+              allowed = new Set(filtres[col]);
+            const recherche = (refSearch[col] || "").toLowerCase(),
+              shown = vals.filter(([valeur]) => !recherche || valeur.toLowerCase().includes(recherche));
+            return `<div class="filt"><div class="filt-head"><b>${esc(col)}</b><span class="n">${vals.filter(([valeur]) => allowed.has(valeur)).length} sur ${vals.length}</span>
           <button type="button" data-rall="${esc(col)}">Tout</button><button type="button" data-rnone="${esc(col)}">Aucune</button>
           <input type="text" data-rsearch="${esc(col)}" placeholder="Rechercher…" value="${esc(refSearch[col] || "")}">
           <button type="button" class="rm" data-rrm="${esc(col)}">Retirer</button></div>
           <div class="vals">${shown
             .slice(0, MAX_VALUES)
             .map(
-              ([v, n]) =>
-                `<label title="${esc(v)}"><input type="checkbox" data-rcol="${esc(col)}" data-rval="${esc(v)}" ${allowed.has(v) ? "checked" : ""}> <span>${esc(v)}</span> <span class="c">${n}</span></label>`,
+              ([valeur, nombre]) =>
+                `<label title="${esc(valeur)}"><input type="checkbox" data-rcol="${esc(col)}" data-rval="${esc(valeur)}" ${allowed.has(valeur) ? "checked" : ""}> <span>${esc(valeur)}</span> <span class="c">${nombre}</span></label>`,
             )
             .join("")}</div>
           ${shown.length > MAX_VALUES ? `<p class="hint">${shown.length - MAX_VALUES} autres valeurs : utilisez la recherche.</p>` : ""}</div>`;
@@ -1266,17 +1326,17 @@ function renderRef() {
       }</div>`;
   body.innerHTML = `
     <div class="row">
-      <label>Identifiant dans la référence <select data-ref="key">${opt(c, ref.key, "Choisir…")}</select></label>
+      <label>Identifiant dans la référence <select data-ref="key">${opt(colonnes, ref.key, "Choisir…")}</select></label>
       <label>Identifiant dans la table exportée <select data-ref="keyMain">${opt(tableColumns(), ref.keyMain, "Choisir…")}</select></label>
-      <label>Latitude <select data-ref="lat">${opt(c, ref.lat, "Choisir…")}</select></label>
-      <label>Longitude <select data-ref="lon">${opt(c, ref.lon, "Choisir…")}</select></label>
+      <label>Latitude <select data-ref="lat">${opt(colonnes, ref.lat, "Choisir…")}</select></label>
+      <label>Longitude <select data-ref="lon">${opt(colonnes, ref.lon, "Choisir…")}</select></label>
     </div>
-    <div class="sec"><b>Colonnes de la référence à reprendre <span class="hint">(${sel.size} sur ${c.length})</span></b>
-      <div class="cols">${c
-        .filter((x) => x !== ref.lat && x !== ref.lon && x !== ref.key)
+    <div class="sec"><b>Colonnes de la référence à reprendre <span class="hint">(${sel.size} sur ${colonnes.length})</span></b>
+      <div class="cols">${colonnes
+        .filter((colonne) => colonne !== ref.lat && colonne !== ref.lon && colonne !== ref.key)
         .map(
-          (x) =>
-            `<label title="${esc(x)}"><input type="checkbox" data-rcarry="${esc(x)}" ${sel.has(x) ? "checked" : ""}> ${esc(x)}</label>`,
+          (colonne) =>
+            `<label title="${esc(colonne)}"><input type="checkbox" data-rcarry="${esc(colonne)}" ${sel.has(colonne) ? "checked" : ""}> ${esc(colonne)}</label>`,
         )
         .join("")}</div>
       <label class="check" style="margin-top:6px"><input type="checkbox" data-ref="enrich" ${ref.enrich ? "checked" : ""}> Reprendre aussi ces colonnes pour les établissements concernés (mêmes attributs pour tous les points)</label>
@@ -1287,7 +1347,7 @@ let refSearch = {};
 async function saveRef() {
   try {
     if (window.grist && grist.setOption) await grist.setOption("referentiel", ref);
-  } catch (e) {
+  } catch (erreur) {
     /* droits insuffisants */
   }
   renderRef();
@@ -1304,8 +1364,8 @@ async function onRefTable() {
   if (refData) autoRef();
   saveRef();
 }
-$("grpCol").addEventListener("change", async (e) => {
-  grpCol = e.target.value;
+$("grpCol").addEventListener("change", async (evenement) => {
+  grpCol = evenement.target.value;
   if (grpCol && !ref.keyMain) ref.keyMain = grpCol;
   try {
     if (window.grist && grist.setOption) await grist.setOption("regroupement", grpCol);
@@ -1314,8 +1374,8 @@ $("grpCol").addEventListener("change", async (e) => {
   renderRef();
   recompute();
 });
-$("refMode").addEventListener("change", async (e) => {
-  ref.mode = e.target.value;
+$("refMode").addEventListener("change", async (evenement) => {
+  ref.mode = evenement.target.value;
   if (ref.mode && !metaT) {
     try {
       await loadMeta();
@@ -1326,53 +1386,53 @@ $("refMode").addEventListener("change", async (e) => {
   if (ref.mode && ref.table) await onRefTable();
   else saveRef();
 });
-$("refTable").addEventListener("change", (e) => {
-  ref.table = e.target.value;
+$("refTable").addEventListener("change", (evenement) => {
+  ref.table = evenement.target.value;
   ref.cols = null;
   ref.filters = {};
   refSearch = {};
   onRefTable();
 });
-$("refBody").addEventListener("change", (e) => {
-  const t = e.target;
-  if (t.dataset.ref) {
-    ref[t.dataset.ref] = t.type === "checkbox" ? t.checked : t.value;
+$("refBody").addEventListener("change", (evenement) => {
+  const cible = evenement.target;
+  if (cible.dataset.ref) {
+    ref[cible.dataset.ref] = cible.type === "checkbox" ? cible.checked : cible.value;
     saveRef();
-  } else if (t.dataset.rcarry) {
-    const s = new Set(ref.cols || []);
-    t.checked ? s.add(t.dataset.rcarry) : s.delete(t.dataset.rcarry);
-    ref.cols = refData.cols.filter((c) => s.has(c));
+  } else if (cible.dataset.rcarry) {
+    const cochees = new Set(ref.cols || []);
+    cible.checked ? cochees.add(cible.dataset.rcarry) : cochees.delete(cible.dataset.rcarry);
+    ref.cols = refData.cols.filter((colonne) => cochees.has(colonne));
     saveRef();
-  } else if (t.dataset.rcol) {
-    const s = new Set(ref.filters[t.dataset.rcol] || []);
-    t.checked ? s.add(t.dataset.rval) : s.delete(t.dataset.rval);
-    ref.filters[t.dataset.rcol] = [...s];
+  } else if (cible.dataset.rcol) {
+    const cochees = new Set(ref.filters[cible.dataset.rcol] || []);
+    cible.checked ? cochees.add(cible.dataset.rval) : cochees.delete(cible.dataset.rval);
+    ref.filters[cible.dataset.rcol] = [...cochees];
     saveRef();
   }
 });
-$("refBody").addEventListener("click", (e) => {
-  const t = e.target;
-  if (t.id === "refFiltAdd") {
+$("refBody").addEventListener("click", (evenement) => {
+  const cible = evenement.target;
+  if (cible.id === "refFiltAdd") {
     const col = $("refFiltCol").value;
     if (!col) return;
-    ref.filters[col] = refDistinct(col).map(([v]) => v);
+    ref.filters[col] = refDistinct(col).map(([valeur]) => valeur);
     saveRef();
-  } else if (t.dataset.rrm) {
-    delete ref.filters[t.dataset.rrm];
+  } else if (cible.dataset.rrm) {
+    delete ref.filters[cible.dataset.rrm];
     saveRef();
-  } else if (t.dataset.rall) {
-    ref.filters[t.dataset.rall] = refDistinct(t.dataset.rall).map(([v]) => v);
+  } else if (cible.dataset.rall) {
+    ref.filters[cible.dataset.rall] = refDistinct(cible.dataset.rall).map(([valeur]) => valeur);
     saveRef();
-  } else if (t.dataset.rnone) {
-    ref.filters[t.dataset.rnone] = [];
+  } else if (cible.dataset.rnone) {
+    ref.filters[cible.dataset.rnone] = [];
     saveRef();
   }
 });
-$("refBody").addEventListener("input", (e) => {
-  const col = e.target.dataset.rsearch;
+$("refBody").addEventListener("input", (evenement) => {
+  const col = evenement.target.dataset.rsearch;
   if (!col) return;
-  refSearch[col] = e.target.value;
-  const pos = e.target.selectionStart;
+  refSearch[col] = evenement.target.value;
+  const pos = evenement.target.selectionStart;
   renderRef();
   const i = $("refBody").querySelector(`input[data-rsearch="${CSS.escape(col)}"]`);
   if (i) {
@@ -1394,9 +1454,9 @@ function recompute() {
   state.filteredOut = lastRecords.length - recs.length;
   state.anciennes = 0;
   if (socle && socle.dv && dvOnly) {
-    const n = recs.length;
-    recs = recs.filter((r) => r[socle.dv]);
-    state.anciennes = n - recs.length;
+    const nombreAvant = recs.length;
+    recs = recs.filter((enregistrement) => enregistrement[socle.dv]);
+    state.anciennes = nombreAvant - recs.length;
   }
   if (!state.mode) {
     state.features = [];
@@ -1404,16 +1464,16 @@ function recompute() {
     render();
     return;
   }
-  const rows = recs.map((r) =>
+  const rows = recs.map((enregistrement) =>
     manuel
       ? window.grist && grist.mapColumnNames
-        ? grist.mapColumnNames(r) || {}
-        : r
+        ? grist.mapColumnNames(enregistrement) || {}
+        : enregistrement
       : {
-          Latitude: r[cols.Latitude],
-          Longitude: r[cols.Longitude],
-          Geometrie: cols.Geometrie ? r[cols.Geometrie] : undefined,
-          Nom: r[cols.Nom],
+          Latitude: enregistrement[cols.Latitude],
+          Longitude: enregistrement[cols.Longitude],
+          Geometrie: cols.Geometrie ? enregistrement[cols.Geometrie] : undefined,
+          Nom: enregistrement[cols.Nom],
         },
   );
   const res = buildCollection(recs, { cols, rows }, { withId: $("withId").checked, selected: selectedSet() });
@@ -1441,13 +1501,13 @@ function recompute() {
 let socle = null; // { referentiel, etabCol, auto: { Latitude, Longitude, Nom }, uai, dv, qualif, ajoutees }
 let dvOnly = true,
   colorBy = null; // colorBy null : pas encore choisi (qualification par défaut)
-const refIdOf = (v) =>
-  typeof v === "number"
-    ? v
-    : v && typeof v === "object" && "rowId" in v
-      ? v.rowId
-      : Array.isArray(v) && v[0] === "R"
-        ? v[2]
+const refIdOf = (valeur) =>
+  typeof valeur === "number"
+    ? valeur
+    : valeur && typeof valeur === "object" && "rowId" in valeur
+      ? valeur.rowId
+      : Array.isArray(valeur) && valeur[0] === "R"
+        ? valeur[2]
         : null;
 async function enrichirSocle(records) {
   socle = null;
@@ -1455,44 +1515,44 @@ async function enrichirSocle(records) {
   try {
     const config = await Socle.lireConfig();
     if (!config) return records;
-    const g = Socle.general(config),
+    const general = Socle.general(config),
       meta = await Socle.lireMeta(),
       tMeta = meta[mainTableId];
     if (!tMeta) return records;
     const assoc = config.valeurs.roles || {};
-    const rr = Socle.associerColonnes(
+    const rolesReponses = Socle.associerColonnes(
       "reponses",
       tMeta,
-      { reponses: mainTableId, referentiel: g.referentiel },
+      { reponses: mainTableId, referentiel: general.referentiel },
       assoc.reponses || {},
       {},
     );
-    const etabCol = rr.Etablissement && rr.Etablissement.col;
+    const etabCol = rolesReponses.Etablissement && rolesReponses.Etablissement.col;
     if (!etabCol) return records;
     const refTable = Socle.cibleRef(tMeta.colonnes[etabCol].type);
     if (!refTable || !meta[refTable]) return records;
-    const rf = Socle.associerColonnes(
+    const rolesReferentiel = Socle.associerColonnes(
       "referentiel",
       meta[refTable],
       { reponses: mainTableId, referentiel: refTable },
       assoc.referentiel || {},
       {},
     );
-    const c = (role) => rf[role] && rf[role].col;
-    if (!c("Latitude") || !c("Longitude")) return records;
+    const colonneDuRole = (role) => rolesReferentiel[role] && rolesReferentiel[role].col;
+    if (!colonneDuRole("Latitude") || !colonneDuRole("Longitude")) return records;
     const data = await Donnees.lire(refTable);
     const idx = new Map((data.id || []).map((id, i) => [id, i]));
     // colonnes déjà recopiées par formule dans la table ($Etablissement.UAI…) : reprises telles quelles, sans doublon
     const deja = new Map();
-    Object.values(tMeta.colonnes).forEach((x) => {
-      const m = x.isFormula && /^\s*(?:return\s+)?\$(\w+)\.(\w+)\s*$/.exec(x.formula || "");
-      if (m && m[1] === etabCol) deja.set(m[2], x.colId);
+    Object.values(tMeta.colonnes).forEach((colonne) => {
+      const correspondance = colonne.isFormula && /^\s*(?:return\s+)?\$(\w+)\.(\w+)\s*$/.exec(colonne.formula || "");
+      if (correspondance && correspondance[1] === etabCol) deja.set(correspondance[2], colonne.colId);
     });
     const refCols = Object.keys(data).filter(
       (k) => k !== "id" && k !== "manualSort" && !k.startsWith("gristHelper_") && !deja.has(k),
     );
     const present = new Set();
-    records.forEach((r) => Object.keys(r).forEach((k) => present.add(k)));
+    records.forEach((enregistrement) => Object.keys(enregistrement).forEach((k) => present.add(k)));
     const nom = (col) => deja.get(col) || (present.has(col) ? `Etab_${col}` : col);
     await loadMeta();
     const refTypes = typesOfTable(refTable);
@@ -1500,29 +1560,31 @@ async function enrichirSocle(records) {
       colTypes[nom(col)] = refTypes[col];
     });
     // département et académie déduits des coordonnées (fond de carte du socle) quand le référentiel ne les donne pas
-    const G = window.Geo,
+    const geo = window.Geo,
       terr = [];
-    if (G && !c("Departement")) terr.push(["Departement_carte", (l) => l.dep + " · " + l.departement]);
-    if (G && !c("Academie")) terr.push(["Academie_carte", (l) => l.academie]);
+    if (geo && !colonneDuRole("Departement"))
+      terr.push(["Departement_carte", (lieu) => lieu.dep + " · " + lieu.departement]);
+    if (geo && !colonneDuRole("Academie")) terr.push(["Academie_carte", (lieu) => lieu.academie]);
     const lieux = new Map();
-    const out = records.map((r) => {
-      const id = refIdOf(r[etabCol]),
+    const out = records.map((enregistrement) => {
+      const id = refIdOf(enregistrement[etabCol]),
         i = id ? idx.get(id) : undefined,
-        e = { ...r };
+        enrichie = { ...enregistrement };
       if (i !== undefined) {
         refCols.forEach((col) => {
-          e[nom(col)] = data[col][i];
+          enrichie[nom(col)] = data[col][i];
         });
-        if (c("Nom")) e[etabCol] = data[c("Nom")][i];
+        if (colonneDuRole("Nom")) enrichie[etabCol] = data[colonneDuRole("Nom")][i];
         if (terr.length) {
-          if (!lieux.has(id)) lieux.set(id, G.localiser(data[c("Latitude")][i], data[c("Longitude")][i]));
-          const l = lieux.get(id);
-          terr.forEach(([col, f]) => {
-            e[col] = l ? f(l) : null;
+          if (!lieux.has(id))
+            lieux.set(id, geo.localiser(data[colonneDuRole("Latitude")][i], data[colonneDuRole("Longitude")][i]));
+          const lieu = lieux.get(id);
+          terr.forEach(([col, fonction]) => {
+            enrichie[col] = lieu ? fonction(lieu) : null;
           });
         }
       }
-      return e;
+      return enrichie;
     });
     terr.forEach(([col]) => {
       colTypes[col] = "Text";
@@ -1532,20 +1594,24 @@ async function enrichirSocle(records) {
       referentiel: refTable,
       etabCol,
       auto: {
-        Latitude: nom(c("Latitude")),
-        Longitude: nom(c("Longitude")),
-        Nom: c("Nom") ? nom(c("Nom")) : etabCol,
+        Latitude: nom(colonneDuRole("Latitude")),
+        Longitude: nom(colonneDuRole("Longitude")),
+        Nom: colonneDuRole("Nom") ? nom(colonneDuRole("Nom")) : etabCol,
       },
-      uai: c("UAI") ? nom(c("UAI")) : null,
-      dv: rr.Derniere_version && rr.Derniere_version.col,
-      qualif: rr.Qualification && rr.Qualification.col,
+      uai: colonneDuRole("UAI") ? nom(colonneDuRole("UAI")) : null,
+      dv: rolesReponses.Derniere_version && rolesReponses.Derniere_version.col,
+      qualif: rolesReponses.Qualification && rolesReponses.Qualification.col,
       // colonnes du référentiel et de la réponse selon les rôles réglés dans le socle (noms propres à chaque document)
       champs: {
         ...Object.fromEntries(
-          ["Type", "Libelle_nature", "Commune", "Academie", "Departement"].filter(c).map((k) => [k, nom(c(k))]),
+          ["Type", "Libelle_nature", "Commune", "Academie", "Departement"]
+            .filter(colonneDuRole)
+            .map((k) => [k, nom(colonneDuRole(k))]),
         ),
         ...Object.fromEntries(
-          ["Date_faits", "Cree_le", "Dossier"].filter((k) => rr[k] && rr[k].col).map((k) => [k, rr[k].col]),
+          ["Date_faits", "Cree_le", "Dossier"]
+            .filter((k) => rolesReponses[k] && rolesReponses[k].col)
+            .map((k) => [k, rolesReponses[k].col]),
         ),
       },
       ajoutees: [...refCols.map(nom), ...terr.map(([col]) => col)],
@@ -1553,13 +1619,13 @@ async function enrichirSocle(records) {
       refData: data,
       refRoles: Object.fromEntries(
         ["Latitude", "Longitude", "Nom", "UAI", "Type", "Libelle_nature", "Commune", "Academie", "Departement"]
-          .filter(c)
-          .map((k) => [k, c(k)]),
+          .filter(colonneDuRole)
+          .map((k) => [k, colonneDuRole(k)]),
       ),
     };
     return out;
-  } catch (e) {
-    diagError = e && e.message ? e.message : String(e);
+  } catch (erreur) {
+    diagError = erreur && erreur.message ? erreur.message : String(erreur);
     return records;
   }
 }
@@ -1594,41 +1660,43 @@ function couleursChoix(col) {
   const i = metaC.id.findIndex((_, k) => metaC.parentId[k] === tref && metaC.colId[k] === col);
   if (i < 0) return out;
   try {
-    const o = JSON.parse(metaC.widgetOptions[i] || "{}");
-    Object.entries(o.choiceOptions || {}).forEach(([v, x]) => {
-      if (x && x.fillColor) out[v] = x.fillColor;
+    const options = JSON.parse(metaC.widgetOptions[i] || "{}");
+    Object.entries(options.choiceOptions || {}).forEach(([valeur, optionChoix]) => {
+      if (optionChoix && optionChoix.fillColor) out[valeur] = optionChoix.fillColor;
     });
   } catch (_) {
     /* options illisibles */
   }
   return out;
 }
-const valeurCouleur = (f) => {
-  const v = f.properties[colorBy];
-  if (v === null || v === undefined || v === "") return EMPTY;
-  return String(v).split(", ")[0];
+const valeurCouleur = (entite) => {
+  const valeur = entite.properties[colorBy];
+  if (valeur === null || valeur === undefined || valeur === "") return EMPTY;
+  return String(valeur).split(", ")[0];
 };
 function legendeCouleurs() {
   if (!colorBy) return null;
-  const vals = [...new Set(state.features.filter((f) => !f._ref && colorBy in f.properties).map(valeurCouleur))].sort(
-    (a, b) => a.localeCompare(b, "fr"),
-  );
+  const vals = [
+    ...new Set(state.features.filter((entite) => !entite._ref && colorBy in entite.properties).map(valeurCouleur)),
+  ].sort((valeurA, valeurB) => valeurA.localeCompare(valeurB, "fr"));
   const choix = couleursChoix(colorBy),
-    m = new Map();
+    couleurs = new Map();
   let k = 0;
-  vals.forEach((v) => m.set(v, choix[v] || (v === EMPTY ? "#a3a3b2" : PALETTE[k++ % PALETTE.length])));
-  return m;
+  vals.forEach((valeur) =>
+    couleurs.set(valeur, choix[valeur] || (valeur === EMPTY ? "#a3a3b2" : PALETTE[k++ % PALETTE.length])),
+  );
+  return couleurs;
 }
-function popupHtml(f) {
-  const lignes = Object.entries(f.properties)
-    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+function popupHtml(entite) {
+  const lignes = Object.entries(entite.properties)
+    .filter(([, valeur]) => valeur !== null && valeur !== undefined && valeur !== "")
     .slice(0, 12)
     .map(
-      ([k, v]) =>
-        `<tr><td>${esc(k)}</td><td>${esc(String(v).length > 160 ? String(v).slice(0, 160) + "…" : v)}</td></tr>`,
+      ([k, valeur]) =>
+        `<tr><td>${esc(k)}</td><td>${esc(String(valeur).length > 160 ? String(valeur).slice(0, 160) + "…" : valeur)}</td></tr>`,
     )
     .join("");
-  return `<b>${esc(f._name ?? "Ligne " + f._id)}</b><table>${lignes}</table>`;
+  return `<b>${esc(entite._name ?? "Ligne " + entite._id)}</b><table>${lignes}</table>`;
 }
 function renderCarte() {
   if (!window.L) {
@@ -1650,30 +1718,30 @@ function renderCarte() {
   const pal = legendeCouleurs(),
     pts = [];
   [...state.features]
-    .sort((a, b) => !!b._ref - !!a._ref)
-    .forEach((f) => {
-      const coul = f._ref ? "#a3a3b2" : pal ? pal.get(valeurCouleur(f)) || "#000091" : "#000091";
-      const g = f.geometry;
-      if (g.type === "Point" || g.type === "MultiPoint") {
-        (g.type === "Point" ? [g.coordinates] : g.coordinates).forEach((c) => {
-          pts.push([c[1], c[0]]);
-          L.circleMarker([c[1], c[0]], {
-            radius: f._ref ? 3 : 6,
+    .sort((entiteA, entiteB) => !!entiteB._ref - !!entiteA._ref)
+    .forEach((entite) => {
+      const coul = entite._ref ? "#a3a3b2" : pal ? pal.get(valeurCouleur(entite)) || "#000091" : "#000091";
+      const geometrie = entite.geometry;
+      if (geometrie.type === "Point" || geometrie.type === "MultiPoint") {
+        (geometrie.type === "Point" ? [geometrie.coordinates] : geometrie.coordinates).forEach((coordonnees) => {
+          pts.push([coordonnees[1], coordonnees[0]]);
+          L.circleMarker([coordonnees[1], coordonnees[0]], {
+            radius: entite._ref ? 3 : 6,
             color: "#ffffff",
-            weight: f._ref ? 0.5 : 1,
+            weight: entite._ref ? 0.5 : 1,
             fillColor: coul,
-            fillOpacity: f._ref ? 0.55 : 0.9,
+            fillOpacity: entite._ref ? 0.55 : 0.9,
           })
-            .bindPopup(popupHtml(f))
+            .bindPopup(popupHtml(entite))
             .addTo(couche);
         });
       } else {
-        const l = L.geoJSON(g, { style: { color: coul, weight: 1.5, fillOpacity: 0.2 } })
-          .bindPopup(popupHtml(f))
+        const objetGeo = L.geoJSON(geometrie, { style: { color: coul, weight: 1.5, fillOpacity: 0.2 } })
+          .bindPopup(popupHtml(entite))
           .addTo(couche);
         try {
-          const b = l.getBounds();
-          pts.push(b.getSouthWest(), b.getNorthEast());
+          const limites = objetGeo.getBounds();
+          pts.push(limites.getSouthWest(), limites.getNorthEast());
         } catch (_) {
           /* géométrie vide */
         }
@@ -1682,7 +1750,7 @@ function renderCarte() {
   // recadrage seulement quand l'ensemble des entités change (sinon on garde le zoom de l'utilisateur)
   const sig = `${state.features.length}|${state.features
     .slice(0, 50)
-    .map((f) => f._id)
+    .map((entite) => entite._id)
     .join(",")}`;
   if (pts.length && sig !== cadrage) {
     cadrage = sig;
@@ -1691,8 +1759,9 @@ function renderCarte() {
   setTimeout(() => carte.invalidateSize(), 0);
   $("couleurs").innerHTML =
     pal && pal.size
-      ? [...pal.entries()].map(([v, c]) => `<span><i style="background:${c}"></i>${esc(v)}</span>`).join("") +
-        (state.ref ? `<span><i style="background:#a3a3b2"></i>Établissements ajoutés</span>` : "")
+      ? [...pal.entries()]
+          .map(([valeur, couleur]) => `<span><i style="background:${couleur}"></i>${esc(valeur)}</span>`)
+          .join("") + (state.ref ? `<span><i style="background:#a3a3b2"></i>Établissements ajoutés</span>` : "")
       : "";
 }
 function renderSocle() {
@@ -1703,8 +1772,8 @@ function renderSocle() {
   const cols = tableColumns();
   $("colorBy").innerHTML = opt(cols, colorBy, "une seule couleur");
 }
-$("dvOnly").addEventListener("change", async (e) => {
-  dvOnly = e.target.checked;
+$("dvOnly").addEventListener("change", async (evenement) => {
+  dvOnly = evenement.target.checked;
   try {
     if (window.grist && grist.setOption) await grist.setOption("derniereVersion", dvOnly);
   } catch (err) {
@@ -1712,8 +1781,8 @@ $("dvOnly").addEventListener("change", async (e) => {
   }
   recompute();
 });
-$("colorBy").addEventListener("change", async (e) => {
-  colorBy = e.target.value;
+$("colorBy").addEventListener("change", async (evenement) => {
+  colorBy = evenement.target.value;
   try {
     if (window.grist && grist.setOption) await grist.setOption("couleur", colorBy);
   } catch (err) {
@@ -1784,7 +1853,7 @@ if (window.grist) {
       await loadMeta(true);
       colTypes = typesOfTable(tableId);
       typesFor = tableId;
-    } catch (e) {
+    } catch (erreur) {
       /* sans métadonnées, les dates reconnues restent celles transmises comme objets Date */
     }
   }
@@ -1797,7 +1866,7 @@ if (window.grist) {
       // Repli : si Grist n'a envoyé que les colonnes associées (ancienne version, option ignorée…),
       // on lit la table entière et on complète les lignes reçues (les filtres du widget restent respectés).
       const received = new Set();
-      lastRecords.forEach((r) => Object.keys(r).forEach((k) => received.add(k)));
+      lastRecords.forEach((enregistrement) => Object.keys(enregistrement).forEach((k) => received.add(k)));
       const mappedOnly = [...received].every((k) => k === "id" || Object.values(mappings || {}).includes(k));
       if (lastRecords.length && mappedOnly) {
         try {
@@ -1807,21 +1876,21 @@ if (window.grist) {
             const data = await Donnees.lire(tableId);
             const idx = new Map((data.id || []).map((id, i) => [id, i]));
             const colIds = Object.keys(data).filter(
-              (c) => c !== "id" && c !== "manualSort" && !c.startsWith("gristHelper_"),
+              (colonne) => colonne !== "id" && colonne !== "manualSort" && !colonne.startsWith("gristHelper_"),
             );
-            lastRecords = lastRecords.map((r) => {
-              const i = idx.get(r.id);
-              if (i === undefined) return r;
-              const full = { ...r };
-              colIds.forEach((c) => {
-                if (!(c in full)) full[c] = data[c][i];
+            lastRecords = lastRecords.map((enregistrement) => {
+              const i = idx.get(enregistrement.id);
+              if (i === undefined) return enregistrement;
+              const full = { ...enregistrement };
+              colIds.forEach((colonne) => {
+                if (!(colonne in full)) full[colonne] = data[colonne][i];
               });
               return full;
             });
             source = "table " + tableId;
           }
-        } catch (e) {
-          diagError = e && e.message ? e.message : String(e);
+        } catch (erreur) {
+          diagError = erreur && erreur.message ? erreur.message : String(erreur);
         }
       }
       diagSource = source;
