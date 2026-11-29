@@ -66,7 +66,8 @@ const REMPLACEMENTS = [
   [/\bil y a \d+ (s|min|secondes?|minutes?|heures?)\b/g, "il y a <N> $1"],
   [/(prisme-veille-)\d+/g, "$1<N>"],
   [/(Kit de secours <VERSION>\.html |téléchargé \()\d+(\.\d+)? Mo/g, "$1<N> Mo"], // poids du kit : change avec le code
-  [/(MP4 : (?:[^|]*\| )?)\d+ ko/g, "$1<N> ko"], // vidéo encodée par le navigateur : poids variable d'un lancement à l'autre
+  [/((?:MP4|GIF) : (?:[^|]*\| )?)\d+ ko/g, "$1<N> ko"], // vidéo encodée par le navigateur : poids variable d'un lancement à l'autre
+  [/(GIF animé enregistré : \d+ dates, )\d+ ko/g, "$1<N> ko"],
   [/(compteur pendant la lecture : )[\d \u202f\u00a0]+/g, "$1<N>"], // animation : valeur atteinte selon le minutage
 ];
 function normaliser(texte) {
