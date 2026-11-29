@@ -35,7 +35,7 @@
   let config,
     general,
     meta,
-    ref,
+    referentiel,
     formulaires,
     racine,
     reglage,
@@ -50,7 +50,7 @@
     meta = await socle.lireMeta();
     reglage = socle.reglagesPartenaires(config);
     formulaires = await repartition.lireFormulairesPublies(general).catch(() => []);
-    ref = await repartition.lireReferentiel(general, config).catch(() => null);
+    referentiel = await repartition.lireReferentiel(general, config).catch(() => null);
     try {
       brut = meta[PART.table] ? await grist.docApi.fetchTable(PART.table) : null;
     } catch (_) {
@@ -78,15 +78,16 @@
       sections = [];
     }
   }
-  const colsP = () => (meta[PART.table] || { colonnes: {} }).colonnes;
-  const valeursRef = (role) => {
-    const colonneRole = ref && ref.roles && ref.roles[role];
-    return colonneRole && ref.valeurs && ref.valeurs[colonneRole]
-      ? ref.valeurs[colonneRole].map((entree) => entree.v).filter(Boolean)
+  const lireColonnesPartenaires = () => (meta[PART.table] || { colonnes: {} }).colonnes;
+  const valeursReferentiel = (role) => {
+    const colonneRole = referentiel && referentiel.roles && referentiel.roles[role];
+    return colonneRole && referentiel.valeurs && referentiel.valeurs[colonneRole]
+      ? referentiel.valeurs[colonneRole].map((entree) => entree.v).filter(Boolean)
       : [];
   };
-  const departements = () => valeursRef("Departement");
-  const academies = () => (general.academies && general.academies.length ? general.academies : valeursRef("Academie"));
+  const departements = () => valeursReferentiel("Departement");
+  const academies = () =>
+    general.academies && general.academies.length ? general.academies : valeursReferentiel("Academie");
   function partenaires() {
     if (!brut) return [];
     const valeur = (k, i) => (brut[k] || [])[i];
@@ -116,10 +117,10 @@
   let cibleAcademies = null; // { table, parNom: Map } quand Academies est une liste de références
   async function lireCibleAcademies() {
     cibleAcademies = null;
-    const colonne = colsP()[PART.academies],
+    const colonne = lireColonnesPartenaires()[PART.academies],
       tableCible = colonne && /^RefList:/.test(colonne.type) ? colonne.type.slice(8) : null;
     if (!tableCible || !meta[tableCible]) return;
-    const vis =
+    const colonneAffichee =
       Object.values(meta[tableCible].colonnes).find((colonneTable) => colonneTable.ref === colonne.visibleCol) ||
       Object.values(meta[tableCible].colonnes).find((colonneTable) =>
         /^(nom|libelle|academie)$/i.test(colonneTable.colId),
@@ -128,8 +129,12 @@
       const donneesCible = await grist.docApi.fetchTable(tableCible);
       cibleAcademies = {
         table: tableCible,
-        parNom: new Map(donneesCible.id.map((id, k) => [String(vis ? donneesCible[vis.colId][k] : id), id])),
-        noms: new Map(donneesCible.id.map((id, k) => [id, String(vis ? donneesCible[vis.colId][k] : id)])),
+        parNom: new Map(
+          donneesCible.id.map((id, k) => [String(colonneAffichee ? donneesCible[colonneAffichee.colId][k] : id), id]),
+        ),
+        noms: new Map(
+          donneesCible.id.map((id, k) => [id, String(colonneAffichee ? donneesCible[colonneAffichee.colId][k] : id)]),
+        ),
       };
     } catch (_) {
       /* table illisible */
@@ -175,14 +180,16 @@
     return out;
   }
   function colonneNom(identifiantTable, identifiantColonne) {
-    const col = meta[identifiantTable] && meta[identifiantTable].colonnes[identifiantColonne],
-      cible = col && socle.cibleRef(col.type);
+    const colonneSource = meta[identifiantTable] && meta[identifiantTable].colonnes[identifiantColonne],
+      cible = colonneSource && socle.cibleRef(colonneSource.type);
     if (!cible || !meta[cible]) return null;
     const colonnesCible = Object.values(meta[cible].colonnes),
-      vis =
-        colonnesCible.find((colonne) => colonne.ref === col.visibleCol) ||
+      colonneAffichee =
+        colonnesCible.find((colonne) => colonne.ref === colonneSource.visibleCol) ||
         colonnesCible.find((colonne) => /^(nom|libelle|academie|departement)$/i.test(colonne.colId));
-    return vis ? { id: `${identifiantColonne}_nom`, formula: `$${identifiantColonne}.${vis.colId}` } : null;
+    return colonneAffichee
+      ? { id: `${identifiantColonne}_nom`, formula: `$${identifiantColonne}.${colonneAffichee.colId}` }
+      : null;
   }
   function tablesPerimetre() {
     const tables = new Set();
@@ -194,12 +201,12 @@
     return [...tables];
   }
   function preparations() {
-    const acts = [],
+    const actions = [],
       quoi = [];
-    if (!meta[PART.table]) return { acts, quoi, sansTable: true };
-    const colonnesPartenaires = colsP();
+    if (!meta[PART.table]) return { acts: actions, quoi, sansTable: true };
+    const colonnesPartenaires = lireColonnesPartenaires();
     if (!colonnesPartenaires[PART.echelon]) {
-      acts.push([
+      actions.push([
         "AddColumn",
         PART.table,
         PART.echelon,
@@ -214,7 +221,7 @@
       quoi.push(`${PART.table}.${PART.echelon}`);
     }
     if (!colonnesPartenaires[PART.departements]) {
-      acts.push([
+      actions.push([
         "AddColumn",
         PART.table,
         PART.departements,
@@ -229,7 +236,7 @@
       quoi.push(`${PART.table}.${PART.departements}`);
     }
     if (!colonnesPartenaires[PART.academies]) {
-      acts.push([
+      actions.push([
         "AddColumn",
         PART.table,
         PART.academies,
@@ -244,7 +251,7 @@
       quoi.push(`${PART.table}.${PART.academies}`);
     }
     if (!colonnesPartenaires[PART.expire]) {
-      acts.push([
+      actions.push([
         "AddColumn",
         PART.table,
         PART.expire,
@@ -253,7 +260,7 @@
       quoi.push(`${PART.table}.${PART.expire}`);
     }
     if (!colonnesPartenaires[PART.valide]) {
-      acts.push([
+      actions.push([
         "AddColumn",
         PART.table,
         PART.valide,
@@ -273,7 +280,7 @@
         const valeurAcademies = (brut[PART.academies] || [])[i];
         return Array.isArray(valeurAcademies) && valeurAcademies.length > 1 ? "Académique" : "National";
       });
-      acts.push(["BulkUpdateRecord", PART.table, brut.id, { [PART.echelon]: ech }]);
+      actions.push(["BulkUpdateRecord", PART.table, brut.id, { [PART.echelon]: ech }]);
       quoi.push(
         `échelon des ${brut.id.length} partenaire${brut.id.length > 1 ? "s" : ""} existant${brut.id.length > 1 ? "s" : ""}`,
       );
@@ -282,15 +289,15 @@
     for (const identifiantTable of tablesPerimetre()) {
       texte[identifiantTable] = {};
       for (const identifiantColonne of ["Departement", "Academie"]) {
-        const col = meta[identifiantTable].colonnes[identifiantColonne];
-        if (!col) continue;
-        if (!/^Ref(List)?:/.test(col.type)) {
+        const colonne = meta[identifiantTable].colonnes[identifiantColonne];
+        if (!colonne) continue;
+        if (!/^Ref(List)?:/.test(colonne.type)) {
           texte[identifiantTable][identifiantColonne] = identifiantColonne;
           continue;
         }
         const aide = colonneNom(identifiantTable, identifiantColonne);
         if (aide && !meta[identifiantTable].colonnes[aide.id]) {
-          acts.push([
+          actions.push([
             "AddColumn",
             identifiantTable,
             aide.id,
@@ -308,27 +315,27 @@
       }
     }
     // tables rattachées à un établissement (données de la fiche) : département et académie repris de l'établissement
-    const refs = new Set(socle.espaces(general).map((espace) => espace.referentiel));
+    const referentiels = new Set(socle.espaces(general).map((espace) => espace.referentiel));
     for (const identifiantTable of tablesPerimetre().filter(
       (identifiant) =>
         !socle.espaces(general).some((espace) => espace.reponses === identifiant || espace.referentiel === identifiant),
     )) {
       const colonnes = meta[identifiantTable].colonnes,
         lien = Object.values(colonnes).find(
-          (colonne) => /^Ref:/.test(colonne.type) && refs.has(socle.cibleRef(colonne.type)),
+          (colonne) => /^Ref:/.test(colonne.type) && referentiels.has(socle.cibleRef(colonne.type)),
         );
       if (!lien) continue;
-      const src = texte[socle.cibleRef(lien.type)] || {};
+      const source = texte[socle.cibleRef(lien.type)] || {};
       for (const identifiantColonne of ["Departement", "Academie"])
-        if (!colonnes[identifiantColonne] && src[identifiantColonne]) {
-          acts.push([
+        if (!colonnes[identifiantColonne] && source[identifiantColonne]) {
+          actions.push([
             "AddColumn",
             identifiantTable,
             identifiantColonne,
             {
               type: "Any",
               isFormula: true,
-              formula: `$${lien.colId}.${src[identifiantColonne]}`,
+              formula: `$${lien.colId}.${source[identifiantColonne]}`,
               label: identifiantColonne,
               untieColIdFromLabel: true,
             },
@@ -339,17 +346,17 @@
     // tableaux : département et académie du signalement parent
     for (const sousTable of sousTables()) {
       const colonnes = meta[sousTable.table].colonnes,
-        src = texte[sousTable.reponses] || {};
+        source = texte[sousTable.reponses] || {};
       for (const identifiantColonne of ["Departement", "Academie"])
-        if (!colonnes[identifiantColonne] && src[identifiantColonne]) {
-          acts.push([
+        if (!colonnes[identifiantColonne] && source[identifiantColonne]) {
+          actions.push([
             "AddColumn",
             sousTable.table,
             identifiantColonne,
             {
               type: "Any",
               isFormula: true,
-              formula: `$${sousTable.parent}.${src[identifiantColonne]}`,
+              formula: `$${sousTable.parent}.${source[identifiantColonne]}`,
               label: identifiantColonne,
               untieColIdFromLabel: true,
             },
@@ -357,7 +364,7 @@
           quoi.push(`${sousTable.table}.${identifiantColonne}`);
         }
     }
-    return { acts, quoi };
+    return { acts: actions, quoi };
   }
 
   /* ---------- Pages des partenaires ---------- */
@@ -368,11 +375,11 @@
   const pageFiche = () => (sections || []).find((section) => estFiche(section) && pourPartenaires(section)) || null;
   const pagesComplements = () => (sections || []).filter((section) => estSaisie(section) && pourPartenaires(section));
   const pageTdb = () => (sections || []).find((section) => estTdb(section) && pourPartenaires(section)) || null;
-  const formsEtab = () =>
+  const formulairesEtablissement = () =>
     (formulaires || []).filter((formulaire) => formulaire.type === "etablissement" && meta[formulaire.table]);
   async function creerPage(tableRef, options, nom) {
-    const res = await Donnees.ecrire([["CreateViewSection", tableRef, 0, "custom", null, null]]);
-    const vueCreee = (res && res.retValues && res.retValues[0]) || {};
+    const resultat = await Donnees.ecrire([["CreateViewSection", tableRef, 0, "custom", null, null]]);
+    const vueCreee = (resultat && resultat.retValues && resultat.retValues[0]) || {};
     if (!vueCreee.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
     await Donnees.ecrire([
       ["UpdateRecord", "_grist_Views_section", vueCreee.sectionRef, { options: JSON.stringify(options), title: nom }],
@@ -392,9 +399,12 @@
         } catch (_) {}
         return "https://majouble.github.io/test-formulaire/v2/saisie/";
       })();
-    for (const formulaire of formsEtab()) {
+    for (const formulaire of formulairesEtablissement()) {
       if (pagesComplements().some((section) => section.cv.widgetOptions.formulaire === formulaire.nom)) continue;
-      const nom = formsEtab().length > 1 ? `Compléments ${formulaire.nom} (partenaires)` : "Compléments (partenaires)";
+      const nom =
+        formulairesEtablissement().length > 1
+          ? `Compléments ${formulaire.nom} (partenaires)`
+          : "Compléments (partenaires)";
       await creerPage(
         meta[formulaire.table].ref,
         {
@@ -471,7 +481,7 @@
       complements = pagesComplements(),
       tableauDeBord = pageTdb();
     const manquePages =
-      formsEtab().some(
+      formulairesEtablissement().some(
         (formulaire) => !complements.some((section) => section.cv.widgetOptions.formulaire === formulaire.nom),
       ) ||
       (!tableauDeBord && (sections || []).some((section) => estTdb(section)));
@@ -503,7 +513,7 @@
             ) => `<tr${partenaire.actif ? "" : ' class="va-inactif"'}><td><strong>${esc(partenaire.nom)}</strong>${partenaire.actif ? "" : ` <span class="pastille">inactif</span>`}</td><td>${esc(partenaire.echelon || "—")}</td><td>${perimetre(partenaire)}</td>
           <td>${etatLien(partenaire)}${partenaire.lien && partenaire.cle ? ` <button class="lien-btn" data-pa-copier="${esc(partenaire.lien)}">Copier</button>` : ""}</td>
           <td><button class="lien-btn" data-pa-nouveau="${partenaire.id}" title="Nouvelle clé : l'ancien lien cesse de fonctionner">Nouveau lien</button>
-            ${reglage.duree !== "illimite" && colsP()[PART.expire] ? `<button class="lien-btn" data-pa-prolonger="${partenaire.id}" title="Garde le même lien">Prolonger</button>` : ""}</td></tr>`,
+            ${reglage.duree !== "illimite" && lireColonnesPartenaires()[PART.expire] ? `<button class="lien-btn" data-pa-prolonger="${partenaire.id}" title="Garde le même lien">Prolonger</button>` : ""}</td></tr>`,
           )
           .join("")}
         </tbody></table></div>`
@@ -536,11 +546,11 @@
   }
 
   /* ---------- Écritures ---------- */
-  const dire = (texte, err) => {
+  const dire = (texte, erreur) => {
     const statut = $("pa-statut");
     if (statut) {
       statut.textContent = texte;
-      statut.className = `statut${err ? " err" : " ok"}`;
+      statut.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
   async function reappliquer() {
@@ -558,10 +568,12 @@
     dire(`Création de ${nouv.length} partenaire${nouv.length > 1 ? "s" : ""}…`);
     try {
       const fin = finValidite(),
-        refAca = !!cibleAcademies,
-        colonnesPartenaires = colsP();
-      const aca = (creation) => (refAca ? cibleAcademies.parNom.get(creation.lieu) : creation.lieu),
-        manque = nouv.filter((creation) => creation.echelon === "Académique" && refAca && aca(creation) == null);
+        academiesEnReference = !!cibleAcademies,
+        colonnesPartenaires = lireColonnesPartenaires();
+      const aca = (creation) => (academiesEnReference ? cibleAcademies.parNom.get(creation.lieu) : creation.lieu),
+        manque = nouv.filter(
+          (creation) => creation.echelon === "Académique" && academiesEnReference && aca(creation) == null,
+        );
       if (manque.length)
         throw new Error(
           `académie introuvable dans ${cibleAcademies.table} : ${manque.map((creation) => creation.lieu).join(", ")}`,
@@ -597,7 +609,7 @@
     const fin = finValidite(),
       modification = {
         ...(nouvelle ? { [PART.cle]: nouvelleCle() } : {}),
-        ...(colsP()[PART.expire] ? { [PART.expire]: fin } : {}),
+        ...(lireColonnesPartenaires()[PART.expire] ? { [PART.expire]: fin } : {}),
       };
     try {
       await Donnees.ecrire([["UpdateRecord", PART.table, id, modification]]);
@@ -636,8 +648,8 @@
     dire("Liens téléchargés : à transmettre à chaque partenaire par un canal sûr.");
   }
   function lier() {
-    const surClic = (sel, ecouteur) => {
-      const bouton = racine.querySelector(sel);
+    const surClic = (selecteur, ecouteur) => {
+      const bouton = racine.querySelector(selecteur);
       if (bouton) bouton.addEventListener("click", ecouteur);
     };
     surClic("[data-pa-act=preparer]", async () => {
@@ -674,8 +686,8 @@
         });
         await recharger();
         dire("Durée enregistrée.");
-      } catch (err) {
-        dire(`Échec : ${err.message || err}`, true);
+      } catch (erreur) {
+        dire(`Échec : ${erreur.message || erreur}`, true);
       }
     });
     if ($("pa-dep"))
