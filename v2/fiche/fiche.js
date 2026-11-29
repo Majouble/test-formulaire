@@ -13,13 +13,13 @@
    ===================================================================== */
 const M = window.FicheMoteur;
 const $ = (id) => document.getElementById(id);
-const esc = (s) =>
-  String(s ?? "").replace(
+const esc = (texte) =>
+  String(texte ?? "").replace(
     /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+    (caractere) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[caractere],
   );
 // texte des cellules : « **mot** » (gras à la manière du markdown, fréquent dans les descriptions collées) affiché en gras
-const escGras = (s) => esc(s).replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "<strong>$1</strong>");
+const escGras = (texte) => esc(texte).replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "<strong>$1</strong>");
 const RAFRAICHIR_APRES = 60;
 const TRI = new Intl.Collator("fr").compare; // bien plus rapide que localeCompare sur des milliers de noms
 // bandeau d'attente : texte de l'étape en cours, masqué quand texte vide
@@ -27,9 +27,9 @@ function attente(texte) {
   $("chargement").hidden = !texte;
   if (texte) $("chargementTexte").textContent = texte;
 }
-const heureParis = (s) =>
+const heureParis = (secondes) =>
   new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" })
-    .format(new Date(s * 1000))
+    .format(new Date(secondes * 1000))
     .replace(" ", " à "); // secondes : au changement d'établissement, les tables plus anciennes sont relues
 
 let config = null,
@@ -61,9 +61,9 @@ const ouvertes = new Set();
 const actuelle = () => brouillon || config || M.normaliserConfig(null);
 
 function message(texte, type = "erreur") {
-  const m = $("message");
-  m.className = "message" + (texte ? " " + type : "");
-  m.textContent = texte || "";
+  const zoneMessage = $("message");
+  zoneMessage.className = "message" + (texte ? " " + type : "");
+  zoneMessage.textContent = texte || "";
 }
 
 /* ---------- lecture du document ---------- */
@@ -71,15 +71,17 @@ function message(texte, type = "erreur") {
 // copie tenue à jour par l'administration dans Config (clé « schema_partenaires », sinon « schema »)
 async function chargerSchema() {
   try {
-    const T = await grist.docApi.fetchTable("_grist_Tables");
-    tablesDoc = T.tableId.filter((t) => t && !/^GristHidden|^_grist/.test(t)).sort(TRI);
+    const tablesGrist = await grist.docApi.fetchTable("_grist_Tables");
+    tablesDoc = tablesGrist.tableId
+      .filter((identifiantTable) => identifiantTable && !/^GristHidden|^_grist/.test(identifiantTable))
+      .sort(TRI);
     schema = await Socle.instantaneSchema(tablesDoc);
-  } catch (e) {
-    const C = await grist.docApi.fetchTable("Config").catch(() => null);
+  } catch (erreur) {
+    const tableConfig = await grist.docApi.fetchTable("Config").catch(() => null);
     const lire = (cle) => {
-      const i = C && C.Cle ? C.Cle.indexOf(cle) : -1;
+      const i = tableConfig && tableConfig.Cle ? tableConfig.Cle.indexOf(cle) : -1;
       try {
-        return i < 0 ? null : JSON.parse(C.Valeur[i]);
+        return i < 0 ? null : JSON.parse(tableConfig.Valeur[i]);
       } catch (_) {
         return null;
       }
@@ -111,105 +113,114 @@ async function lireTableSQL(tid, seules) {
     jetonSQL = { ...j, expire: Date.now() + Math.max(30, Math.min(Number(j.ttl) || 300, 600) - 20) * 1000 };
   }
   const meta = (schema[tid] || []).filter(
-    (c) =>
-      c.colId !== "id" &&
-      c.colId !== "manualSort" &&
-      !String(c.colId).startsWith("gristHelper") &&
-      (!seules || seules.includes(c.colId)),
+    (colonne) =>
+      colonne.colId !== "id" &&
+      colonne.colId !== "manualSort" &&
+      !String(colonne.colId).startsWith("gristHelper") &&
+      (!seules || seules.includes(colonne.colId)),
   );
   if (!schema[tid]) throw new Error("table inconnue");
-  const q = (x) => `"${String(x).replace(/"/g, '""')}"`;
-  const sql = `SELECT id${meta.map((c) => `, ${q(c.colId)}`).join("")} FROM ${q(tid)}`;
-  const r = await fetch(
+  const citer = (texte) => `"${String(texte).replace(/"/g, '""')}"`;
+  const sql = `SELECT id${meta.map((colonne) => `, ${citer(colonne.colId)}`).join("")} FROM ${citer(tid)}`;
+  const reponse = await fetch(
     `${jetonSQL.baseUrl}/sql?q=${encodeURIComponent(sql)}&auth=${encodeURIComponent(jetonSQL.token)}`,
   );
-  if (r.status === 401 || r.status === 403) {
-    sqlRefuse = `lecture SQL refusée (${r.status})`;
+  if (reponse.status === 401 || reponse.status === 403) {
+    sqlRefuse = `lecture SQL refusée (${reponse.status})`;
     throw new Error(sqlRefuse);
   }
-  if (!r.ok) throw new Error(`lecture SQL : erreur ${r.status}`);
-  const recs = (await r.json()).records || [];
+  if (!reponse.ok) throw new Error(`lecture SQL : erreur ${reponse.status}`);
+  const recs = (await reponse.json()).records || [];
   // valeurs telles que les donnerait fetchTable : cases à cocher en booléens, listes au format ["L", …]
-  const conv = meta.map((c) => {
-    const ty = String(c.type || "").split(":")[0];
-    if (ty === "Bool") return (v) => (v == null ? v : !!v);
-    if (listeSQL.includes(ty))
-      return (v) => {
-        if (typeof v !== "string" || !v.startsWith("[")) return v;
+  const conv = meta.map((colonne) => {
+    const typeColonne = String(colonne.type || "").split(":")[0];
+    if (typeColonne === "Bool") return (valeur) => (valeur == null ? valeur : !!valeur);
+    if (listeSQL.includes(typeColonne))
+      return (valeur) => {
+        if (typeof valeur !== "string" || !valeur.startsWith("[")) return valeur;
         try {
-          return ["L", ...JSON.parse(v)];
+          return ["L", ...JSON.parse(valeur)];
         } catch (_) {
-          return v;
+          return valeur;
         }
       };
-    return (v) => v;
+    return (valeur) => valeur;
   });
-  const t = { id: recs.map((x) => x.fields.id) };
-  meta.forEach((c, k) => {
-    t[c.colId] = recs.map((x) => conv[k](x.fields[c.colId]));
+  const donneesTable = { id: recs.map((enregistrement) => enregistrement.fields.id) };
+  meta.forEach((colonne, k) => {
+    donneesTable[colonne.colId] = recs.map((enregistrement) => conv[k](enregistrement.fields[colonne.colId]));
   });
-  return t;
+  return donneesTable;
 }
 const durees = {}; // dernière lecture de chaque table : { ms, mode, lignes }
-async function lireTable(t, seules) {
-  const t0 = performance.now();
-  let d,
+async function lireTable(identifiantTable, seules) {
+  const debut = performance.now();
+  let contenu,
     mode = "SQL";
   try {
-    d = await lireTableSQL(t, seules);
+    contenu = await lireTableSQL(identifiantTable, seules);
   } catch (_) {
     mode = "fetchTable";
-    d = await grist.docApi.fetchTable(t);
+    contenu = await grist.docApi.fetchTable(identifiantTable);
   }
-  durees[t] = { ms: Math.round(performance.now() - t0), mode, lignes: d && d.id ? d.id.length : 0 };
-  return d;
+  durees[identifiantTable] = {
+    ms: Math.round(performance.now() - debut),
+    mode,
+    lignes: contenu && contenu.id ? contenu.id.length : 0,
+  };
+  return contenu;
 }
 const enVol = new Map(); // lectures en cours, partagées (démarrage et première ligne envoyée par Grist)
 async function chargerDonnees(forcer) {
   // tables des réglages, plus celles des filtres de la barre et de la sélection avancée
   const duFiltre = [
-    ...(etat.colonnes || []).map((x) => x.slice(0, x.indexOf("."))),
-    ...(etat.avances || []).map((f) => String(f.source || "")),
-  ].filter((t) => t && schema[t]);
+    ...(etat.colonnes || []).map((cle) => cle.slice(0, cle.indexOf("."))),
+    ...(etat.avances || []).map((filtre) => String(filtre.source || "")),
+  ].filter((identifiantTable) => identifiantTable && schema[identifiantTable]);
   const cfg = actuelle(),
     besoin = [...new Set([...M.tablesNecessaires(cfg, schema), ...duFiltre])];
   const vieux = forcer || Date.now() / 1000 - chargeLe > RAFRAICHIR_APRES;
-  const a = besoin.filter((t) => vieux || !(t in donnees));
+  const aLire = besoin.filter((identifiantTable) => vieux || !(identifiantTable in donnees));
   // tables lues en parallèle ; table illisible avec les droits de la personne (lien de partenaire…) : ignorée, ses tuiles restent vides
   let faites = 0;
   // Points_situation demandée seulement pour le repère « nouveau » (aucune tuile, badge ni référentiel ne la lit)
   const psSeule =
-    a.includes("Points_situation") &&
+    aLire.includes("Points_situation") &&
     !M.tablesNecessaires({ ...cfg, nouveau: "" }, schema).includes("Points_situation");
-  if (a.length) attente(`Lecture des données : 0 / ${a.length} table${a.length > 1 ? "s" : ""}…`);
+  if (aLire.length) attente(`Lecture des données : 0 / ${aLire.length} table${aLire.length > 1 ? "s" : ""}…`);
   await Promise.all(
-    a.map((t) => {
-      if (!enVol.has(t))
+    aLire.map((identifiantTable) => {
+      if (!enVol.has(identifiantTable))
         enVol.set(
-          t,
-          lireTable(t, t === "Points_situation" && psSeule ? ["Horodatage"] : null)
+          identifiantTable,
+          lireTable(identifiantTable, identifiantTable === "Points_situation" && psSeule ? ["Horodatage"] : null)
             .then(
-              (d) => {
-                donnees[t] = d;
-                illisibles.delete(t);
+              (contenuLu) => {
+                donnees[identifiantTable] = contenuLu;
+                illisibles.delete(identifiantTable);
               },
               () => {
-                donnees[t] = null;
-                illisibles.add(t);
+                donnees[identifiantTable] = null;
+                illisibles.add(identifiantTable);
               },
             )
-            .finally(() => enVol.delete(t)),
+            .finally(() => enVol.delete(identifiantTable)),
         );
       return enVol
-        .get(t)
-        .then(() => attente(`Lecture des données : ${++faites} / ${a.length} table${a.length > 1 ? "s" : ""}…`));
+        .get(identifiantTable)
+        .then(() =>
+          attente(`Lecture des données : ${++faites} / ${aLire.length} table${aLire.length > 1 ? "s" : ""}…`),
+        );
     }),
   );
   if (vieux) chargeLe = Date.now() / 1000;
   lecteur = M.creerLecteur(schema, donnees);
   // repère « nouveau » : heure du dernier point de situation enregistré (table Points_situation du widget Point de situation)
-  const ps = donnees.Points_situation;
-  marque = ps && ps.Horodatage ? Math.max(...ps.Horodatage.filter((x) => typeof x === "number"), -Infinity) : null;
+  const pointsSituation = donnees.Points_situation;
+  marque =
+    pointsSituation && pointsSituation.Horodatage
+      ? Math.max(...pointsSituation.Horodatage.filter((valeur) => typeof valeur === "number"), -Infinity)
+      : null;
   if (marque === -Infinity) marque = null;
 }
 
@@ -223,27 +234,30 @@ function remplirRecherche() {
 function construireRecherche() {
   if (rechercheAJour) return;
   rechercheAJour = true;
-  const r = actuelle().referentiel,
-    l = $("liste-etabs");
+  const referentiel = actuelle().referentiel,
+    listeEtablissements = $("liste-etabs");
   correspondances = new Map();
-  if (!lecteur || !r.table || !r.titre) {
-    l.innerHTML = "";
+  if (!lecteur || !referentiel.table || !referentiel.titre) {
+    listeEtablissements.innerHTML = "";
     return;
   }
   // recherche limitée aux établissements de la sélection
-  const retenus = new Set(selection.map((x) => x.id));
+  const retenus = new Set(selection.map((etablissement) => etablissement.id));
   const opts = lecteur
-    .lignes(r.table)
-    .filter((e) => retenus.has(e.id))
-    .map((e) => {
-      const lib = [lecteur.texte(r.table, r.titre, e[r.titre]), r.cle ? lecteur.texte(r.table, r.cle, e[r.cle]) : ""]
+    .lignes(referentiel.table)
+    .filter((etablissement) => retenus.has(etablissement.id))
+    .map((etablissement) => {
+      const lib = [
+        lecteur.texte(referentiel.table, referentiel.titre, etablissement[referentiel.titre]),
+        referentiel.cle ? lecteur.texte(referentiel.table, referentiel.cle, etablissement[referentiel.cle]) : "",
+      ]
         .filter(Boolean)
         .join(" — ");
-      correspondances.set(lib, e.id);
+      correspondances.set(lib, etablissement.id);
       return lib;
     })
     .sort(TRI);
-  l.innerHTML = opts.map((o) => `<option value="${esc(o)}">`).join("");
+  listeEtablissements.innerHTML = opts.map((proposition) => `<option value="${esc(proposition)}">`).join("");
 }
 $("recherche").addEventListener("focus", construireRecherche);
 $("recherche").addEventListener("input", construireRecherche);
@@ -257,72 +271,72 @@ $("recherche").addEventListener("change", () => {
 });
 
 /* ---------- affichage de la fiche ---------- */
-function empilement(n) {
+function empilement(niveaux) {
   // bords décalés sous la tuile : une couche par niveau de détail
-  const p = [];
-  for (let i = 1; i < n; i++)
-    p.push(`0 ${5 * i}px 0 -${3 * i}px var(--page)`, `0 ${5 * i}px 0 -${3 * i - 1}px var(--bord)`);
-  return p.length ? `box-shadow:${p.join(",")};margin-bottom:${5 * (n - 1)}px` : "";
+  const ombres = [];
+  for (let i = 1; i < niveaux; i++)
+    ombres.push(`0 ${5 * i}px 0 -${3 * i}px var(--page)`, `0 ${5 * i}px 0 -${3 * i - 1}px var(--bord)`);
+  return ombres.length ? `box-shadow:${ombres.join(",")};margin-bottom:${5 * (niveaux - 1)}px` : "";
 }
-function htmlTuile(t, k) {
+function htmlTuile(tuile, k) {
   const ouverte = ouvertes.has(k);
   const classes = [
     "tuile",
-    "l" + t.largeur,
+    "l" + tuile.largeur,
     ouverte ? "ouverte" : "",
-    t.vide ? "vide" : "",
-    t.restreint ? "restreint" : "",
-    aDuDetail(t) ? "a-detail" : "",
+    tuile.vide ? "vide" : "",
+    tuile.restreint ? "restreint" : "",
+    aDuDetail(tuile) ? "a-detail" : "",
   ]
     .filter(Boolean)
     .join(" ");
-  const tableau = t.detail.length
-    ? `<table><thead><tr>${t.colonnesDetail.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${t.detail
+  const tableau = tuile.detail.length
+    ? `<table><thead><tr>${tuile.colonnesDetail.map((intitule) => `<th>${esc(intitule)}</th>`).join("")}</tr></thead><tbody>${tuile.detail
         .map(
-          (l) =>
-            `<tr${l.nouveau ? ' class="nouveau"' : ""}>${l.cellules.map((c, i) => `<td>${i === 0 && l.nouveau ? '<span class="mot-nouveau">Nouveau · </span>' : ""}${escGras(c)}</td>`).join("")}</tr>`,
+          (ligne) =>
+            `<tr${ligne.nouveau ? ' class="nouveau"' : ""}>${ligne.cellules.map((cellule, i) => `<td>${i === 0 && ligne.nouveau ? '<span class="mot-nouveau">Nouveau · </span>' : ""}${escGras(cellule)}</td>`).join("")}</tr>`,
         )
         .join(
           "",
-        )}</tbody></table>${t.reste ? `<p class="periode">… et ${t.reste} autre${t.reste > 1 ? "s" : ""} ligne${t.reste > 1 ? "s" : ""}.</p>` : ""}`
+        )}</tbody></table>${tuile.reste ? `<p class="periode">… et ${tuile.reste} autre${tuile.reste > 1 ? "s" : ""} ligne${tuile.reste > 1 ? "s" : ""}.</p>` : ""}`
     : "";
-  const ventil = !t.ventilation.length
+  const ventil = !tuile.ventilation.length
     ? ""
-    : t.barres
-      ? htmlBarres(t.ventilation, false)
-      : `<ul class="ventilation">${t.ventilation.map((v) => `<li><b>${esc(v.texte)}</b> ${esc(v.valeur)}</li>`).join("")}</ul>`;
-  const contenu = ventil + tableau || (t.vide ? '<p class="periode">Aucune ligne pour cet établissement.</p>' : "");
-  const detail = `${t.restreint ? '<p class="note-restreint">Diffusion restreinte : détail non imprimé.</p>' : ""}
+    : tuile.barres
+      ? htmlBarres(tuile.ventilation, false)
+      : `<ul class="ventilation">${tuile.ventilation.map((part) => `<li><b>${esc(part.texte)}</b> ${esc(part.valeur)}</li>`).join("")}</ul>`;
+  const contenu = ventil + tableau || (tuile.vide ? '<p class="periode">Aucune ligne pour cet établissement.</p>' : "");
+  const detail = `${tuile.restreint ? '<p class="note-restreint">Diffusion restreinte : détail non imprimé.</p>' : ""}
     <div class="contenu-restreint">${contenu}</div>
-    ${t.source || t.maj ? `<p class="source">${[t.source ? "Source : " + esc(t.source) : "", t.maj ? "mis à jour le " + esc(t.maj) : ""].filter(Boolean).join(" · ")}</p>` : ""}`;
+    ${tuile.source || tuile.maj ? `<p class="source">${[tuile.source ? "Source : " + esc(tuile.source) : "", tuile.maj ? "mis à jour le " + esc(tuile.maj) : ""].filter(Boolean).join(" · ")}</p>` : ""}`;
   if (k === "annexe")
-    return `<div class="annexe-tuile${t.restreint ? " restreint" : ""}"><h4>${esc(t.titre)} <span>${escGras([t.grand, t.legende, t.periode].filter(Boolean).join(" · "))}</span></h4><div class="detail">${detail}</div></div>`;
-  return `<section class="${classes}" style="${empilement(t.couches)}">
+    return `<div class="annexe-tuile${tuile.restreint ? " restreint" : ""}"><h4>${esc(tuile.titre)} <span>${escGras([tuile.grand, tuile.legende, tuile.periode].filter(Boolean).join(" · "))}</span></h4><div class="detail">${detail}</div></div>`;
+  return `<section class="${classes}" style="${empilement(tuile.couches)}">
   <button type="button" class="tete" data-tuile="${k}" aria-expanded="${ouverte}">
-    <span class="titre">${esc(t.titre)}</span>
-    <span class="grand"><span>${escGras(t.grand)}</span>${t.nouveaux ? `<span class="pastille">${t.nouveaux} nouveau${t.nouveaux > 1 ? "x" : ""}</span>` : ""}</span>
-    ${t.legende ? `<span class="legende">${escGras(t.legende)}</span>` : ""}
-    ${t.periode ? `<span class="periode">${esc(t.periode)}</span>` : ""}
-    ${t.barres && t.ventilation.length ? htmlBarres(t.ventilation.slice(0, 3), true) : ""}
+    <span class="titre">${esc(tuile.titre)}</span>
+    <span class="grand"><span>${escGras(tuile.grand)}</span>${tuile.nouveaux ? `<span class="pastille">${tuile.nouveaux} nouveau${tuile.nouveaux > 1 ? "x" : ""}</span>` : ""}</span>
+    ${tuile.legende ? `<span class="legende">${escGras(tuile.legende)}</span>` : ""}
+    ${tuile.periode ? `<span class="periode">${esc(tuile.periode)}</span>` : ""}
+    ${tuile.barres && tuile.ventilation.length ? htmlBarres(tuile.ventilation.slice(0, 3), true) : ""}
   </button>
   <div class="detail">${detail}</div>
 </section>`;
 }
 /* barres horizontales de la ventilation : longueur relative à la plus grande valeur, nombre et part en texte
    (lisibles sans couleur, à l'impression comme à l'écran) ; compactes = les trois premières, dans la synthèse */
-function htmlBarres(vs, compactes) {
-  const max = Math.max(...vs.map((v) => v.n), 0);
-  return `<span class="barres${compactes ? " compactes" : ""}">${vs
+function htmlBarres(valeurs, compactes) {
+  const max = Math.max(...valeurs.map((barre) => barre.n), 0);
+  return `<span class="barres${compactes ? " compactes" : ""}">${valeurs
     .map(
-      (v) => `<span class="barre-ligne">
-    <span class="barre-lib" title="${esc(v.valeur)}">${esc(v.valeur)}</span>
-    <span class="barre-piste"><span class="barre-val" style="width:${max > 0 ? Math.max(0, (v.n / max) * 100).toFixed(1) : 0}%"></span></span>
-    <span class="barre-n">${esc(v.texte)} <span class="barre-p">(${v.part} %)</span></span></span>`,
+      (barre) => `<span class="barre-ligne">
+    <span class="barre-lib" title="${esc(barre.valeur)}">${esc(barre.valeur)}</span>
+    <span class="barre-piste"><span class="barre-val" style="width:${max > 0 ? Math.max(0, (barre.n / max) * 100).toFixed(1) : 0}%"></span></span>
+    <span class="barre-n">${esc(barre.texte)} <span class="barre-p">(${barre.part} %)</span></span></span>`,
     )
     .join("")}</span>`;
 }
 // tuile dont le détail mérite une page d'annexe : ventilation ou lignes
-const aDuDetail = (t) => t.ventilation.length > 0 || t.detail.length > 0;
+const aDuDetail = (tuile) => tuile.ventilation.length > 0 || tuile.detail.length > 0;
 function afficher() {
   const cfg = actuelle(),
     zone = $("fiche");
@@ -344,83 +358,93 @@ function afficher() {
   zone.innerHTML = htmlFiche(M.construireFiche(cfg, lecteur, etabId, base), true);
 }
 // « Libellé » ou « Libellé : non » (oui / non) ; « Libellé : valeur » ou « Libellé : — » (valeur de la colonne)
-const texteBadge = (b) =>
-  b.affichage === "valeur" ? `${b.libelle} : ${b.actif ? b.valeur : "—"}` : b.actif ? b.libelle : `${b.libelle} : non`;
-function htmlFiche(f, ecran) {
+const texteBadge = (badge) =>
+  badge.affichage === "valeur"
+    ? `${badge.libelle} : ${badge.actif ? badge.valeur : "—"}`
+    : badge.actif
+      ? badge.libelle
+      : `${badge.libelle} : non`;
+function htmlFiche(fiche, ecran) {
   const cfg = actuelle();
   let k = 0;
   return `<div class="page-synthese"><div class="entete">
-    <div><div class="surtitre">Fiche établissement</div><h2>${esc(f.titre)}</h2><div class="details">${f.details.map(esc).join(" · ")}</div></div>
+    <div><div class="surtitre">Fiche établissement</div><h2>${esc(fiche.titre)}</h2><div class="details">${fiche.details.map(esc).join(" · ")}</div></div>
     ${marque != null && cfg.nouveau === "point" ? `<span class="repere">Surligné = nouveau depuis le point du ${esc(heureParis(marque))}</span>` : ""}
   </div>
-  ${f.badges.length ? `<div class="badges">${f.badges.map((b) => `<span class="badge${b.couleur ? ` c-${esc(b.couleur)}` : b.actif ? "" : " non"}">${esc(texteBadge(b))}</span>`).join("")}</div>` : ""}
-  ${f.blocs.map((b) => `<div class="bloc">${b.titre ? `<h3>${esc(b.titre)}</h3>` : ""}<div class="grille">${b.tuiles.map((t) => htmlTuile(t, ecran ? k++ : -1)).join("")}</div></div>`).join("")}
+  ${fiche.badges.length ? `<div class="badges">${fiche.badges.map((badge) => `<span class="badge${badge.couleur ? ` c-${esc(badge.couleur)}` : badge.actif ? "" : " non"}">${esc(texteBadge(badge))}</span>`).join("")}</div>` : ""}
+  ${fiche.blocs.map((bloc) => `<div class="bloc">${bloc.titre ? `<h3>${esc(bloc.titre)}</h3>` : ""}<div class="grille">${bloc.tuiles.map((tuile) => htmlTuile(tuile, ecran ? k++ : -1)).join("")}</div></div>`).join("")}
   <div class="pied"><span>Édité le ${esc(heureParis(Date.now() / 1000))}</span>
     <span class="pas-imprime">Appuyer sur une tuile pour la détailler.</span>
-    ${f.blocs.some((b) => b.tuiles.some(aDuDetail)) ? '<span class="note-detail">▸ détail de la tuile en pages suivantes</span>' : ""}</div></div>
-  ${htmlAnnexe(f)}`;
+    ${fiche.blocs.some((bloc) => bloc.tuiles.some(aDuDetail)) ? '<span class="note-detail">▸ détail de la tuile en pages suivantes</span>' : ""}</div></div>
+  ${htmlAnnexe(fiche)}`;
 }
 /* Annexe (impression « synthèse en page 1, détail ensuite ») : sur les pages qui suivent la synthèse, le détail de
    chaque tuile qui en a, dans l'ordre de la fiche, sous son titre et sa synthèse. Invisible à l'écran. */
-function htmlAnnexe(f) {
-  const tuiles = f.blocs.flatMap((b) => b.tuiles).filter(aDuDetail);
+function htmlAnnexe(fiche) {
+  const tuiles = fiche.blocs.flatMap((bloc) => bloc.tuiles).filter(aDuDetail);
   if (!tuiles.length) return "";
-  return `<section class="annexe" aria-hidden="true"><div class="entete-annexe"><b>${esc(f.titre)}</b> · détail des tuiles</div>
-    ${f.blocs
-      .map((b) => {
-        const ts = b.tuiles.filter(aDuDetail);
-        return ts.length
-          ? `${b.titre ? `<h3>${esc(b.titre)}</h3>` : ""}${ts.map((t) => htmlTuile(t, "annexe")).join("")}`
+  return `<section class="annexe" aria-hidden="true"><div class="entete-annexe"><b>${esc(fiche.titre)}</b> · détail des tuiles</div>
+    ${fiche.blocs
+      .map((bloc) => {
+        const tuilesAvecDetail = bloc.tuiles.filter(aDuDetail);
+        return tuilesAvecDetail.length
+          ? `${bloc.titre ? `<h3>${esc(bloc.titre)}</h3>` : ""}${tuilesAvecDetail.map((tuile) => htmlTuile(tuile, "annexe")).join("")}`
           : "";
       })
       .join("")}</section>`;
 }
 function appliquerMiseEnPage() {
-  const v = $("miseEnPage").value;
+  const miseEnPage = $("miseEnPage").value;
   // « seule » : la page de synthèse, sans les pages de détail
-  document.body.classList.toggle("mp-synthese", v === "synthese" || v === "seule");
-  document.body.classList.toggle("mp-seule", v === "seule");
-  document.body.classList.toggle("mp-complet", v === "complet");
+  document.body.classList.toggle("mp-synthese", miseEnPage === "synthese" || miseEnPage === "seule");
+  document.body.classList.toggle("mp-seule", miseEnPage === "seule");
+  document.body.classList.toggle("mp-complet", miseEnPage === "complet");
 }
 $("miseEnPage").addEventListener("change", appliquerMiseEnPage);
-$("fiche").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-tuile]");
-  if (!b) return;
-  const k = Number(b.dataset.tuile);
+$("fiche").addEventListener("click", (evenement) => {
+  const tuile = evenement.target.closest("[data-tuile]");
+  if (!tuile) return;
+  const k = Number(tuile.dataset.tuile);
   ouvertes.has(k) ? ouvertes.delete(k) : ouvertes.add(k);
   afficher();
-  const nb = document.querySelector(`[data-tuile="${k}"]`);
-  if (nb) nb.focus();
+  const nouvelleTuile = document.querySelector(`[data-tuile="${k}"]`);
+  if (nouvelleTuile) nouvelleTuile.focus();
 });
 $("imprimer").addEventListener("click", () => window.print());
-$("imprimerRestreint").addEventListener("change", (e) =>
-  document.body.classList.toggle("imprimer-restreint", e.target.checked),
+$("imprimerRestreint").addEventListener("change", (evenement) =>
+  document.body.classList.toggle("imprimer-restreint", evenement.target.checked),
 );
 $("actualiser").addEventListener("click", () => rafraichir(true));
 async function rafraichir(forcer) {
-  const t0 = performance.now();
+  const debut = performance.now();
   try {
     await chargerDonnees(forcer);
-    const t1 = performance.now();
+    const finLecture = performance.now();
     attente("Préparation des fiches…");
-    await new Promise((r) => setTimeout(r, 0)); // laisse le bandeau s'afficher avant le calcul
+    await new Promise((resoudre) => setTimeout(resoudre, 0)); // laisse le bandeau s'afficher avant le calcul
     base = M.preparer(actuelle(), lecteur, { marque });
     recalculerSelection();
     remplirRecherche();
     afficherFiltres();
     afficher();
-    const t2 = performance.now();
-    const s1 = (x) => (Math.round(x / 100) / 10).toLocaleString("fr-FR");
-    console.info(`[fiche] lecture ${Math.round(t1 - t0)} ms, calcul ${Math.round(t2 - t1)} ms`, durees);
+    const finCalcul = performance.now();
+    const enSecondes = (millisecondes) => (Math.round(millisecondes / 100) / 10).toLocaleString("fr-FR");
+    console.info(
+      `[fiche] lecture ${Math.round(finLecture - debut)} ms, calcul ${Math.round(finCalcul - finLecture)} ms`,
+      durees,
+    );
     $("version").title =
-      `Dernier chargement : lecture des tables ${s1(t1 - t0)} s, calcul ${s1(t2 - t1)} s\n` +
+      `Dernier chargement : lecture des tables ${enSecondes(finLecture - debut)} s, calcul ${enSecondes(finCalcul - finLecture)} s\n` +
       Object.entries(durees)
-        .sort((x, y) => y[1].ms - x[1].ms)
-        .map(([t, d]) => `${t} : ${s1(d.ms)} s, ${d.lignes} lignes (${d.mode})`)
+        .sort((entreeA, entreeB) => entreeB[1].ms - entreeA[1].ms)
+        .map(
+          ([identifiantTable, duree]) =>
+            `${identifiantTable} : ${enSecondes(duree.ms)} s, ${duree.lignes} lignes (${duree.mode})`,
+        )
         .join("\n");
-  } catch (e) {
-    console.error(e);
-    message("Lecture impossible : " + (e.message || e));
+  } catch (erreur) {
+    console.error(erreur);
+    message("Lecture impossible : " + (erreur.message || erreur));
   } finally {
     attente("");
   }
@@ -451,38 +475,47 @@ function etatVide() {
     colonnes: [],
   };
 }
-function normaliserEtat(e) {
-  const o = { ...etatVide(), ...(e && typeof e === "object" ? e : {}) };
-  if (!o.rapides || typeof o.rapides !== "object") o.rapides = {};
-  o.periode = { ...etatVide().periode, ...(o.periode && typeof o.periode === "object" ? o.periode : {}) };
-  o.avances = (Array.isArray(o.avances) ? o.avances : []).map((f) => ({
-    ...FC.reprendre(f),
-    source: f.source == null ? "" : String(f.source),
+function normaliserEtat(etatBrut) {
+  const etatNormalise = { ...etatVide(), ...(etatBrut && typeof etatBrut === "object" ? etatBrut : {}) };
+  if (!etatNormalise.rapides || typeof etatNormalise.rapides !== "object") etatNormalise.rapides = {};
+  etatNormalise.periode = {
+    ...etatVide().periode,
+    ...(etatNormalise.periode && typeof etatNormalise.periode === "object" ? etatNormalise.periode : {}),
+  };
+  etatNormalise.avances = (Array.isArray(etatNormalise.avances) ? etatNormalise.avances : []).map((filtre) => ({
+    ...FC.reprendre(filtre),
+    source: filtre.source == null ? "" : String(filtre.source),
   }));
-  if (!FC.COMBINAISONS.some((x) => x[0] === o.combinaison)) o.combinaison = "cascade";
-  o.colonnes = (Array.isArray(o.colonnes) ? o.colonnes : []).filter((x) => typeof x === "string" && x.includes(".")); // filtres ajoutés dans la barre
-  return o;
+  if (!FC.COMBINAISONS.some((combinaison) => combinaison[0] === etatNormalise.combinaison))
+    etatNormalise.combinaison = "cascade";
+  etatNormalise.colonnes = (Array.isArray(etatNormalise.colonnes) ? etatNormalise.colonnes : []).filter(
+    (cle) => typeof cle === "string" && cle.includes("."),
+  ); // filtres ajoutés dans la barre
+  return etatNormalise;
 }
 const periodeActive = () => !!(base && M.bornesPeriode(etat.periode, base.maintenant));
 const filtresActifs = () =>
   Object.keys(etat.rapides).length + etat.avances.filter(FC.actif).length + (periodeActive() ? 1 : 0);
 function recalculerSelection() {
-  const r = actuelle().referentiel;
-  if (!lecteur || !base || !r.table) {
+  const referentiel = actuelle().referentiel;
+  if (!lecteur || !base || !referentiel.table) {
     dims = [];
     apresAvances = [];
     selection = [];
     return;
   }
   dims = M.dimensionsRapides(actuelle(), lecteur, base, etat.colonnes, etat.periode); // puces ajoutées : lignes de la période
-  for (const id of Object.keys(etat.rapides)) if (!dims.some((d) => d.id === id)) delete etat.rapides[id]; // filtre retiré des réglages
-  apresAvances = lecteur.lignes(r.table).filter((e) => M.passeAvances(e, etat, FC, lecteur, base));
+  for (const id of Object.keys(etat.rapides))
+    if (!dims.some((dimension) => dimension.id === id)) delete etat.rapides[id]; // filtre retiré des réglages
+  apresAvances = lecteur
+    .lignes(referentiel.table)
+    .filter((etablissement) => M.passeAvances(etablissement, etat, FC, lecteur, base));
   selection = apresAvances
-    .filter((e) => M.passeRapides(e, dims, etat.rapides))
-    .map((e) => ({ id: e.id, titre: M.titreEtab(e, lecteur, r) }))
-    .sort((a, b) => TRI(a.titre, b.titre));
+    .filter((etablissement) => M.passeRapides(etablissement, dims, etat.rapides))
+    .map((etablissement) => ({ id: etablissement.id, titre: M.titreEtab(etablissement, lecteur, referentiel) }))
+    .sort((etabA, etabB) => TRI(etabA.titre, etabB.titre));
   // pas de fiche hors de la sélection : l'établissement affiché en fait partie, sinon le premier retenu
-  if (!selection.some((x) => x.id === etabId)) {
+  if (!selection.some((retenu) => retenu.id === etabId)) {
     etabId = selection.length ? selection[0].id : null;
     ouvertes.clear();
   }
@@ -494,7 +527,7 @@ function appliquerFiltres(depuisModele) {
   }
   recalculerSelection();
   // après un changement de filtre : l'établissement affiché reste s'il est retenu, sinon le premier de la sélection
-  if (selection.length && filtresActifs() && !selection.some((x) => x.id === etabId)) {
+  if (selection.length && filtresActifs() && !selection.some((retenu) => retenu.id === etabId)) {
     etabId = selection[0].id;
     ouvertes.clear();
   }
@@ -521,8 +554,8 @@ async function ecrireSource() {
   await grist.docApi.applyUserActions([
     ["UpdateRecord", PART.table, source, { [PART.fiche]: JSON.stringify(contenu) }],
   ]);
-  const p = partenaires.find((x) => x.id === source);
-  if (p) p.contenu = contenu;
+  const partenaire = partenaires.find((candidat) => candidat.id === source);
+  if (partenaire) partenaire.contenu = contenu;
 }
 function sauvegarderFiltres() {
   if (source == null)
@@ -544,9 +577,9 @@ async function lirePartenaires() {
   } catch (_) {} // aussi hors page des partenaires : demandes de compléments
   if (!pagePartenaires) return;
   try {
-    const d = await grist.docApi.fetchTable(PART.table),
-      col = (k) => d[k] || [];
-    partenaires = d.id
+    const donneesPartenaires = await grist.docApi.fetchTable(PART.table),
+      col = (k) => donneesPartenaires[k] || [];
+    partenaires = donneesPartenaires.id
       .map((id, i) => {
         let contenu = {};
         try {
@@ -560,7 +593,7 @@ async function lirePartenaires() {
           academies: Array.isArray(col(PART.academies)[i]) ? col(PART.academies)[i].slice(1) : [],
         };
       })
-      .sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+      .sort((partenaireA, partenaireB) => partenaireA.nom.localeCompare(partenaireB.nom, "fr"));
   } catch (_) {
     partenaires = [];
   }
@@ -569,7 +602,10 @@ async function lirePartenaires() {
    imprime, mais ne règle rien et n'enregistre rien (ni réglages, ni modèles, ni filtres) ; les règles d'accès lui
    refusent d'ailleurs toute modification de sa ligne */
 const affichageSeul = () =>
-  pagePartenaires && !proprietaire && source != null && !!(partenaires.find((p) => p.id === source) || {}).lecture;
+  pagePartenaires &&
+  !proprietaire &&
+  source != null &&
+  !!(partenaires.find((partenaire) => partenaire.id === source) || {}).lecture;
 function appliquerAffichageSeul() {
   const seul = affichageSeul();
   for (const id of ["ouvrirReglages", "enregModele", "defautModele", "supprModele"]) $(id).hidden = seul;
@@ -580,18 +616,18 @@ function appliquerAffichageSeul() {
 }
 // réglages, filtres et modèles de la source choisie ; un partenaire sans réglages part de la fiche de la page
 function chargerSource() {
-  const p = source == null ? null : partenaires.find((x) => x.id === source),
-    c = p ? p.contenu : optionsDePage;
-  const fiche = c.fiche || (p ? optionsDePage.fiche : null);
+  const partenaire = source == null ? null : partenaires.find((candidat) => candidat.id === source),
+    reglagesSource = partenaire ? partenaire.contenu : optionsDePage;
+  const fiche = reglagesSource.fiche || (partenaire ? optionsDePage.fiche : null);
   config = fiche ? M.normaliserConfig(fiche) : null;
   let local = null;
-  if (!p)
+  if (!partenaire)
     try {
       local = JSON.parse(localStorage.getItem("prisme-fiche-filtres") || "null");
     } catch (_) {}
-  etat = normaliserEtat(c.filtres || local);
-  modelesPage = Array.isArray(c.modeles) ? c.modeles : [];
-  modeleDefaut = typeof c.modeleDefaut === "string" ? c.modeleDefaut : null;
+  etat = normaliserEtat(reglagesSource.filtres || local);
+  modelesPage = Array.isArray(reglagesSource.modeles) ? reglagesSource.modeles : [];
+  modeleDefaut = typeof reglagesSource.modeleDefaut === "string" ? reglagesSource.modeleDefaut : null;
 }
 // propriétaire sur une page des partenaires : choix de la fiche réglée (celle de la page, ou celle d'un partenaire)
 function afficherSource() {
@@ -603,8 +639,8 @@ function afficherSource() {
     `<option value="">Fiche de la page (modèle de départ)</option>` +
     partenaires
       .map(
-        (p) =>
-          `<option value="${p.id}">${esc(p.nom)}${p.academies && p.academies.length ? ` — ${p.academies.every((a) => typeof a === "string") ? esc(p.academies.join(", ")) : `${p.academies.length} académie${p.academies.length > 1 ? "s" : ""}`}` : ""}${p.lecture ? " (affichage seul)" : ""}</option>`,
+        (partenaire) =>
+          `<option value="${partenaire.id}">${esc(partenaire.nom)}${partenaire.academies && partenaire.academies.length ? ` — ${partenaire.academies.every((academie) => typeof academie === "string") ? esc(partenaire.academies.join(", ")) : `${partenaire.academies.length} académie${partenaire.academies.length > 1 ? "s" : ""}`}` : ""}${partenaire.lecture ? " (affichage seul)" : ""}</option>`,
       )
       .join("");
   sel.value = source == null ? "" : String(source);
@@ -618,18 +654,19 @@ function afficherSource() {
    applique, sans pouvoir les modifier ; ses propres modèles vont dans sa ligne de la table Partenaires.
    Modèle par défaut : appliqué à l'ouverture (nom enregistré avec la page, ou dans la ligne du partenaire ; un
    partenaire qui n'en a pas choisi prend celui de la page). */
-const horsDoc = (l) => (Array.isArray(l) ? l : []).filter((m) => !modelesDoc.some((d) => d.nom === m.nom)); // un même nom : celui du document
+const horsDoc = (liste) =>
+  (Array.isArray(liste) ? liste : []).filter((modele) => !modelesDoc.some((modeleDoc) => modeleDoc.nom === modele.nom)); // un même nom : celui du document
 const modeles = () =>
   source != null
     ? [
-        ...modelesDoc.map((m) => ({ ...m, origine: "document" })),
-        ...horsDoc(optionsDePage.modeles).map((m) => ({ ...m, origine: "commun" })),
-        ...modelesPage.map((m) => ({ ...m, origine: "partenaire" })),
+        ...modelesDoc.map((modele) => ({ ...modele, origine: "document" })),
+        ...horsDoc(optionsDePage.modeles).map((modele) => ({ ...modele, origine: "commun" })),
+        ...modelesPage.map((modele) => ({ ...modele, origine: "partenaire" })),
       ]
     : [
-        ...modelesDoc.map((m) => ({ ...m, origine: "document" })),
-        ...(pagePartenaires ? horsDoc(modelesPage) : modelesPage).map((m) => ({
-          ...m,
+        ...modelesDoc.map((modele) => ({ ...modele, origine: "document" })),
+        ...(pagePartenaires ? horsDoc(modelesPage) : modelesPage).map((modele) => ({
+          ...modele,
           origine: pagePartenaires ? "commun" : "page",
         })),
       ];
@@ -641,10 +678,10 @@ async function rangerModelesPartenaires() {
     defaut = typeof optionsDePage.modeleDefaut === "string" ? optionsDePage.modeleDefaut : "";
   if (!manquants.length && (defautPartenairesDoc() != null || !defaut)) return;
   try {
-    const v = (socleConfig.valeurs && socleConfig.valeurs.fiche) || {};
+    const valeursFiche = (socleConfig.valeurs && socleConfig.valeurs.fiche) || {};
     await Socle.ecrireConfig("fiche", {
-      ...v,
-      modeles: [...modelesDoc, ...manquants].sort((a, b) => a.nom.localeCompare(b.nom, "fr")),
+      ...valeursFiche,
+      modeles: [...modelesDoc, ...manquants].sort((modeleA, modeleB) => modeleA.nom.localeCompare(modeleB.nom, "fr")),
       ...(defautPartenairesDoc() == null && defaut ? { defautPartenaires: defaut } : {}),
     });
     await lireModelesDoc();
@@ -654,8 +691,8 @@ async function rangerModelesPartenaires() {
    lisible des partenaires, enregistrée aussitôt) plutôt que dans les options de la page, que Grist garde en brouillon
    tant qu'on ne clique pas sur son icône verte (les partenaires ne voyaient alors rien) */
 const defautPartenairesDoc = () => {
-  const v = socleConfig && socleConfig.valeurs && socleConfig.valeurs.fiche;
-  return v && typeof v.defautPartenaires === "string" ? v.defautPartenaires : null;
+  const valeursFiche = socleConfig && socleConfig.valeurs && socleConfig.valeurs.fiche;
+  return valeursFiche && typeof valeursFiche.defautPartenaires === "string" ? valeursFiche.defautPartenaires : null;
 };
 function nomDefaut() {
   const dePage =
@@ -665,18 +702,20 @@ function nomDefaut() {
   return modeleDefaut || "";
 }
 function majBoutonsModele() {
-  const m = modeles()[$("modele").value],
-    b = $("defautModele"),
-    d = !!m && m.nom === nomDefaut();
-  $("supprModele").disabled = !m;
-  b.disabled = !m;
-  b.textContent = d ? "★ Par défaut" : "☆ Par défaut";
-  b.title = d ? "Modèle appliqué à l'ouverture : cliquer pour ne plus en appliquer" : "Ouvrir la fiche sur ce modèle";
+  const modele = modeles()[$("modele").value],
+    bouton = $("defautModele"),
+    estDefaut = !!modele && modele.nom === nomDefaut();
+  $("supprModele").disabled = !modele;
+  bouton.disabled = !modele;
+  bouton.textContent = estDefaut ? "★ Par défaut" : "☆ Par défaut";
+  bouton.title = estDefaut
+    ? "Modèle appliqué à l'ouverture : cliquer pour ne plus en appliquer"
+    : "Ouvrir la fiche sur ce modèle";
 }
 // à l'ouverture : filtres du modèle par défaut, s'il existe encore
 function appliquerModeleDefaut() {
   const nom = nomDefaut(),
-    i = nom ? modeles().findIndex((x) => x.nom === nom) : -1;
+    i = nom ? modeles().findIndex((candidat) => candidat.nom === nom) : -1;
   afficherModeles(i < 0 ? "" : String(i));
   if (i >= 0) {
     etat = normaliserEtat(JSON.parse(JSON.stringify(modeles()[i].filtres)));
@@ -691,11 +730,14 @@ const ORIGINES = {
 };
 function afficherModeles(choisi = "") {
   const sel = $("modele");
-  const d = nomDefaut();
+  const nomParDefaut = nomDefaut();
   sel.innerHTML =
     '<option value="">— Modèles —</option>' +
     modeles()
-      .map((m, i) => `<option value="${i}">${m.nom === d ? "★ " : ""}${esc(m.nom)} · ${ORIGINES[m.origine]}</option>`)
+      .map(
+        (modele, i) =>
+          `<option value="${i}">${modele.nom === nomParDefaut ? "★ " : ""}${esc(modele.nom)} · ${ORIGINES[modele.origine]}</option>`,
+      )
       .join("");
   sel.value = choisi;
   majBoutonsModele();
@@ -708,18 +750,20 @@ async function lireModelesDoc() {
     socleConfig = null;
   }
   if (pagePartenaires && !proprietaire) socleConfig = socleConfig ? { ...socleConfig, lectureSeule: true } : null;
-  const v = socleConfig && socleConfig.valeurs && socleConfig.valeurs.fiche;
-  modelesDoc = v && Array.isArray(v.modeles) ? v.modeles : [];
+  const valeursFiche = socleConfig && socleConfig.valeurs && socleConfig.valeurs.fiche;
+  modelesDoc = valeursFiche && Array.isArray(valeursFiche.modeles) ? valeursFiche.modeles : [];
 }
 async function ecrireModelesDoc(liste) {
-  const v = (socleConfig && socleConfig.valeurs && socleConfig.valeurs.fiche) || {};
-  await Socle.ecrireConfig("fiche", { ...v, modeles: liste });
+  const valeursFiche = (socleConfig && socleConfig.valeurs && socleConfig.valeurs.fiche) || {};
+  await Socle.ecrireConfig("fiche", { ...valeursFiche, modeles: liste });
   await lireModelesDoc();
 }
-const remplacer = (liste, m) =>
-  [...liste.filter((x) => x.nom !== m.nom), m].sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
-$("source").addEventListener("change", async (e) => {
-  source = e.target.value === "" ? null : Number(e.target.value);
+const remplacer = (liste, modele) =>
+  [...liste.filter((candidat) => candidat.nom !== modele.nom), modele].sort((modeleA, modeleB) =>
+    modeleA.nom.localeCompare(modeleB.nom, "fr"),
+  );
+$("source").addEventListener("change", async (evenement) => {
+  source = evenement.target.value === "" ? null : Number(evenement.target.value);
   brouillon = null;
   $("reglages").hidden = true;
   $("reglages").innerHTML = "";
@@ -734,35 +778,35 @@ $("source").addEventListener("change", async (e) => {
   message(
     source == null
       ? ""
-      : `Fiche du partenaire « ${(partenaires.find((x) => x.id === source) || {}).nom} » : vos changements sont enregistrés dans sa ligne de la table ${PART.table}.`,
+      : `Fiche du partenaire « ${(partenaires.find((candidat) => candidat.id === source) || {}).nom} » : vos changements sont enregistrés dans sa ligne de la table ${PART.table}.`,
     "info",
   );
   await rafraichir(false);
 });
-$("modele").addEventListener("change", (e) => {
-  const m = modeles()[e.target.value];
+$("modele").addEventListener("change", (evenement) => {
+  const modele = modeles()[evenement.target.value];
   majBoutonsModele();
-  if (!m) return;
-  etat = normaliserEtat(JSON.parse(JSON.stringify(m.filtres)));
+  if (!modele) return;
+  etat = normaliserEtat(JSON.parse(JSON.stringify(modele.filtres)));
   etabId = null;
   ouvertes.clear();
   fermerPuce();
   appliquerFiltres(true);
-  if (!selection.length) message(`Modèle « ${m.nom} » : aucun établissement ne répond à ces filtres.`, "info");
+  if (!selection.length) message(`Modèle « ${modele.nom} » : aucun établissement ne répond à ces filtres.`, "info");
   else message("");
 });
 $("enregModele").addEventListener("click", () => {
-  const m = modeles()[$("modele").value];
+  const modele = modeles()[$("modele").value];
   $("formModele").hidden = false;
-  $("nomModele").value = m ? m.nom : "";
+  $("nomModele").value = modele ? modele.nom : "";
   $("nomModele").focus();
 });
 $("annulerModele").addEventListener("click", () => {
   $("formModele").hidden = true;
 });
-$("nomModele").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") $("validerModele").click();
-  if (e.key === "Escape") $("annulerModele").click();
+$("nomModele").addEventListener("keydown", (evenement) => {
+  if (evenement.key === "Enter") $("validerModele").click();
+  if (evenement.key === "Escape") $("annulerModele").click();
 });
 $("validerModele").addEventListener("click", async () => {
   const nom = $("nomModele").value.trim();
@@ -770,19 +814,19 @@ $("validerModele").addEventListener("click", async () => {
     message("Donnez un nom au modèle.");
     return;
   }
-  const m = { nom, filtres: JSON.parse(JSON.stringify(etat)) };
-  const dejaPage = modelesPage.some((x) => x.nom === nom);
+  const modele = { nom, filtres: JSON.parse(JSON.stringify(etat)) };
+  const dejaPage = modelesPage.some((candidat) => candidat.nom === nom);
   let doc = false;
   if (socleConfig && !socleConfig.lectureSeule && !dejaPage && source == null) {
     try {
-      await ecrireModelesDoc(remplacer(modelesDoc, m));
+      await ecrireModelesDoc(remplacer(modelesDoc, modele));
       doc = true;
     } catch (_) {
       doc = false;
     }
   }
   if (!doc) {
-    modelesPage = remplacer(modelesPage, m);
+    modelesPage = remplacer(modelesPage, modele);
     try {
       await ecrireSource();
     } catch (err) {
@@ -792,7 +836,7 @@ $("validerModele").addEventListener("click", async () => {
   }
   $("formModele").hidden = true;
   const origine = doc ? "document" : source != null ? "partenaire" : pagePartenaires ? "commun" : "page";
-  afficherModeles(String(modeles().findIndex((x) => x.nom === nom && x.origine === origine)));
+  afficherModeles(String(modeles().findIndex((candidat) => candidat.nom === nom && candidat.origine === origine)));
   message(
     {
       document: `Modèle « ${nom} » enregistré pour tout le document.`,
@@ -804,21 +848,21 @@ $("validerModele").addEventListener("click", async () => {
   );
 });
 $("defautModele").addEventListener("click", async () => {
-  const m = modeles()[$("modele").value];
-  if (!m) return;
-  const retirer = m.nom === nomDefaut(),
+  const modele = modeles()[$("modele").value];
+  if (!modele) return;
+  const retirer = modele.nom === nomDefaut(),
     avant = modeleDefaut;
   if (source == null && pagePartenaires && socleConfig && !socleConfig.lectureSeule) {
     try {
-      const v = (socleConfig.valeurs && socleConfig.valeurs.fiche) || {};
-      await Socle.ecrireConfig("fiche", { ...v, defautPartenaires: retirer ? "" : m.nom });
+      const valeursFiche = (socleConfig.valeurs && socleConfig.valeurs.fiche) || {};
+      await Socle.ecrireConfig("fiche", { ...valeursFiche, defautPartenaires: retirer ? "" : modele.nom });
       await lireModelesDoc();
     } catch (err) {
       message("Enregistrement impossible : " + (err.message || err));
       return;
     }
   } else {
-    modeleDefaut = retirer ? "" : m.nom;
+    modeleDefaut = retirer ? "" : modele.nom;
     try {
       await ecrireSource();
     } catch (err) {
@@ -831,53 +875,54 @@ $("defautModele").addEventListener("click", async () => {
   message(
     retirer
       ? "Plus de modèle par défaut : la fiche s'ouvrira sur les derniers filtres utilisés."
-      : `La fiche s'ouvrira désormais sur le modèle « ${m.nom} »` +
+      : `La fiche s'ouvrira désormais sur le modèle « ${modele.nom} »` +
           (source == null && pagePartenaires ? " (pour les partenaires qui n'en ont pas choisi d'autre)." : "."),
     "info",
   );
 });
 $("supprModele").addEventListener("click", async () => {
-  const m = modeles()[$("modele").value];
-  if (!m) return;
-  if (source != null && m.origine === "document") {
+  const modele = modeles()[$("modele").value];
+  if (!modele) return;
+  if (source != null && modele.origine === "document") {
     message(
-      `« ${m.nom} » est un modèle du document : il se modifie hors de la page des partenaires, par un propriétaire.`,
+      `« ${modele.nom} » est un modèle du document : il se modifie hors de la page des partenaires, par un propriétaire.`,
     );
     return;
   }
-  if (source != null && m.origine === "commun") {
+  if (source != null && modele.origine === "commun") {
     message(
-      `« ${m.nom} » est un modèle commun aux partenaires : il se modifie sur la fiche de la page, par un propriétaire.`,
+      `« ${modele.nom} » est un modèle commun aux partenaires : il se modifie sur la fiche de la page, par un propriétaire.`,
     );
     return;
   }
-  if (!confirm(`Supprimer le modèle « ${m.nom} » ?`)) return;
+  if (!confirm(`Supprimer le modèle « ${modele.nom} » ?`)) return;
   try {
-    if (m.origine === "document") await ecrireModelesDoc(modelesDoc.filter((x) => x.nom !== m.nom));
+    if (modele.origine === "document")
+      await ecrireModelesDoc(modelesDoc.filter((candidat) => candidat.nom !== modele.nom));
     else {
-      modelesPage = modelesPage.filter((x) => x.nom !== m.nom);
+      modelesPage = modelesPage.filter((candidat) => candidat.nom !== modele.nom);
       sauvegarderFiltres();
     }
     afficherModeles();
-    message(`Modèle « ${m.nom} » supprimé.`, "info");
-  } catch (e) {
-    message(`Suppression impossible : ${e.message || e} (modèle du document : réservé aux propriétaires).`);
+    message(`Modèle « ${modele.nom} » supprimé.`, "info");
+  } catch (erreur) {
+    message(`Suppression impossible : ${erreur.message || erreur} (modèle du document : réservé aux propriétaires).`);
   }
 });
 
 // ---------- barre : puces, compte, position ----------
-function libellePuce(d) {
-  const v = etat.rapides[d.id];
-  if (!v) return "Toutes";
-  if (!v.length) return "aucune valeur";
-  return v[0] + (v.length > 1 ? ` +${v.length - 1}` : "");
+function libellePuce(dimension) {
+  const valeursRetenues = etat.rapides[dimension.id];
+  if (!valeursRetenues) return "Toutes";
+  if (!valeursRetenues.length) return "aucune valeur";
+  return valeursRetenues[0] + (valeursRetenues.length > 1 ? ` +${valeursRetenues.length - 1}` : "");
 }
 function afficherFiltres() {
   $("puces").innerHTML =
     dims
       .map(
-        (d) =>
-          `<button class="qchip${etat.rapides[d.id] ? " on" : ""}" data-qf="${esc(d.id)}" aria-haspopup="dialog">${esc(d.libelle)} : <b>${esc(libellePuce(d))}</b> ▾</button>`,
+        (dimension) =>
+          `<button class="qchip${etat.rapides[dimension.id] ? " on" : ""}" data-qf="${esc(dimension.id)}" aria-haspopup="dialog">${esc(dimension.libelle)} : <b>${esc(libellePuce(dimension))}</b> ▾</button>`,
       )
       .join(" ") +
     ` <button class="qchip ajout" id="ajouterPuce" aria-haspopup="dialog" title="Filtrer sur une colonne de n'importe quelle table liée aux établissements">+ Filtre</button>`;
@@ -895,7 +940,7 @@ function afficherFiltres() {
   if (!$("avances").hidden) afficherAvances();
 }
 function afficherPosition() {
-  const i = selection.findIndex((x) => x.id === etabId);
+  const i = selection.findIndex((retenu) => retenu.id === etabId);
   $("position").textContent = !selection.length ? "aucun" : i < 0 ? "hors sélection" : `${i + 1} / ${selection.length}`;
   $("precedent").disabled = $("suivant").disabled = !selection.length;
   $("imprimerSelection").disabled = !selection.length;
@@ -904,7 +949,7 @@ function afficherPosition() {
   $("demanderComplements").disabled = !selection.length;
 }
 function allerA(id, depuisGrist) {
-  if (!selection.some((x) => x.id === id)) {
+  if (!selection.some((retenu) => retenu.id === id)) {
     // ligne choisie dans Grist hors de la sélection : la fiche ne change pas
     if (depuisGrist)
       message(
@@ -923,7 +968,7 @@ function allerA(id, depuisGrist) {
 }
 function deplacer(sens) {
   if (!selection.length) return;
-  const i = selection.findIndex((x) => x.id === etabId);
+  const i = selection.findIndex((retenu) => retenu.id === etabId);
   allerA(selection[(i < 0 ? 0 : i + sens + selection.length) % selection.length].id);
 }
 $("precedent").addEventListener("click", () => deplacer(-1));
@@ -936,35 +981,35 @@ $("effacerFiltres").addEventListener("click", () => {
 
 // ---------- filtres rapides : liste à cocher (comme le tableau de bord) ----------
 function ouvrirPuce(id, ancre) {
-  const d = dims.find((x) => x.id === id),
+  const dimension = dims.find((candidate) => candidate.id === id),
     pop = $("qpop");
-  if (!d) return;
+  if (!dimension) return;
   const valeurs = M.compterValeurs(
-    d,
-    apresAvances.filter((e) => M.passeRapides(e, dims, etat.rapides, id)),
+    dimension,
+    apresAvances.filter((etablissement) => M.passeRapides(etablissement, dims, etat.rapides, id)),
   );
-  (etat.rapides[id] || []).forEach((v) => {
-    if (!valeurs.some((x) => x.valeur === v)) valeurs.push({ valeur: v, nombre: 0 });
+  (etat.rapides[id] || []).forEach((valeur) => {
+    if (!valeurs.some((entree) => entree.valeur === valeur)) valeurs.push({ valeur: valeur, nombre: 0 });
   });
   const retenues = etat.rapides[id] ? new Set(etat.rapides[id]) : null;
-  pop._toutes = valeurs.map((v) => v.valeur);
+  pop._toutes = valeurs.map((entree) => entree.valeur);
   pop.dataset.dim = id;
-  pop.innerHTML = `<b>${esc(d.libelle)}</b>
+  pop.innerHTML = `<b>${esc(dimension.libelle)}</b>
     <input type="text" id="qsearch" placeholder="Rechercher…" aria-label="Rechercher une valeur">
-    <div class="qrow"><button class="petit" data-q="tout">Tout</button><button class="petit" data-q="aucune">Aucune</button><button class="petit" data-q="fermer">Fermer</button>${d.ajoute ? '<button class="petit" data-q="retirer" title="Retirer ce filtre de la barre">Retirer</button>' : ""}</div>
+    <div class="qrow"><button class="petit" data-q="tout">Tout</button><button class="petit" data-q="aucune">Aucune</button><button class="petit" data-q="fermer">Fermer</button>${dimension.ajoute ? '<button class="petit" data-q="retirer" title="Retirer ce filtre de la barre">Retirer</button>' : ""}</div>
     <div>${
       valeurs
         .map(
           (
-            v,
-          ) => `<label class="qopt" data-txt="${esc(v.valeur.toLowerCase())}"><input type="checkbox" value="${esc(v.valeur)}"${!retenues || retenues.has(v.valeur) ? " checked" : ""}>
-      <span>${esc(v.valeur)}</span><span class="c">${v.nombre}</span></label>`,
+            entree,
+          ) => `<label class="qopt" data-txt="${esc(entree.valeur.toLowerCase())}"><input type="checkbox" value="${esc(entree.valeur)}"${!retenues || retenues.has(entree.valeur) ? " checked" : ""}>
+      <span>${esc(entree.valeur)}</span><span class="c">${entree.nombre}</span></label>`,
         )
         .join("") || '<span class="aide">Aucune valeur</span>'
     }</div>`;
-  const r = ancre.getBoundingClientRect();
-  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 330)) + "px";
-  pop.style.top = r.bottom + 6 + "px";
+  const boite = ancre.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(boite.left, window.innerWidth - 330)) + "px";
+  pop.style.top = boite.bottom + 6 + "px";
   pop.hidden = false;
   $("qsearch").focus();
 }
@@ -982,75 +1027,76 @@ function ouvrirAjoutPuce(ancre) {
     sources = M.sourcesFiltres(actuelle(), schema);
   pop.dataset.dim = "+";
   pop._toutes = [];
-  const cols = (t) => colonnes(t).filter((c) => !etat.colonnes.includes(`${t}.${c.colId}`));
-  const optionsCol = (t) =>
-    cols(t)
+  const cols = (identifiantTable) =>
+    colonnes(identifiantTable).filter((colonne) => !etat.colonnes.includes(`${identifiantTable}.${colonne.colId}`));
+  const optionsCol = (identifiantTable) =>
+    cols(identifiantTable)
       .map(
-        (c) =>
-          `<option value="${esc(c.colId)}">${esc(c.label && c.label !== c.colId ? `${c.label} (${c.colId})` : c.colId)}</option>`,
+        (colonne) =>
+          `<option value="${esc(colonne.colId)}">${esc(colonne.label && colonne.label !== colonne.colId ? `${colonne.label} (${colonne.colId})` : colonne.colId)}</option>`,
       )
       .join("");
   pop.innerHTML = `<b>Ajouter un filtre</b>
-    <label class="aide">Table <select id="ajoutTable">${sources.map((s) => `<option value="${esc(s.table)}">${esc(s.source === "" ? `${s.table} (établissement)` : s.table)}</option>`).join("")}</select></label>
+    <label class="aide">Table <select id="ajoutTable">${sources.map((entree) => `<option value="${esc(entree.table)}">${esc(entree.source === "" ? `${entree.table} (établissement)` : entree.table)}</option>`).join("")}</select></label>
     <label class="aide">Colonne <select id="ajoutColonne">${optionsCol(sources[0] ? sources[0].table : "")}</select></label>
     <div class="qrow"><button class="petit principal" data-q="ajouter">Ajouter</button><button class="petit" data-q="fermer">Fermer</button></div>`;
   pop._optionsCol = optionsCol;
-  const r = ancre.getBoundingClientRect();
-  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 330)) + "px";
-  pop.style.top = r.bottom + 6 + "px";
+  const boite = ancre.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(boite.left, window.innerWidth - 330)) + "px";
+  pop.style.top = boite.bottom + 6 + "px";
   pop.hidden = false;
   $("ajoutTable").focus();
 }
 async function ajouterPuce() {
-  const t = $("ajoutTable").value,
-    c = $("ajoutColonne").value;
-  if (!t || !c) return;
-  const cle = `${t}.${c}`;
+  const identifiantTable = $("ajoutTable").value,
+    identifiantColonne = $("ajoutColonne").value;
+  if (!identifiantTable || !identifiantColonne) return;
+  const cle = `${identifiantTable}.${identifiantColonne}`;
   if (!etat.colonnes.includes(cle)) etat.colonnes.push(cle);
   fermerPuce();
-  if (!(t in donnees)) await rafraichir(false); // table pas encore lue
+  if (!(identifiantTable in donnees)) await rafraichir(false); // table pas encore lue
   appliquerFiltres();
-  const b = document.querySelector(`#puces [data-qf="${CSS.escape("tab:" + cle)}"]`);
-  if (b) ouvrirPuce("tab:" + cle, b);
+  const puce = document.querySelector(`#puces [data-qf="${CSS.escape("tab:" + cle)}"]`);
+  if (puce) ouvrirPuce("tab:" + cle, puce);
 }
-$("puces").addEventListener("click", (e) => {
-  if (e.target.closest("#ajouterPuce")) {
-    e.stopPropagation();
+$("puces").addEventListener("click", (evenement) => {
+  if (evenement.target.closest("#ajouterPuce")) {
+    evenement.stopPropagation();
     if (!$("qpop").hidden && $("qpop").dataset.dim === "+") fermerPuce();
-    else ouvrirAjoutPuce(e.target.closest("#ajouterPuce"));
+    else ouvrirAjoutPuce(evenement.target.closest("#ajouterPuce"));
     return;
   }
-  const b = e.target.closest("[data-qf]");
-  if (!b) return;
-  e.stopPropagation();
-  if (!$("qpop").hidden && $("qpop").dataset.dim === b.dataset.qf) fermerPuce();
-  else ouvrirPuce(b.dataset.qf, b);
+  const puce = evenement.target.closest("[data-qf]");
+  if (!puce) return;
+  evenement.stopPropagation();
+  if (!$("qpop").hidden && $("qpop").dataset.dim === puce.dataset.qf) fermerPuce();
+  else ouvrirPuce(puce.dataset.qf, puce);
 });
-$("qpop").addEventListener("click", (e) => {
-  e.stopPropagation();
+$("qpop").addEventListener("click", (evenement) => {
+  evenement.stopPropagation();
   const pop = $("qpop"),
-    q = e.target.dataset && e.target.dataset.q;
-  if (q === "fermer") fermerPuce();
-  else if (q === "ajouter") ajouterPuce();
-  else if (q === "retirer") {
+    action = evenement.target.dataset && evenement.target.dataset.q;
+  if (action === "fermer") fermerPuce();
+  else if (action === "ajouter") ajouterPuce();
+  else if (action === "retirer") {
     const id = pop.dataset.dim;
-    etat.colonnes = etat.colonnes.filter((x) => "tab:" + x !== id);
+    etat.colonnes = etat.colonnes.filter((cle) => "tab:" + cle !== id);
     delete etat.rapides[id];
     fermerPuce();
     appliquerFiltres();
-  } else if (q === "tout" || q === "aucune") {
+  } else if (action === "tout" || action === "aucune") {
     pop.querySelectorAll("input[type=checkbox]").forEach((i) => {
-      i.checked = q === "tout";
+      i.checked = action === "tout";
     });
-    retenir(pop.dataset.dim, q === "tout" ? pop._toutes : [], pop._toutes);
+    retenir(pop.dataset.dim, action === "tout" ? pop._toutes : [], pop._toutes);
   }
 });
-$("qpop").addEventListener("change", (e) => {
-  if (e.target.id === "ajoutTable") {
-    $("ajoutColonne").innerHTML = $("qpop")._optionsCol(e.target.value);
+$("qpop").addEventListener("change", (evenement) => {
+  if (evenement.target.id === "ajoutTable") {
+    $("ajoutColonne").innerHTML = $("qpop")._optionsCol(evenement.target.value);
     return;
   }
-  if (e.target.type !== "checkbox") return;
+  if (evenement.target.type !== "checkbox") return;
   const pop = $("qpop");
   retenir(
     pop.dataset.dim,
@@ -1058,43 +1104,52 @@ $("qpop").addEventListener("change", (e) => {
     pop._toutes,
   );
 });
-$("qpop").addEventListener("input", (e) => {
-  if (e.target.id !== "qsearch") return;
-  const t = e.target.value.trim().toLowerCase();
+$("qpop").addEventListener("input", (evenement) => {
+  if (evenement.target.id !== "qsearch") return;
+  const recherche = evenement.target.value.trim().toLowerCase();
   $("qpop")
     .querySelectorAll(".qopt")
-    .forEach((l) => {
-      l.hidden = t && !l.dataset.txt.includes(t);
+    .forEach((etiquette) => {
+      etiquette.hidden = recherche && !etiquette.dataset.txt.includes(recherche);
     });
 });
 document.addEventListener("click", () => fermerPuce());
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") fermerPuce();
+document.addEventListener("keydown", (evenement) => {
+  if (evenement.key === "Escape") fermerPuce();
 });
 
 // ---------- filtres avancés (moteur des Extractions) ----------
-const options = (liste, v) =>
-  liste.map(([id, lib]) => `<option value="${esc(id)}"${id === v ? " selected" : ""}>${esc(lib)}</option>`).join("");
+const options = (liste, valeurChoisie) =>
+  liste
+    .map(([id, lib]) => `<option value="${esc(id)}"${id === valeurChoisie ? " selected" : ""}>${esc(lib)}</option>`)
+    .join("");
 const sourcesSelection = () => M.sourcesFiltres(actuelle(), schema);
-const sourceFiltre = (f) => sourcesSelection().find((x) => x.source === String(f.source ?? "")) || null;
-function tableSource(f) {
-  const s = sourceFiltre(f);
-  return s ? s.table : actuelle().referentiel.table;
+const sourceFiltre = (filtre) =>
+  sourcesSelection().find((entree) => entree.source === String(filtre.source ?? "")) || null;
+function tableSource(filtre) {
+  const sourceTrouvee = sourceFiltre(filtre);
+  return sourceTrouvee ? sourceTrouvee.table : actuelle().referentiel.table;
 }
-const libelleCol = (t, c) => (colonnes(t).find((x) => x.colId === c) || {}).label || c;
-function valeursColonne(t, c) {
-  if (!lecteur || !c || !lecteur.existe(t)) return [];
-  const n = new Map();
-  for (const l of lecteur.lignes(t)) for (const v of lecteur.elements(t, c, l[c])) n.set(v, (n.get(v) || 0) + 1);
-  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr")).slice(0, 300);
+const libelleCol = (identifiantTable, identifiantColonne) =>
+  (colonnes(identifiantTable).find((colonne) => colonne.colId === identifiantColonne) || {}).label ||
+  identifiantColonne;
+function valeursColonne(identifiantTable, identifiantColonne) {
+  if (!lecteur || !identifiantColonne || !lecteur.existe(identifiantTable)) return [];
+  const comptes = new Map();
+  for (const ligne of lecteur.lignes(identifiantTable))
+    for (const valeur of lecteur.elements(identifiantTable, identifiantColonne, ligne[identifiantColonne]))
+      comptes.set(valeur, (comptes.get(valeur) || 0) + 1);
+  return [...comptes]
+    .sort((entreeA, entreeB) => entreeB[1] - entreeA[1] || entreeA[0].localeCompare(entreeB[0], "fr"))
+    .slice(0, 300);
 }
 function afficherAvances() {
-  const sources = sourcesSelection().map((x) => [x.source, x.libelle]);
+  const sources = sourcesSelection().map((entree) => [entree.source, entree.libelle]);
   // filtres enregistrés avant la 2.62.0-alpha.8 (source = numéro de tuile) : ramenés à la table de la tuile
-  etat.avances.forEach((f) => {
-    if (/^\d+$/.test(String(f.source)) && !sources.some((x) => x[0] === String(f.source))) {
-      const t = actuelle().tuiles[Number(f.source)];
-      f.source = t ? t.table || "" : "";
+  etat.avances.forEach((filtre) => {
+    if (/^\d+$/.test(String(filtre.source)) && !sources.some((entree) => entree[0] === String(filtre.source))) {
+      const tuile = actuelle().tuiles[Number(filtre.source)];
+      filtre.source = tuile ? tuile.table || "" : "";
     }
   });
   if (!etat.avances.length) etat.avances = [nouveauFiltre()];
@@ -1117,50 +1172,50 @@ function afficherAvances() {
       ${etat.periode.mode ? `<span class="aide">Les filtres ne lisent que les lignes de la période (colonne date de chaque table) ; sans filtre, sont retenus les établissements qui ont au moins un signalement dans la période.</span>` : ""}
     </div>
     ${etat.avances
-      .map((f, i) => {
-        const t = tableSource(f),
-          cols = colonnes(t),
-          n = i + 1,
-          compter = f.portee === "compter";
-        const optCols = (v, vide) =>
+      .map((filtre, i) => {
+        const identifiantTable = tableSource(filtre),
+          cols = colonnes(identifiantTable),
+          numero = i + 1,
+          compter = filtre.portee === "compter";
+        const optCols = (valeurChoisie, vide) =>
           `<option value="">${vide}</option>` +
           cols
             .map(
-              (c) =>
-                `<option value="${esc(c.colId)}"${c.colId === v ? " selected" : ""}>${esc(c.label || c.colId)}</option>`,
+              (colonne) =>
+                `<option value="${esc(colonne.colId)}"${colonne.colId === valeurChoisie ? " selected" : ""}>${esc(colonne.label || colonne.colId)}</option>`,
             )
             .join("");
         return `<div class="filtre" data-i="${i}">
-      <div class="ligne"><span class="num-f">F${n}</span>
-        <select data-ch="source" aria-label="Table du filtre ${n}">${options(sources, String(f.source ?? ""))}</select>
-        <select data-ch="col" aria-label="Colonne du filtre ${n}">${optCols(f.col, compter ? "— toutes les lignes —" : "— colonne —")}</select>
-        <select data-ch="op" aria-label="Opérateur du filtre ${n}"${f.col ? "" : " hidden"}>${options(FC.OPERATEURS, f.op)}</select>
-        <input type="text" data-ch="val" list="fa-valeurs-${i}" value="${esc(f.val ?? "")}" placeholder="valeur (a ; b = l'un ou l'autre)" aria-label="Valeur du filtre ${n}"${!f.col || FC.sansValeur(f.op) ? " hidden" : ""}>
-        <datalist id="fa-valeurs-${i}">${valeursColonne(t, f.col)
-          .map(([v, k]) => `<option value="${esc(v)}" label="${k} ligne${k > 1 ? "s" : ""}"></option>`)
+      <div class="ligne"><span class="num-f">F${numero}</span>
+        <select data-ch="source" aria-label="Table du filtre ${numero}">${options(sources, String(filtre.source ?? ""))}</select>
+        <select data-ch="col" aria-label="Colonne du filtre ${numero}">${optCols(filtre.col, compter ? "— toutes les lignes —" : "— colonne —")}</select>
+        <select data-ch="op" aria-label="Opérateur du filtre ${numero}"${filtre.col ? "" : " hidden"}>${options(FC.OPERATEURS, filtre.op)}</select>
+        <input type="text" data-ch="val" list="fa-valeurs-${i}" value="${esc(filtre.val ?? "")}" placeholder="valeur (a ; b = l'un ou l'autre)" aria-label="Valeur du filtre ${numero}"${!filtre.col || FC.sansValeur(filtre.op) ? " hidden" : ""}>
+        <datalist id="fa-valeurs-${i}">${valeursColonne(identifiantTable, filtre.col)
+          .map(([valeur, k]) => `<option value="${esc(valeur)}" label="${k} ligne${k > 1 ? "s" : ""}"></option>`)
           .join("")}</datalist>
-        <button class="petit" data-retirer="${i}" aria-label="Retirer le filtre ${n}">✕</button></div>
+        <button class="petit" data-retirer="${i}" aria-label="Retirer le filtre ${numero}">✕</button></div>
       <div class="ligne portee">
-        ${(sourceFiltre(f) || {}).dossier ? `<select data-ch="versions" aria-label="Versions lues par le filtre ${n}">${options(FC.VERSIONS, f.versions)}</select>` : ""}
-        <select data-ch="portee" aria-label="Portée du filtre ${n}">${options(FC.PORTEES, f.portee)}</select>
+        ${(sourceFiltre(filtre) || {}).dossier ? `<select data-ch="versions" aria-label="Versions lues par le filtre ${numero}">${options(FC.VERSIONS, filtre.versions)}</select>` : ""}
+        <select data-ch="portee" aria-label="Portée du filtre ${numero}">${options(FC.PORTEES, filtre.portee)}</select>
         ${
           compter
-            ? `<select data-ch="mesure" aria-label="Mesure du filtre ${n}">${options(FC.MESURES, f.mesure)}</select>
-        ${FC.avecColonneMesure(f.mesure) ? `<select data-ch="colMesure" aria-label="Colonne mesurée par le filtre ${n}">${optCols(f.colMesure, "— colonne —")}</select>` : ""}
-        <select data-ch="cmp" aria-label="Comparaison du filtre ${n}">${options(FC.COMPARAISONS, f.cmp)}</select>
-        <input type="number" step="any" data-ch="seuil" value="${esc(f.seuil ?? "")}" placeholder="seuil" aria-label="Seuil du filtre ${n}">`
+            ? `<select data-ch="mesure" aria-label="Mesure du filtre ${numero}">${options(FC.MESURES, filtre.mesure)}</select>
+        ${FC.avecColonneMesure(filtre.mesure) ? `<select data-ch="colMesure" aria-label="Colonne mesurée par le filtre ${numero}">${optCols(filtre.colMesure, "— colonne —")}</select>` : ""}
+        <select data-ch="cmp" aria-label="Comparaison du filtre ${numero}">${options(FC.COMPARAISONS, filtre.cmp)}</select>
+        <input type="number" step="any" data-ch="seuil" value="${esc(filtre.seuil ?? "")}" placeholder="seuil" aria-label="Seuil du filtre ${numero}">`
             : ""
         }
       </div>
-      <div class="resume">${FC.actif(f) ? esc(FC.libelle(f, (c) => libelleCol(t, c))) : "Filtre incomplet : sans effet."}</div></div>`;
+      <div class="resume">${FC.actif(filtre) ? esc(FC.libelle(filtre, (identifiantColonne) => libelleCol(identifiantTable, identifiantColonne))) : "Filtre incomplet : sans effet."}</div></div>`;
       })
       .join("")}
     <div><button class="lien" data-ajouter="1">+ Ajouter un filtre</button></div>`;
 }
 // nouveau filtre : sur la première table à dossiers (les signalements), sinon la première table rattachée
 function nouveauFiltre() {
-  const s = sourcesSelection(),
-    choix = s.find((x) => x.dossier) || s[1] || s[0];
+  const sources = sourcesSelection(),
+    choix = sources.find((entree) => entree.dossier) || sources[1] || sources[0];
   return {
     ...FC.nouveau(),
     mesure: "jours",
@@ -1169,66 +1224,66 @@ function nouveauFiltre() {
   };
 }
 $("btnAvances").addEventListener("click", () => {
-  const z = $("avances");
-  z.hidden = !z.hidden;
-  $("btnAvances").setAttribute("aria-expanded", String(!z.hidden));
-  if (!z.hidden) afficherAvances();
+  const zone = $("avances");
+  zone.hidden = !zone.hidden;
+  $("btnAvances").setAttribute("aria-expanded", String(!zone.hidden));
+  if (!zone.hidden) afficherAvances();
 });
 let minuteurSaisie = null;
-function majFiltre(el, immediat) {
-  const ligne = el.closest(".filtre");
-  if (el.id === "combinaison") etat.combinaison = el.value;
-  else if (el.id === "periodeMode") etat.periode.mode = el.value;
-  else if (el.id === "periodeDu") etat.periode.du = el.value;
-  else if (el.id === "periodeAu") etat.periode.au = el.value;
-  else if (el.id === "periodeJours") etat.periode.jours = Number(el.value) || "";
-  else if (el.id === "formule") etat.formule = el.value;
-  else if (ligne && el.dataset.ch) {
-    const f = etat.avances[Number(ligne.dataset.i)];
-    f[el.dataset.ch] = el.value;
-    if (el.dataset.ch === "source") {
-      f.col = "";
-      f.colMesure = "";
-      f.val = "";
-      f.versions = (sourceFiltre(f) || {}).dossier ? "derniere" : "toutes";
+function majFiltre(controle, immediat) {
+  const ligne = controle.closest(".filtre");
+  if (controle.id === "combinaison") etat.combinaison = controle.value;
+  else if (controle.id === "periodeMode") etat.periode.mode = controle.value;
+  else if (controle.id === "periodeDu") etat.periode.du = controle.value;
+  else if (controle.id === "periodeAu") etat.periode.au = controle.value;
+  else if (controle.id === "periodeJours") etat.periode.jours = Number(controle.value) || "";
+  else if (controle.id === "formule") etat.formule = controle.value;
+  else if (ligne && controle.dataset.ch) {
+    const filtre = etat.avances[Number(ligne.dataset.i)];
+    filtre[controle.dataset.ch] = controle.value;
+    if (controle.dataset.ch === "source") {
+      filtre.col = "";
+      filtre.colMesure = "";
+      filtre.val = "";
+      filtre.versions = (sourceFiltre(filtre) || {}).dossier ? "derniere" : "toutes";
     }
   } else return;
   // les listes qui changent la forme de la ligne la redessinent ; la saisie de texte garde le focus
   const redessiner =
     immediat ||
-    ["source", "col", "op", "portee", "mesure"].includes(el.dataset.ch) ||
-    ["combinaison", "periodeMode"].includes(el.id);
+    ["source", "col", "op", "portee", "mesure"].includes(controle.dataset.ch) ||
+    ["combinaison", "periodeMode"].includes(controle.id);
   clearTimeout(minuteurSaisie);
   minuteurSaisie = setTimeout(
     () => {
       appliquerFiltres();
       if (redessiner) afficherAvances();
       else
-        document.querySelectorAll("#avances .filtre").forEach((d, i) => {
-          const f = etat.avances[i],
-            r = d.querySelector(".resume");
-          if (f && r)
-            r.textContent = FC.actif(f)
-              ? FC.libelle(f, (c) => libelleCol(tableSource(f), c))
+        document.querySelectorAll("#avances .filtre").forEach((ligneFiltre, i) => {
+          const filtre = etat.avances[i],
+            resume = ligneFiltre.querySelector(".resume");
+          if (filtre && resume)
+            resume.textContent = FC.actif(filtre)
+              ? FC.libelle(filtre, (identifiantColonne) => libelleCol(tableSource(filtre), identifiantColonne))
               : "Filtre incomplet : sans effet.";
         });
     },
     redessiner ? 0 : 350,
   );
 }
-$("avances").addEventListener("change", (e) => majFiltre(e.target, true));
-$("avances").addEventListener("input", (e) => {
-  if (e.target.matches("input[type=text], input[type=number]")) majFiltre(e.target, false);
+$("avances").addEventListener("change", (evenement) => majFiltre(evenement.target, true));
+$("avances").addEventListener("input", (evenement) => {
+  if (evenement.target.matches("input[type=text], input[type=number]")) majFiltre(evenement.target, false);
 });
-$("avances").addEventListener("click", (e) => {
-  const r = e.target.closest("[data-retirer]"),
-    a = e.target.closest("[data-ajouter]");
-  if (r) {
-    etat.avances.splice(Number(r.dataset.retirer), 1);
+$("avances").addEventListener("click", (evenement) => {
+  const boutonRetirer = evenement.target.closest("[data-retirer]"),
+    boutonAjouter = evenement.target.closest("[data-ajouter]");
+  if (boutonRetirer) {
+    etat.avances.splice(Number(boutonRetirer.dataset.retirer), 1);
     appliquerFiltres();
     afficherAvances();
   }
-  if (a) {
+  if (boutonAjouter) {
     etat.avances.push(nouveauFiltre());
     afficherAvances();
   }
@@ -1238,22 +1293,25 @@ $("avances").addEventListener("click", (e) => {
 $("demanderComplements").addEventListener("click", () => {
   const nom = $("modele").value ? ` (modèle « ${$("modele").selectedOptions[0].textContent.trim()} »)` : "";
   const filtres = [...$("puces").querySelectorAll(".qchip.on")]
-    .map((b) => b.textContent.replace("▾", "").trim())
+    .map((puce) => puce.textContent.replace("▾", "").trim())
     .filter(Boolean);
   if (etat.avances.filter(FC.actif).length)
     filtres.push(`${etat.avances.filter(FC.actif).length} filtre(s) de sélection avancée`);
   window.Demandes.ouvrirCreation({
     referentiel: actuelle().referentiel.table,
-    etabs: selection.map((x) => x.id),
+    etabs: selection.map((etablissement) => etablissement.id),
     source: (`Fiche établissement${nom}` + (filtres.length ? ` ; ${filtres.join(" ; ")}` : "")).slice(0, 400),
-    dire: (t, err) => message(t, err ? "erreur" : "info"),
+    dire: (texte, err) => message(texte, err ? "erreur" : "info"),
   });
 });
 $("imprimerSelection").addEventListener("click", () => {
   if (!selection.length || !lecteur) return;
   if (selection.length > 50 && !confirm(`Imprimer ${selection.length} fiches (une par page) ?`)) return;
   $("lot").innerHTML = selection
-    .map((x) => `<div class="fiche-lot">${htmlFiche(M.construireFiche(actuelle(), lecteur, x.id, base), false)}</div>`)
+    .map(
+      (etablissement) =>
+        `<div class="fiche-lot">${htmlFiche(M.construireFiche(actuelle(), lecteur, etablissement.id, base), false)}</div>`,
+    )
     .join("");
   document.body.classList.add("lot");
   window.print();
@@ -1265,172 +1323,184 @@ $("imprimerSelection").addEventListener("click", () => {
 const HAUTEUR_PAGE = (((297 - 24) * 96) / 25.4) * 0.96,
   ZOOM_MIN = 0.5,
   ZOOM_MAX = 1.35;
-function ajusterPage(el) {
-  el.style.zoom = "";
-  el.style.width = "";
-  const largeur = el.getBoundingClientRect().width;
-  const hauteurA = (z) => {
-    el.style.width = `${largeur / z}px`;
-    return el.getBoundingClientRect().height * z;
+function ajusterPage(page) {
+  page.style.zoom = "";
+  page.style.width = "";
+  const largeur = page.getBoundingClientRect().width;
+  const hauteurA = (zoom) => {
+    page.style.width = `${largeur / zoom}px`;
+    return page.getBoundingClientRect().height * zoom;
   };
   let bas = ZOOM_MIN,
     haut = ZOOM_MAX;
   if (hauteurA(ZOOM_MAX) <= HAUTEUR_PAGE) bas = ZOOM_MAX;
   else
     for (let i = 0; i < 9; i++) {
-      const z = (bas + haut) / 2;
-      if (hauteurA(z) <= HAUTEUR_PAGE) bas = z;
-      else haut = z;
+      const zoom = (bas + haut) / 2;
+      if (hauteurA(zoom) <= HAUTEUR_PAGE) bas = zoom;
+      else haut = zoom;
     }
-  el.style.width = `${largeur / bas}px`;
-  el.style.zoom = bas.toFixed(3);
+  page.style.width = `${largeur / bas}px`;
+  page.style.zoom = bas.toFixed(3);
 }
 function preparerImpression() {
   document.body.classList.add("impression");
   const zone = document.body.classList.contains("lot") ? $("lot") : $("fiche");
-  zone.querySelectorAll(".page-synthese").forEach((el) => {
-    el.style.zoom = "";
-    el.style.width = "";
-    if (document.body.classList.contains("mp-synthese")) ajusterPage(el);
+  zone.querySelectorAll(".page-synthese").forEach((page) => {
+    page.style.zoom = "";
+    page.style.width = "";
+    if (document.body.classList.contains("mp-synthese")) ajusterPage(page);
   });
 }
 window.addEventListener("beforeprint", preparerImpression);
 window.addEventListener("afterprint", () => {
   document.body.classList.remove("impression", "lot");
   $("lot").innerHTML = "";
-  document.querySelectorAll(".page-synthese").forEach((el) => {
-    el.style.zoom = "";
-    el.style.width = "";
+  document.querySelectorAll(".page-synthese").forEach((page) => {
+    page.style.zoom = "";
+    page.style.width = "";
   });
 });
 
 /* =====================================================================
    Réglages : modifiés dans le brouillon, appliqués en direct à la fiche, enregistrés dans les options du widget
    ===================================================================== */
-const opt = (v, lib, sel) => `<option value="${esc(v)}"${v === sel ? " selected" : ""}>${esc(lib)}</option>`;
-const colonnes = (t) => schema[t] || [];
+const opt = (valeur, lib, sel) =>
+  `<option value="${esc(valeur)}"${valeur === sel ? " selected" : ""}>${esc(lib)}</option>`;
+const colonnes = (identifiantTable) => schema[identifiantTable] || [];
 function selTable(champ, val, vide = "— choisir —") {
-  return `<select data-champ="${champ}" data-recharge="1">${opt("", vide, val)}${tablesDoc.map((t) => opt(t, t, val)).join("")}</select>`;
+  return `<select data-champ="${champ}" data-recharge="1">${opt("", vide, val)}${tablesDoc.map((identifiantTable) => opt(identifiantTable, identifiantTable, val)).join("")}</select>`;
 }
 function selColonne(champ, table, val, vide = "— aucune —", filtre = () => true) {
   const cols = colonnes(table).filter(filtre);
-  const inconnue = val && !cols.some((c) => c.colId === val) ? opt(val, `${val} (introuvable)`, val) : "";
-  return `<select data-champ="${champ}">${opt("", vide, val)}${inconnue}${cols.map((c) => opt(c.colId, c.label && c.label !== c.colId ? `${c.label} (${c.colId})` : c.colId, val)).join("")}</select>`;
+  const inconnue = val && !cols.some((colonne) => colonne.colId === val) ? opt(val, `${val} (introuvable)`, val) : "";
+  return `<select data-champ="${champ}">${opt("", vide, val)}${inconnue}${cols.map((colonne) => opt(colonne.colId, colonne.label && colonne.label !== colonne.colId ? `${colonne.label} (${colonne.colId})` : colonne.colId, val)).join("")}</select>`;
 }
-const estDateCol = (c) => M.estDate(c.type);
+const estDateCol = (colonne) => M.estDate(colonne.type);
 const champ = (lib, html, aide = "", large = false) =>
   `<label${large ? ' class="large"' : ""}><span>${lib}</span>${html}${aide ? `<div class="aide">${aide}</div>` : ""}</label>`;
 
-function htmlCarteTuile(t, i, n) {
-  const tab = t.table || brouillon.referentiel.table,
-    p = `tuiles.${i}`;
+function htmlCarteTuile(tuile, i, nombreTuiles) {
+  const tab = tuile.table || brouillon.referentiel.table,
+    chemin = `tuiles.${i}`;
   const detail = [0, 1, 2, 3, 4]
     .map((k) =>
-      selColonne(`${p}.detail.${k}`, tab, t.detail[k] || "", k === 0 ? "— aucune (pas de détail) —" : "— aucune —"),
+      selColonne(
+        `${chemin}.detail.${k}`,
+        tab,
+        tuile.detail[k] || "",
+        k === 0 ? "— aucune (pas de détail) —" : "— aucune —",
+      ),
     )
     .join("");
-  return `<details class="carte" data-cle="tuile-${i}"><summary><span>${esc(t.bloc ? t.bloc + " › " : "")}<b>${esc(t.titre)}</b> <span class="aide">${esc(tab || "")}</span></span><span class="spacer"></span>
+  return `<details class="carte" data-cle="tuile-${i}"><summary><span>${esc(tuile.bloc ? tuile.bloc + " › " : "")}<b>${esc(tuile.titre)}</b> <span class="aide">${esc(tab || "")}</span></span><span class="spacer"></span>
     <button class="petit" data-action="monter" data-i="${i}" ${i === 0 ? "disabled" : ""} aria-label="Monter">↑</button>
-    <button class="petit" data-action="descendre" data-i="${i}" ${i === n - 1 ? "disabled" : ""} aria-label="Descendre">↓</button>
+    <button class="petit" data-action="descendre" data-i="${i}" ${i === nombreTuiles - 1 ? "disabled" : ""} aria-label="Descendre">↓</button>
     <button class="petit" data-action="dupliquer" data-i="${i}">Dupliquer</button>
     <button class="petit" data-action="supprimer" data-i="${i}">Supprimer</button></summary>
   <div class="champs">
-    ${champ("Titre", `<input type="text" data-champ="${p}.titre" value="${esc(t.titre)}">`)}
-    ${champ("Bloc", `<input type="text" data-champ="${p}.bloc" value="${esc(t.bloc)}">`, "Les tuiles d'un même bloc sont regroupées sous ce titre.")}
-    ${champ("Largeur", `<select data-champ="${p}.largeur" data-type="nombre">${[1, 2, 3].map((x) => opt(String(x), ["un tiers", "deux tiers", "toute la largeur"][x - 1], String(t.largeur))).join("")}</select>`)}
-    ${champ("Table", selTable(`${p}.table`, t.table, "— le référentiel —"))}
-    ${champ("Lien vers l'établissement", selColonne(`${p}.lien`, tab, t.lien, "— la table est le référentiel —"), "Référence vers le référentiel, ou colonne texte comparée à la clé (UAI…).")}
-    ${champ("Une ligne par dossier", selColonne(`${p}.parDossier`, tab, t.parDossier, "— toutes les lignes —"), "Ne garde que la version la plus récente de chaque dossier.")}
-    ${champ("Colonne date", selColonne(`${p}.date`, tab, t.date, "— aucune —", estDateCol), "Tri, période, nombre de jours.")}
-    ${champ("Colonne de saisie", selColonne(`${p}.saisie`, tab, t.saisie, "— la colonne date —", estDateCol), "Repère « nouveau » et date de mise à jour.")}
-    ${champ("Depuis", `<input type="text" data-champ="${p}.depuis" value="${esc(t.depuis)}" placeholder="AAAA-MM-JJ ou nombre de jours">`)}
-    ${champ("Filtre : colonne", selColonne(`${p}.filtre.colonne`, tab, t.filtre.colonne))}
-    ${champ("Filtre : valeurs", `<input type="text" data-champ="${p}.filtre.valeurs" value="${esc(t.filtre.valeurs)}" placeholder="a ; b">`, `<label><input type="checkbox" data-champ="${p}.filtre.exclure"${t.filtre.exclure ? " checked" : ""}> exclure ces valeurs</label>`)}
+    ${champ("Titre", `<input type="text" data-champ="${chemin}.titre" value="${esc(tuile.titre)}">`)}
+    ${champ("Bloc", `<input type="text" data-champ="${chemin}.bloc" value="${esc(tuile.bloc)}">`, "Les tuiles d'un même bloc sont regroupées sous ce titre.")}
+    ${champ("Largeur", `<select data-champ="${chemin}.largeur" data-type="nombre">${[1, 2, 3].map((nombre) => opt(String(nombre), ["un tiers", "deux tiers", "toute la largeur"][nombre - 1], String(tuile.largeur))).join("")}</select>`)}
+    ${champ("Table", selTable(`${chemin}.table`, tuile.table, "— le référentiel —"))}
+    ${champ("Lien vers l'établissement", selColonne(`${chemin}.lien`, tab, tuile.lien, "— la table est le référentiel —"), "Référence vers le référentiel, ou colonne texte comparée à la clé (UAI…).")}
+    ${champ("Une ligne par dossier", selColonne(`${chemin}.parDossier`, tab, tuile.parDossier, "— toutes les lignes —"), "Ne garde que la version la plus récente de chaque dossier.")}
+    ${champ("Colonne date", selColonne(`${chemin}.date`, tab, tuile.date, "— aucune —", estDateCol), "Tri, période, nombre de jours.")}
+    ${champ("Colonne de saisie", selColonne(`${chemin}.saisie`, tab, tuile.saisie, "— la colonne date —", estDateCol), "Repère « nouveau » et date de mise à jour.")}
+    ${champ("Depuis", `<input type="text" data-champ="${chemin}.depuis" value="${esc(tuile.depuis)}" placeholder="AAAA-MM-JJ ou nombre de jours">`)}
+    ${champ("Filtre : colonne", selColonne(`${chemin}.filtre.colonne`, tab, tuile.filtre.colonne))}
+    ${champ("Filtre : valeurs", `<input type="text" data-champ="${chemin}.filtre.valeurs" value="${esc(tuile.filtre.valeurs)}" placeholder="a ; b">`, `<label><input type="checkbox" data-champ="${chemin}.filtre.exclure"${tuile.filtre.exclure ? " checked" : ""}> exclure ces valeurs</label>`)}
     <div class="filtres-sup"><span class="aide">Autres filtres (tous appliqués) :</span>
-      ${(t.filtresSup || [])
+      ${(tuile.filtresSup || [])
         .map(
-          (f, k) => `<span class="regle">${selColonne(`${p}.filtresSup.${k}.colonne`, tab, f.colonne)}
-        <select data-champ="${p}.filtresSup.${k}.exclure" aria-label="Garder ou exclure, filtre ${k + 2}">${opt("", "est l'une de", f.exclure ? "1" : "")}${opt("1", "n'est aucune de", f.exclure ? "1" : "")}</select>
-        <input type="text" data-champ="${p}.filtresSup.${k}.valeurs" value="${esc(f.valeurs)}" placeholder="Retour à la normale ; J+1" aria-label="Valeurs du filtre ${k + 2}">
+          (filtre, k) => `<span class="regle">${selColonne(`${chemin}.filtresSup.${k}.colonne`, tab, filtre.colonne)}
+        <select data-champ="${chemin}.filtresSup.${k}.exclure" aria-label="Garder ou exclure, filtre ${k + 2}">${opt("", "est l'une de", filtre.exclure ? "1" : "")}${opt("1", "n'est aucune de", filtre.exclure ? "1" : "")}</select>
+        <input type="text" data-champ="${chemin}.filtresSup.${k}.valeurs" value="${esc(filtre.valeurs)}" placeholder="Retour à la normale ; J+1" aria-label="Valeurs du filtre ${k + 2}">
         <button class="petit" data-action="supprimer-filtre" data-i="${i}" data-k="${k}" aria-label="Retirer le filtre ${k + 2}">✕</button></span>`,
         )
         .join("")}
       <button class="petit" data-action="ajouter-filtre" data-i="${i}">+ filtre</button>
     </div>
-    ${champ("Synthèse", `<select data-champ="${p}.synthese.mode" data-recharge="1">${M.MODES.map(([v, l]) => opt(v, l, t.synthese.mode)).join("")}</select>`)}
-    ${champ("Colonne de la synthèse", selColonne(`${p}.synthese.colonne`, tab, t.synthese.colonne), "Pour une somme ou la valeur la plus récente.")}
+    ${champ("Synthèse", `<select data-champ="${chemin}.synthese.mode" data-recharge="1">${M.MODES.map(([valeur, libelle]) => opt(valeur, libelle, tuile.synthese.mode)).join("")}</select>`)}
+    ${champ("Colonne de la synthèse", selColonne(`${chemin}.synthese.colonne`, tab, tuile.synthese.colonne), "Pour une somme ou la valeur la plus récente.")}
     ${
-      t.synthese.mode === "valeur"
+      tuile.synthese.mode === "valeur"
         ? champ(
             "Valeurs à ignorer",
-            `<input type="text" data-champ="${p}.synthese.ignorer" value="${esc(t.synthese.ignorer)}" placeholder="Retour à la normale ; RAS">`,
-            `<label><input type="checkbox" data-champ="${p}.synthese.ignorerMemeJour"${t.synthese.ignorerMemeJour !== false ? " checked" : ""}> parmi les lignes du jour le plus récent seulement</label><br>
+            `<input type="text" data-champ="${chemin}.synthese.ignorer" value="${esc(tuile.synthese.ignorer)}" placeholder="Retour à la normale ; RAS">`,
+            `<label><input type="checkbox" data-champ="${chemin}.synthese.ignorerMemeJour"${tuile.synthese.ignorerMemeJour !== false ? " checked" : ""}> parmi les lignes du jour le plus récent seulement</label><br>
       Affiche la valeur la plus récente qui n'est pas l'une de celles-ci (l'état du jour reste visible après un retour à la normale) ; pour lire toutes les versions de la journée, laissez « Une ligne par dossier » vide.`,
           )
         : ""
     }
-    ${champ("Unité", `<input type="text" data-champ="${p}.synthese.unite" value="${esc(t.synthese.unite)}" placeholder="jours, faits, élèves…">`)}
-    ${champ("Légende", `<input type="text" data-champ="${p}.synthese.legende" value="${esc(t.synthese.legende)}" placeholder="Dernier état : {Qualification}">`, "{nombre}, {jours}, {episodes}, {total} (colonnes comparées), {principal} (première valeur de la ventilation et sa part), {ventilation} (« 2 A, 3 B et 1 C » ; {ventilation:2} : les deux premières, le reste en « autres ») ou {Colonne} (valeur la plus récente). Exemple : « dont {ventilation} ».", true)}
-    ${champ("Ventilation par valeur (couche 2)", selColonne(`${p}.ventilation`, tab, t.ventilation), "Décompte par valeur de cette colonne (Catégorie, Thème…).")}
-    ${champ("Valeurs exclues de la ventilation", `<input type="text" data-champ="${p}.ventilationExclure" value="${esc(t.ventilationExclure || "")}" placeholder="Retour à la normale ; J+1">`, "Séparées par « ; ». Retirées du décompte par valeur, des barres et des trous {ventilation} et {principal} ; le grand chiffre et le détail des lignes ne changent pas.")}
+    ${champ("Unité", `<input type="text" data-champ="${chemin}.synthese.unite" value="${esc(tuile.synthese.unite)}" placeholder="jours, faits, élèves…">`)}
+    ${champ("Légende", `<input type="text" data-champ="${chemin}.synthese.legende" value="${esc(tuile.synthese.legende)}" placeholder="Dernier état : {Qualification}">`, "{nombre}, {jours}, {episodes}, {total} (colonnes comparées), {principal} (première valeur de la ventilation et sa part), {ventilation} (« 2 A, 3 B et 1 C » ; {ventilation:2} : les deux premières, le reste en « autres ») ou {Colonne} (valeur la plus récente). Exemple : « dont {ventilation} ».", true)}
+    ${champ("Ventilation par valeur (couche 2)", selColonne(`${chemin}.ventilation`, tab, tuile.ventilation), "Décompte par valeur de cette colonne (Catégorie, Thème…).")}
+    ${champ("Valeurs exclues de la ventilation", `<input type="text" data-champ="${chemin}.ventilationExclure" value="${esc(tuile.ventilationExclure || "")}" placeholder="Retour à la normale ; J+1">`, "Séparées par « ; ». Retirées du décompte par valeur, des barres et des trous {ventilation} et {principal} ; le grand chiffre et le détail des lignes ne changent pas.")}
     ${champ(
       "Ou ventilation par colonnes",
       `<div class="cases">${
         colonnes(tab)
-          .filter((c) => /^(Int|Numeric)$/.test(c.type))
+          .filter((colonne) => /^(Int|Numeric)$/.test(colonne.type))
           .map(
-            (c) =>
-              `<label><input type="checkbox" data-liste="${p}.ventilationColonnes" value="${esc(c.colId)}"${t.ventilationColonnes.includes(c.colId) ? " checked" : ""}> ${esc(c.label || c.colId)}</label>`,
+            (colonne) =>
+              `<label><input type="checkbox" data-liste="${chemin}.ventilationColonnes" value="${esc(colonne.colId)}"${tuile.ventilationColonnes.includes(colonne.colId) ? " checked" : ""}> ${esc(colonne.label || colonne.colId)}</label>`,
           )
           .join("") || '<span class="aide">Aucune colonne numérique dans cette table.</span>'
       }</div>`,
       "Une colonne par thème (Moyens, Climat, Parcoursup…) : une barre par colonne cochée, somme sur les lignes ; remplace la ventilation par valeur. Synthèse « Total des colonnes comparées » pour leur somme.",
       true,
     )}
-    ${champ("Affichage de la ventilation", `<select data-champ="${p}.ventilationAffichage">${opt("liste", "liste de nombres", t.ventilationAffichage)}${opt("barres", "barres (les trois premières aussi sur la synthèse)", t.ventilationAffichage)}</select>`)}
-    ${champ("Lignes affichées au plus", `<input type="number" min="1" data-champ="${p}.limite" data-type="nombre" value="${esc(t.limite)}">`)}
+    ${champ("Affichage de la ventilation", `<select data-champ="${chemin}.ventilationAffichage">${opt("liste", "liste de nombres", tuile.ventilationAffichage)}${opt("barres", "barres (les trois premières aussi sur la synthèse)", tuile.ventilationAffichage)}</select>`)}
+    ${champ("Lignes affichées au plus", `<input type="number" min="1" data-champ="${chemin}.limite" data-type="nombre" value="${esc(tuile.limite)}">`)}
     ${champ("Détail (couche 3) : colonnes, dans l'ordre", `<div class="champs" style="padding:0">${detail}</div>`, "", true)}
-    ${champ("Source", `<input type="text" data-champ="${p}.source" value="${esc(t.source)}" placeholder="SDS BV2A, DGESCO…">`)}
-    ${champ("Affichage", `<label><input type="checkbox" data-champ="${p}.masquerSiVide"${t.masquerSiVide ? " checked" : ""}> seulement si elle est renseignée</label>`, "Tuile absente de la fiche quand elle n'a aucune ligne, ou quand la valeur affichée est vide (point de vigilance…).")}
-    ${champ("Diffusion restreinte", `<label><input type="checkbox" data-champ="${p}.restreint"${t.restreint ? " checked" : ""}> détail non imprimé par défaut</label>`)}
+    ${champ("Source", `<input type="text" data-champ="${chemin}.source" value="${esc(tuile.source)}" placeholder="SDS BV2A, DGESCO…">`)}
+    ${champ("Affichage", `<label><input type="checkbox" data-champ="${chemin}.masquerSiVide"${tuile.masquerSiVide ? " checked" : ""}> seulement si elle est renseignée</label>`, "Tuile absente de la fiche quand elle n'a aucune ligne, ou quand la valeur affichée est vide (point de vigilance…).")}
+    ${champ("Diffusion restreinte", `<label><input type="checkbox" data-champ="${chemin}.restreint"${tuile.restreint ? " checked" : ""}> détail non imprimé par défaut</label>`)}
   </div></details>`;
 }
-function htmlBadge(b, i, liste) {
+function htmlBadge(badge, i, liste) {
   // valeurs de la colonne (mode « valeur ») : une règle de couleur qui n'en vise aucune est signalée
   const cles =
-    b.affichage === "valeur" && b.colonne
-      ? new Set(valeursColonne(b.table || brouillon.referentiel.table, b.colonne).map(([v]) => M.cleVal(v)))
+    badge.affichage === "valeur" && badge.colonne
+      ? new Set(
+          valeursColonne(badge.table || brouillon.referentiel.table, badge.colonne).map(([valeur]) => M.cleVal(valeur)),
+        )
       : null;
-  const sansEffet = (v) =>
-    !!cles && cles.size > 0 && String(v || "").trim() !== "" && M.cleVal(v) !== "vide" && !cles.has(M.cleVal(v));
-  const tab = b.table || brouillon.referentiel.table,
-    p = `badges.${i}`;
+  const sansEffet = (valeur) =>
+    !!cles &&
+    cles.size > 0 &&
+    String(valeur || "").trim() !== "" &&
+    M.cleVal(valeur) !== "vide" &&
+    !cles.has(M.cleVal(valeur));
+  const tab = badge.table || brouillon.referentiel.table,
+    chemin = `badges.${i}`;
   return `<div class="ligne-badge">
-    ${champ("Libellé", `<input type="text" data-champ="${p}.libelle" value="${esc(b.libelle)}" placeholder="Bâti dégradé · liste des 200">`)}
-    ${champ("Table", selTable(`${p}.table`, b.table, "— le référentiel —"))}
-    ${champ("Lien", selColonne(`${p}.lien`, tab, b.lien, "—"))}
-    ${champ("Affichage", `<select data-champ="${p}.affichage" data-recharge="1">${opt("oui_non", "oui / non", b.affichage)}${opt("valeur", "valeur de la colonne", b.affichage)}</select>`)}
-    ${champ(b.affichage === "valeur" ? "Colonne affichée" : "Colonne oui / non", selColonne(`${p}.colonne`, tab, b.colonne, b.affichage === "valeur" ? "— choisir —" : "— présence dans la table —"))}
+    ${champ("Libellé", `<input type="text" data-champ="${chemin}.libelle" value="${esc(badge.libelle)}" placeholder="Bâti dégradé · liste des 200">`)}
+    ${champ("Table", selTable(`${chemin}.table`, badge.table, "— le référentiel —"))}
+    ${champ("Lien", selColonne(`${chemin}.lien`, tab, badge.lien, "—"))}
+    ${champ("Affichage", `<select data-champ="${chemin}.affichage" data-recharge="1">${opt("oui_non", "oui / non", badge.affichage)}${opt("valeur", "valeur de la colonne", badge.affichage)}</select>`)}
+    ${champ(badge.affichage === "valeur" ? "Colonne affichée" : "Colonne oui / non", selColonne(`${chemin}.colonne`, tab, badge.colonne, badge.affichage === "valeur" ? "— choisir —" : "— présence dans la table —"))}
     <span style="display:inline-flex;gap:4px">
-      <button class="petit" data-action="monter-badge" data-i="${i}" ${i === 0 ? "disabled" : ""} aria-label="Monter le badge ${esc(b.libelle || i + 1)}">↑</button>
-      <button class="petit" data-action="descendre-badge" data-i="${i}" ${i === liste.length - 1 ? "disabled" : ""} aria-label="Descendre le badge ${esc(b.libelle || i + 1)}">↓</button>
+      <button class="petit" data-action="monter-badge" data-i="${i}" ${i === 0 ? "disabled" : ""} aria-label="Monter le badge ${esc(badge.libelle || i + 1)}">↑</button>
+      <button class="petit" data-action="descendre-badge" data-i="${i}" ${i === liste.length - 1 ? "disabled" : ""} aria-label="Descendre le badge ${esc(badge.libelle || i + 1)}">↓</button>
       <button class="petit" data-action="supprimer-badge" data-i="${i}">Supprimer</button></span>
     <div class="couleurs-badge"><span class="aide">Couleurs :</span>
-      ${b.couleurs
+      ${badge.couleurs
         .map(
           (
-            c,
+            regle,
             k,
-          ) => `<span class="regle">si <input type="text" list="${b.affichage === "valeur" ? `valeurs-badge-${i}` : "valeurs-oui-non"}" data-champ="${p}.couleurs.${k}.valeur" value="${esc(c.valeur)}" placeholder="${b.affichage === "valeur" ? "Niv 3, vide…" : "Oui, Non"}" aria-label="Valeur de la règle de couleur ${k + 1}">${sansEffet(c.valeur) ? `<span class="sans-effet" title="Aucune cellule de la colonne n'a cette valeur : la règle ne s'appliquera pas">⚠ aucune valeur</span>` : ""}
-        → <select data-champ="${p}.couleurs.${k}.couleur" aria-label="Couleur de la règle ${k + 1}">${COULEURS.map(([v, l]) => opt(v, l, c.couleur)).join("")}</select>
+          ) => `<span class="regle">si <input type="text" list="${badge.affichage === "valeur" ? `valeurs-badge-${i}` : "valeurs-oui-non"}" data-champ="${chemin}.couleurs.${k}.valeur" value="${esc(regle.valeur)}" placeholder="${badge.affichage === "valeur" ? "Niv 3, vide…" : "Oui, Non"}" aria-label="Valeur de la règle de couleur ${k + 1}">${sansEffet(regle.valeur) ? `<span class="sans-effet" title="Aucune cellule de la colonne n'a cette valeur : la règle ne s'appliquera pas">⚠ aucune valeur</span>` : ""}
+        → <select data-champ="${chemin}.couleurs.${k}.couleur" aria-label="Couleur de la règle ${k + 1}">${COULEURS.map(([valeur, libelle]) => opt(valeur, libelle, regle.couleur)).join("")}</select>
         <button class="petit" data-action="supprimer-couleur" data-i="${i}" data-k="${k}" aria-label="Retirer la règle de couleur ${k + 1}">✕</button></span>`,
         )
         .join("")}
       <button class="petit" data-action="ajouter-couleur" data-i="${i}">+ couleur</button>
       ${
-        b.affichage === "valeur"
-          ? `<datalist id="valeurs-badge-${i}">${valeursColonne(tab, b.colonne)
-              .map(([v]) => `<option value="${esc(v)}">`)
+        badge.affichage === "valeur"
+          ? `<datalist id="valeurs-badge-${i}">${valeursColonne(tab, badge.colonne)
+              .map(([valeur]) => `<option value="${esc(valeur)}">`)
               .join("")}<option value="vide"></datalist>`
           : ""
       }
@@ -1444,44 +1514,47 @@ const COULEURS = [
   ["bleu", "bleu"],
   ["gris", "gris"],
 ];
-function alertesReglages(b) {
+function alertesReglages(reglages) {
   const tables = new Set([
-    b.referentiel.table,
-    ...b.tuiles.map((t) => t.table || b.referentiel.table),
-    ...b.badges.map((x) => x.table || b.referentiel.table),
+    reglages.referentiel.table,
+    ...reglages.tuiles.map((tuile) => tuile.table || reglages.referentiel.table),
+    ...reglages.badges.map((badge) => badge.table || reglages.referentiel.table),
   ]);
   return [
-    ...M.verifierConfig(b, schema),
+    ...M.verifierConfig(reglages, schema),
     ...[...illisibles]
-      .filter((t) => tables.has(t))
-      .map((t) => `Table ${t} illisible avec vos droits : ses tuiles et badges restent vides.`),
+      .filter((identifiantTable) => tables.has(identifiantTable))
+      .map(
+        (identifiantTable) =>
+          `Table ${identifiantTable} illisible avec vos droits : ses tuiles et badges restent vides.`,
+      ),
   ];
 }
 function afficherReglages() {
-  const z = $("reglages"),
-    b = brouillon,
-    r = b.referentiel;
-  const ouverts = new Set([...z.querySelectorAll("details[open]")].map((d) => d.dataset.cle));
-  const premiere = !z.innerHTML;
+  const zone = $("reglages"),
+    reglages = brouillon,
+    referentiel = reglages.referentiel;
+  const ouverts = new Set([...zone.querySelectorAll("details[open]")].map((details) => details.dataset.cle));
+  const premiere = !zone.innerHTML;
   // chaque colonne : affichée sous le nom, et au besoin précédée de son libellé (« Effectif : 612 »)
-  const cases = colonnes(r.table)
+  const cases = colonnes(referentiel.table)
     .map(
       (
-        c,
-      ) => `<span class="case-detail"><label><input type="checkbox" data-liste="referentiel.details" value="${esc(c.colId)}"${r.details.includes(c.colId) ? " checked" : ""}> ${esc(c.label || c.colId)}</label>
-    <label class="aide"><input type="checkbox" data-liste="referentiel.libelles" value="${esc(c.colId)}"${r.libelles.includes(c.colId) ? " checked" : ""}> avec libellé</label></span>`,
+        colonne,
+      ) => `<span class="case-detail"><label><input type="checkbox" data-liste="referentiel.details" value="${esc(colonne.colId)}"${referentiel.details.includes(colonne.colId) ? " checked" : ""}> ${esc(colonne.label || colonne.colId)}</label>
+    <label class="aide"><input type="checkbox" data-liste="referentiel.libelles" value="${esc(colonne.colId)}"${referentiel.libelles.includes(colonne.colId) ? " checked" : ""}> avec libellé</label></span>`,
     )
     .join("");
-  z.innerHTML = `<div class="barre"><b>Réglages de la fiche</b><span class="spacer" style="flex:1"></span>
+  zone.innerHTML = `<div class="barre"><b>Réglages de la fiche</b><span class="spacer" style="flex:1"></span>
     <button data-action="proposer" title="Remplace les réglages par une fiche de départ tirée des tables du socle">Configuration de départ</button>
     <button data-action="annuler">Annuler</button><button class="principal" data-action="enregistrer">Enregistrer</button></div>
-  <ul id="alertes">${alertesReglages(b)
-    .map((a) => `<li>${esc(a)}</li>`)
+  <ul id="alertes">${alertesReglages(reglages)
+    .map((alerte) => `<li>${esc(alerte)}</li>`)
     .join("")}</ul>
   <details data-cle="etab"><summary>Établissement</summary><div class="champs">
-    ${champ("Table des établissements", selTable("referentiel.table", r.table))}
-    ${champ("Nom affiché", selColonne("referentiel.titre", r.table, r.titre))}
-    ${champ("Clé de rapprochement", selColonne("referentiel.cle", r.table, r.cle), "Colonne comparée aux tables reliées par du texte (UAI…).")}
+    ${champ("Table des établissements", selTable("referentiel.table", referentiel.table))}
+    ${champ("Nom affiché", selColonne("referentiel.titre", referentiel.table, referentiel.titre))}
+    ${champ("Clé de rapprochement", selColonne("referentiel.cle", referentiel.table, referentiel.cle), "Colonne comparée aux tables reliées par du texte (UAI…).")}
     ${
       source == null && (proprietaire || !pagePartenaires)
         ? champ(
@@ -1492,93 +1565,101 @@ function afficherReglages() {
           )
         : ""
     }
-    ${champ("Impression proposée", `<select data-champ="impression">${opt("synthese", "synthèse en page 1, détail ensuite", b.impression)}${opt("seule", "synthèse seulement (une page)", b.impression)}${opt("complet", "tuiles détaillées", b.impression)}</select>`)}
-    ${champ("Repère « nouveau »", `<select data-champ="nouveau">${opt("point", "lignes saisies après le dernier point de situation", b.nouveau)}${opt("", "aucun", b.nouveau)}</select>`)}
+    ${champ("Impression proposée", `<select data-champ="impression">${opt("synthese", "synthèse en page 1, détail ensuite", reglages.impression)}${opt("seule", "synthèse seulement (une page)", reglages.impression)}${opt("complet", "tuiles détaillées", reglages.impression)}</select>`)}
+    ${champ("Repère « nouveau »", `<select data-champ="nouveau">${opt("point", "lignes saisies après le dernier point de situation", reglages.nouveau)}${opt("", "aucun", reglages.nouveau)}</select>`)}
     ${champ("Sous le nom", `<div class="cases">${cases || '<span class="aide">Choisissez d\'abord la table.</span>'}</div>`, "Cochez « avec libellé » pour afficher « Libellé : valeur » (le libellé est celui de la colonne dans Grist).", true)}
     ${champ(
       "Filtres rapides proposés",
-      `<div class="cases">${colonnes(r.table)
+      `<div class="cases">${colonnes(referentiel.table)
         .map(
-          (c) =>
-            `<label><input type="checkbox" data-liste="filtresRapides" value="${esc(c.colId)}"${b.filtresRapides.includes(c.colId) ? " checked" : ""}> ${esc(c.label || c.colId)}</label>`,
+          (colonne) =>
+            `<label><input type="checkbox" data-liste="filtresRapides" value="${esc(colonne.colId)}"${reglages.filtresRapides.includes(colonne.colId) ? " checked" : ""}> ${esc(colonne.label || colonne.colId)}</label>`,
         )
         .join("")}</div>
-      <label><input type="checkbox" data-champ="filtrerBadges"${b.filtrerBadges ? " checked" : ""}> proposer aussi les badges (oui / non)</label>`,
+      <label><input type="checkbox" data-champ="filtrerBadges"${reglages.filtrerBadges ? " checked" : ""}> proposer aussi les badges (oui / non)</label>`,
       "Puces en haut de la fiche, pour choisir les établissements parcourus et imprimés.",
       true,
     )}
   </div></details>
-  <details data-cle="badges"><summary>Badges (${b.badges.length})</summary>
+  <details data-cle="badges"><summary>Badges (${reglages.badges.length})</summary>
     <p class="aide" style="margin:6px 10px">Affichés en tête : oui / non (présence de l'établissement dans la table, ou colonne cochée), ou valeur d'une colonne (« Label CVL : Niv 3 »).
       Couleurs : la première règle dont la valeur correspond s'applique (« Oui », « Non », une valeur de la colonne, « vide ») ; sans règle, bleu si allumé, contour gris sinon.</p>
     <datalist id="valeurs-oui-non"><option value="Oui"><option value="Non"></datalist>
-    ${b.badges.map(htmlBadge).join("")}<div style="padding:6px 10px"><button class="petit" data-action="ajouter-badge">Ajouter un badge</button></div></details>
-  <details data-cle="tuiles"><summary>Tuiles (${b.tuiles.length})</summary>
-    ${b.tuiles.map((t, i) => htmlCarteTuile(t, i, b.tuiles.length)).join("")}<div style="padding:6px 10px"><button class="petit" data-action="ajouter-tuile">Ajouter une tuile</button></div></details>
+    ${reglages.badges.map(htmlBadge).join("")}<div style="padding:6px 10px"><button class="petit" data-action="ajouter-badge">Ajouter un badge</button></div></details>
+  <details data-cle="tuiles"><summary>Tuiles (${reglages.tuiles.length})</summary>
+    ${reglages.tuiles.map((tuile, i) => htmlCarteTuile(tuile, i, reglages.tuiles.length)).join("")}<div style="padding:6px 10px"><button class="petit" data-action="ajouter-tuile">Ajouter une tuile</button></div></details>
   <details data-cle="json"><summary>Configuration en texte (copier vers un autre document)</summary><div class="champs">
-    <label class="large"><textarea id="json" rows="8">${esc(JSON.stringify(b, null, 1))}</textarea></label>
+    <label class="large"><textarea id="json" rows="8">${esc(JSON.stringify(reglages, null, 1))}</textarea></label>
     <div><button class="petit" data-action="json">Appliquer ce texte</button></div></div></details>`;
-  z.querySelectorAll("details").forEach((d) => {
-    if (ouverts.has(d.dataset.cle) || (premiere && ["etab", "tuiles"].includes(d.dataset.cle))) d.open = true;
+  zone.querySelectorAll("details").forEach((details) => {
+    if (ouverts.has(details.dataset.cle) || (premiere && ["etab", "tuiles"].includes(details.dataset.cle)))
+      details.open = true;
   });
 }
 function ecrire(objet, chemin, valeur) {
-  const p = chemin.split(".");
-  let o = objet;
-  for (const k of p.slice(0, -1)) o = o[k];
-  o[p[p.length - 1]] = valeur;
+  const morceaux = chemin.split(".");
+  let courant = objet;
+  for (const k of morceaux.slice(0, -1)) courant = courant[k];
+  courant[morceaux[morceaux.length - 1]] = valeur;
 }
 async function apresModification(recharger) {
   brouillon = M.normaliserConfig(brouillon);
   if (recharger) afficherReglages();
   else
     $("alertes").innerHTML = alertesReglages(brouillon)
-      .map((a) => `<li>${esc(a)}</li>`)
+      .map((alerte) => `<li>${esc(alerte)}</li>`)
       .join("");
   await rafraichir(false);
 }
-$("reglages").addEventListener("change", (e) => {
-  const el = e.target;
-  if (el.dataset.liste) {
+$("reglages").addEventListener("change", (evenement) => {
+  const controle = evenement.target;
+  if (controle.dataset.liste) {
     ecrire(
       brouillon,
-      el.dataset.liste,
-      [...$("reglages").querySelectorAll(`[data-liste="${el.dataset.liste}"]:checked`)].map((x) => x.value),
+      controle.dataset.liste,
+      [...$("reglages").querySelectorAll(`[data-liste="${controle.dataset.liste}"]:checked`)].map(
+        (caseCochee) => caseCochee.value,
+      ),
     );
-  } else if (el.dataset.champ) {
-    const v = el.type === "checkbox" ? el.checked : el.dataset.type === "nombre" ? Number(el.value) : el.value;
-    const m = /^(tuiles\.\d+\.detail)\.(\d+)$/.exec(el.dataset.champ);
-    if (m) {
-      const t = brouillon.tuiles[Number(m[1].split(".")[1])],
-        d = [...t.detail];
-      d[Number(m[2])] = v;
-      t.detail = d.map((x) => x || "");
-    } else ecrire(brouillon, el.dataset.champ, v);
+  } else if (controle.dataset.champ) {
+    const valeur =
+      controle.type === "checkbox"
+        ? controle.checked
+        : controle.dataset.type === "nombre"
+          ? Number(controle.value)
+          : controle.value;
+    const correspondance = /^(tuiles\.\d+\.detail)\.(\d+)$/.exec(controle.dataset.champ);
+    if (correspondance) {
+      const tuile = brouillon.tuiles[Number(correspondance[1].split(".")[1])],
+        detail = [...tuile.detail];
+      detail[Number(correspondance[2])] = valeur;
+      tuile.detail = detail.map((colonne) => colonne || "");
+    } else ecrire(brouillon, controle.dataset.champ, valeur);
   } else return;
-  apresModification(!!el.dataset.recharge);
+  apresModification(!!controle.dataset.recharge);
 });
-$("reglages").addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-action]");
-  if (!b) return;
-  e.preventDefault();
-  const i = Number(b.dataset.i),
-    T = brouillon.tuiles;
-  switch (b.dataset.action) {
+$("reglages").addEventListener("click", async (evenement) => {
+  const bouton = evenement.target.closest("[data-action]");
+  if (!bouton) return;
+  evenement.preventDefault();
+  const i = Number(bouton.dataset.i),
+    tuiles = brouillon.tuiles;
+  switch (bouton.dataset.action) {
     case "ajouter-tuile":
-      T.push({ ...JSON.parse(JSON.stringify(M.TUILE_VIDE)), bloc: (T[T.length - 1] || {}).bloc || "" });
+      tuiles.push({ ...JSON.parse(JSON.stringify(M.TUILE_VIDE)), bloc: (tuiles[tuiles.length - 1] || {}).bloc || "" });
       break;
     case "supprimer":
-      if (!confirm(`Supprimer la tuile « ${T[i].titre} » ?`)) return;
-      T.splice(i, 1);
+      if (!confirm(`Supprimer la tuile « ${tuiles[i].titre} » ?`)) return;
+      tuiles.splice(i, 1);
       break;
     case "dupliquer":
-      T.splice(i + 1, 0, { ...JSON.parse(JSON.stringify(T[i])), titre: T[i].titre + " (copie)" });
+      tuiles.splice(i + 1, 0, { ...JSON.parse(JSON.stringify(tuiles[i])), titre: tuiles[i].titre + " (copie)" });
       break;
     case "monter":
-      [T[i - 1], T[i]] = [T[i], T[i - 1]];
+      [tuiles[i - 1], tuiles[i]] = [tuiles[i], tuiles[i - 1]];
       break;
     case "descendre":
-      [T[i + 1], T[i]] = [T[i], T[i + 1]];
+      [tuiles[i + 1], tuiles[i]] = [tuiles[i], tuiles[i + 1]];
       break;
     case "ajouter-badge":
       brouillon.badges.push({ libelle: "", table: "", lien: "", colonne: "", affichage: "oui_non" });
@@ -1587,13 +1668,13 @@ $("reglages").addEventListener("click", async (e) => {
       brouillon.badges.splice(i, 1);
       break;
     case "monter-badge": {
-      const B = brouillon.badges;
-      [B[i - 1], B[i]] = [B[i], B[i - 1]];
+      const badges = brouillon.badges;
+      [badges[i - 1], badges[i]] = [badges[i], badges[i - 1]];
       break;
     }
     case "descendre-badge": {
-      const B = brouillon.badges;
-      [B[i + 1], B[i]] = [B[i], B[i + 1]];
+      const badges = brouillon.badges;
+      [badges[i + 1], badges[i]] = [badges[i], badges[i + 1]];
       break;
     }
     case "ajouter-couleur":
@@ -1603,13 +1684,13 @@ $("reglages").addEventListener("click", async (e) => {
       });
       break;
     case "supprimer-couleur":
-      brouillon.badges[i].couleurs.splice(Number(b.dataset.k), 1);
+      brouillon.badges[i].couleurs.splice(Number(bouton.dataset.k), 1);
       break;
     case "ajouter-filtre":
-      (T[i].filtresSup = T[i].filtresSup || []).push({ colonne: "", valeurs: "", exclure: true });
+      (tuiles[i].filtresSup = tuiles[i].filtresSup || []).push({ colonne: "", valeurs: "", exclure: true });
       break;
     case "supprimer-filtre":
-      T[i].filtresSup.splice(Number(b.dataset.k), 1);
+      tuiles[i].filtresSup.splice(Number(bouton.dataset.k), 1);
       break;
     case "json":
       try {
@@ -1667,34 +1748,49 @@ $("ouvrirReglages").addEventListener("click", ouvrirReglages);
 
 /* ---------- configuration de départ : tirée des rôles du socle (référentiel et table des réponses) ---------- */
 async function configurationDeDepart() {
-  const c = M.normaliserConfig(null);
+  const configDepart = M.normaliserConfig(null);
   try {
     const meta = await Socle.lireMeta(),
-      sc = await Socle.lireConfig(meta),
-      g = Socle.general(sc);
-    const assoc = (sc && sc.valeurs.roles) || {},
-      ctx = { reponses: g.reponses, referentiel: g.referentiel };
-    const col = (r, role) => (r[role] && r[role].col) || "";
-    if (meta[g.referentiel]) {
-      const rf = Socle.associerColonnes("referentiel", meta[g.referentiel], ctx, assoc.referentiel || {}, {});
-      c.referentiel = {
-        table: g.referentiel,
-        titre: col(rf, "Nom"),
-        cle: col(rf, "UAI"),
-        details: [col(rf, "Type"), col(rf, "Commune"), col(rf, "Academie"), col(rf, "UAI")].filter(Boolean),
+      configSocle = await Socle.lireConfig(meta),
+      general = Socle.general(configSocle);
+    const assoc = (configSocle && configSocle.valeurs.roles) || {},
+      ctx = { reponses: general.reponses, referentiel: general.referentiel };
+    const col = (roles, role) => (roles[role] && roles[role].col) || "";
+    if (meta[general.referentiel]) {
+      const rolesReferentiel = Socle.associerColonnes(
+        "referentiel",
+        meta[general.referentiel],
+        ctx,
+        assoc.referentiel || {},
+        {},
+      );
+      configDepart.referentiel = {
+        table: general.referentiel,
+        titre: col(rolesReferentiel, "Nom"),
+        cle: col(rolesReferentiel, "UAI"),
+        details: [
+          col(rolesReferentiel, "Type"),
+          col(rolesReferentiel, "Commune"),
+          col(rolesReferentiel, "Academie"),
+          col(rolesReferentiel, "UAI"),
+        ].filter(Boolean),
       };
-      c.filtresRapides = [col(rf, "Academie"), col(rf, "Departement"), col(rf, "Type")].filter(Boolean);
+      configDepart.filtresRapides = [
+        col(rolesReferentiel, "Academie"),
+        col(rolesReferentiel, "Departement"),
+        col(rolesReferentiel, "Type"),
+      ].filter(Boolean);
     }
-    if (meta[g.reponses]) {
-      const rr = Socle.associerColonnes("reponses", meta[g.reponses], ctx, assoc.reponses || {}, {});
-      const etab = col(rr, "Etablissement"),
-        dossier = col(rr, "Dossier"),
-        saisie = col(rr, "Cree_le"),
-        faits = col(rr, "Date_faits") || saisie;
-      const qualif = col(rr, "Qualification"),
-        desc = col(rr, "Description");
-      const base = { table: g.reponses, lien: etab, parDossier: dossier, date: faits, saisie, source: "PRISME" };
-      c.tuiles = [
+    if (meta[general.reponses]) {
+      const rolesReponses = Socle.associerColonnes("reponses", meta[general.reponses], ctx, assoc.reponses || {}, {});
+      const etab = col(rolesReponses, "Etablissement"),
+        dossier = col(rolesReponses, "Dossier"),
+        saisie = col(rolesReponses, "Cree_le"),
+        faits = col(rolesReponses, "Date_faits") || saisie;
+      const qualif = col(rolesReponses, "Qualification"),
+        desc = col(rolesReponses, "Description");
+      const base = { table: general.reponses, lien: etab, parDossier: dossier, date: faits, saisie, source: "PRISME" };
+      configDepart.tuiles = [
         {
           ...base,
           titre: "Situation",
@@ -1714,15 +1810,16 @@ async function configurationDeDepart() {
         },
       ];
     }
-  } catch (e) {
-    console.warn("Configuration de départ incomplète", e);
+  } catch (erreur) {
+    console.warn("Configuration de départ incomplète", erreur);
   }
-  if (!c.referentiel.table) {
-    const t = tablesDoc.find((x) => /etablissement/i.test(x)) || "";
-    c.referentiel.table = t;
-    c.referentiel.titre = (colonnes(t).find((x) => /^Text/.test(x.type)) || {}).colId || "";
+  if (!configDepart.referentiel.table) {
+    const identifiantTable = tablesDoc.find((nom) => /etablissement/i.test(nom)) || "";
+    configDepart.referentiel.table = identifiantTable;
+    configDepart.referentiel.titre =
+      (colonnes(identifiantTable).find((colonne) => /^Text/.test(colonne.type)) || {}).colId || "";
   }
-  return M.normaliserConfig(c);
+  return M.normaliserConfig(configDepart);
 }
 
 /* ---------- démarrage ---------- */
@@ -1768,10 +1865,10 @@ async function demarrer(options) {
     $("miseEnPage").value = actuelle().impression;
     appliquerMiseEnPage();
     await rafraichir(true);
-  } catch (e) {
-    console.error(e);
+  } catch (erreur) {
+    console.error(erreur);
     attente("");
-    message("Démarrage impossible : " + (e.message || e));
+    message("Démarrage impossible : " + (erreur.message || erreur));
   }
 }
 grist.ready({ requiredAccess: "full", onEditOptions: ouvrirReglages });
