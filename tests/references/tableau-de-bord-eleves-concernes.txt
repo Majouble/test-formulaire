@@ -14,12 +14,12 @@ FUSION, <JJ/MM> : 11 établissements touchés ce jour, soit 5 340 élèves · 
 FUSION, LYON : 5 établissements touchés ce jour, soit 2 700 élèves · Académie de Lyon | attendu 5 et 2700
    totaux 5 établ. / 2 700 élèves | Fermeture 0 établ. (0 px) / 0 élèves (0 px) ; Fonctionnement dégradé 0 établ. (0 px) / 0 élèves (0 px) ; Perturbation 5 établ. (121 px) / 2 700 élèves (121 px) | histogrammes : Établissements concernés à chaque date 11 + Élèves concernés à chaque date 5 340 | parts : «  »
 FUSION GIF : 530 ko | width=800|height=684|nb_read_frames=16
-FUSION MP4 : 1541 ko | width=1920|height=1642|nb_read_frames=91
+FUSION MP4 : <N> ko | width=1920|height=1642|nb_read_frames=91
 CLIC ORLÉANS-TOURS (<JJ/MM>) : 720 élèves dans un établissement touché ce jour · Académie d'Orléans-Tours | attendu 720 | 29 carrés | 1 carré = 25 élèves
 ORLÉANS-TOURS, DATE SUIVANTE : ven. <DATE> 1 920 | attendu 1920
 FRANCE : 4 620 élèves dans un établissement touché ce jour · France
-LECTURE : jeu. <DATE> | compteur pendant la lecture : 2 480
-MP4 : 1885 ko | codec_name=h264|width=1920|height=1494|nb_read_frames=91 ; duration=11.500000
+LECTURE : jeu. <DATE> | compteur pendant la lecture : <N>
+MP4 : <N> ko | codec_name=h264|width=1920|height=1494|nb_read_frames=91 ; duration=11.500000
 GIF : 685 ko | codec_name=gif|width=800|height=622|nb_read_frames=16 ; duration=11.500000
 WORD : 1 image(s), pas de graphique natif : 0
 RETOUR À LA NORMALE = RAS, Perturbation : 4 | attendu 4 | Fermeture 4 | Fonctionnement dégradé 0 | 16 date(s), du <DATE> au <DATE>. Chaque établissement compte une fois par date, avec sa catégorie la plus grave du jour (« Qualification ») ; catégories comptées : Fermeture, Fonctionnement dégradé. Élèves : « Effectif », valeur de chaque établissement.

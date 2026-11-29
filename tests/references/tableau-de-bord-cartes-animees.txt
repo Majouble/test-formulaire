@@ -24,7 +24,7 @@ FIXE : pas de lecteur | La carte montre le total de chaque ligne ; les colonnes 
 HISTO, lundi 16 : 16 barres | date affichée : barre 11 (11) | 4 pâles | grises : 0 | hauteurs : 20 33 59 59 59 7 65 52 65 78 59 72 59 59 46 20
 GIF : Etablissements touches par academie.gif | 457 ko | codec_name=gif|profile=unknown|width=800|height=820|nb_read_frames=16 ; format_name=gif|duration=5.580000
    GIF animé enregistré : 16 dates, 457 ko (Word : Insertion › Images ; il s'anime à l'écran, pas à l'impression).
-MP4 : Etablissements touches par academie.mp4 | 443 ko | codec_name=h264|profile=Constrained Baseline|width=1920|height=1966|nb_read_frames=16 ; format_name=mov,mp4,m4a,3gp,3g2,mj2|duration=5.500000
+MP4 : Etablissements touches par academie.mp4 | <N> ko | codec_name=h264|profile=Constrained Baseline|width=1920|height=1966|nb_read_frames=16 ; format_name=mov,mp4,m4a,3gp,3g2,mj2|duration=5.500000
    Vidéo MP4 enregistrée : 16 dates, 6 s (PowerPoint : Insertion › Vidéo › Cet appareil).
 MP4, BOÎTES : type:'ftyp' type:'moov' type:'mvhd' type:'trak' type:'tkhd' type:'mdia' type:'mdhd' type:'hdlr' (moov avant mdat, pas de moof : fichier non fragmenté)
 APRÈS EXPORT : lun. <DATE>
