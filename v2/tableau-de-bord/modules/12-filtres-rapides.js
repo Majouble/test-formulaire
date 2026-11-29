@@ -1,8 +1,8 @@
 /* PRISME — tableau de bord, module 12/15 : Filtres rapides des lecteurs.
    État posé sur tableauDeBord : quick.
    Publie sur tableauDeBord : quickPass, quickText, renderQuickBar, closeQuick, detailOpen.
-   Utilise (tableauDeBord.) : baseRows, colMissing, columns, config, dateLabel, dayOf, isDate, keyLabel, keysOf, labelOf,
-     norm, plain, racine, render, rich.
+   Utilise (tableauDeBord.) : afficherImage, arreterLecture, choisirZone, colMissing, columns, config, dateLabel, dayOf,
+     isDate, keyLabel, keysOf, labelOf, norm, plain, racine, render, rich.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 
 TableauDeBord.modules["filtres-rapides"] = function (tableauDeBord) {
@@ -221,6 +221,22 @@ TableauDeBord.modules["filtres-rapides"] = function (tableauDeBord) {
       tableauDeBord.render();
     }
   });
+  tableauDeBord.racine.addEventListener("click", (e) => {
+    // clic sur une zone de la carte des élèves concernés
+    const z = e.target.closest && e.target.closest("[data-zsel]");
+    if (!z) return;
+    const l = z.closest(".chart") && z.closest(".chart").querySelector("[data-anim]");
+    if (l) tableauDeBord.choisirZone(l.dataset.anim, z.dataset.zsel);
+  });
+  tableauDeBord.racine.addEventListener("click", (e) => {
+    // clic sur une date de l'histogramme d'une carte animée
+    const r = e.target.closest && e.target.closest("[data-anim-p]");
+    if (!r) return;
+    const z = r.closest(".chart") && r.closest(".chart").querySelector("[data-anim]");
+    if (!z) return;
+    tableauDeBord.arreterLecture(z.dataset.anim);
+    tableauDeBord.afficherImage(z.dataset.anim, Number(r.dataset.animP));
+  });
   tableauDeBord.racine.addEventListener("change", (e) => {
     if (e.target.closest && e.target.closest("#qpop")) {
       const pop = $("qpop"),
@@ -235,6 +251,13 @@ TableauDeBord.modules["filtres-rapides"] = function (tableauDeBord) {
     }
   });
   tableauDeBord.racine.addEventListener("input", (e) => {
+    if (e.target.classList && e.target.classList.contains("anim-curseur")) {
+      // curseur d'une carte animée
+      const cle = e.target.closest("[data-anim]").dataset.anim;
+      tableauDeBord.arreterLecture(cle);
+      tableauDeBord.afficherImage(cle, Number(e.target.value));
+      return;
+    }
     if (e.target.id !== "qsearch") return;
     const q = tableauDeBord.norm(e.target.value);
     $("qpop")

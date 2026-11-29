@@ -38,7 +38,7 @@
       const charger = (chemin) =>
         new Promise((ok, echec) => {
           const s = document.createElement("script");
-          s.src = new URL(chemin, ICI).href;
+          s.src = new URL(chemin + new URL(ICI, location.href).search, ICI).href; // même ?v=<version> que ce fichier
           s.onload = ok;
           s.onerror = () => echec(s.src);
           document.head.appendChild(s);
@@ -71,7 +71,7 @@
     }
 
     // l'objet partagé par les modules : état du tableau de bord affiché et fonctions des modules
-    const tableauDeBord = { racine: RACINE, contexte: CTX };
+    const tableauDeBord = { racine: RACINE, contexte: CTX, adresseDuScript: ICI };
     for (const nom of ORDRE_DES_MODULES) {
       const construire = modules[nom];
       if (!construire)

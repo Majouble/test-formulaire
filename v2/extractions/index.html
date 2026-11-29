@@ -952,31 +952,46 @@
           .map(([valeur, k]) => ({ valeur, n: k }));
       }
       const options = (liste, v) =>
-        liste
-          .map(([id, lib]) => `<option value="${id}"${id === v ? " selected" : ""}>${echapper(lib)}</option>`)
-          .join("");
+        liste.map(([id, lib]) => `<option value="${id}"${id === v ? " selected" : ""}>${esc(lib)}</option>`).join("");
       function afficherFiltresCol() {
         const cols = colonnesTable(),
           div = $("filtresCol");
         const optCols = (v, vide) =>
           `<option value="">${vide}</option>` +
           cols
-            .map(
-              (c) => `<option value="${echapper(c.id)}"${c.id === v ? " selected" : ""}>${echapper(c.label)}</option>`,
-            )
+            .map((c) => `<option value="${esc(c.id)}"${c.id === v ? " selected" : ""}>${esc(c.label)}</option>`)
             .join("");
-        const nombres = cols.filter((c) => ["Int", "Numeric", "Any"].includes(c.type));
         if (!filtres.colonnes.length) filtres.colonnes = [FC.nouveau()];
         div.innerHTML = filtres.colonnes
-          .map(
-            (f, i) => `<div class="ligne" data-i="${i}">
-    <span class="num-f">F${i + 1}</span>
-    <select class="col" data-champ="col" aria-label="Colonne du filtre ${i + 1}"><option value="">— colonne —</option>${cols.map((c) => `<option value="${esc(c.id)}"${c.id === f.col ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</select>
-    <select class="op" data-champ="op" aria-label="Opérateur du filtre ${i + 1}">${OPERATEURS.map((o) => `<option value="${o.id}"${o.id === f.op ? " selected" : ""}>${o.label}</option>`).join("")}</select>
-    <input type="text" data-champ="texte" value="${esc(f.texte || "")}" placeholder="valeur (a ; b = l'un ou l'autre)" aria-label="Valeur du filtre ${i + 1}"${sansTexte(f.op) ? " hidden" : ""}>
-    <button type="button" class="icone" data-retirer="${i}" title="Retirer ce filtre" aria-label="Retirer le filtre ${i + 1}">✕</button>
-  </div>`,
-          )
+          .map((f, i) => {
+            const compter = f.portee === "compter",
+              n = i + 1;
+            return `<div class="filtre" data-i="${i}">
+    <div class="ligne">
+      <span class="num-f">F${n}</span>
+      <select class="col" data-champ="col" aria-label="Colonne du filtre ${n}">${optCols(f.col, compter ? "— toutes les lignes —" : "— colonne —")}</select>
+      <select class="op" data-champ="op" aria-label="Opérateur du filtre ${n}"${f.col ? "" : " hidden"}>${options(FC.OPERATEURS, f.op)}</select>
+      <input type="text" data-champ="val" value="${esc(f.val ?? "")}" placeholder="${["gt", "ge", "lt", "le"].includes(f.op) ? "valeur" : "valeur (a ; b = l'un ou l'autre)"}" aria-label="Valeur du filtre ${n}"${!f.col || FC.sansValeur(f.op) ? " hidden" : ""} list="fc-valeurs-${i}"${["gt", "ge", "lt", "le"].includes(f.op) ? "" : ' data-separateur=";"'}>
+      <datalist id="fc-valeurs-${i}">${valeursProposees(f.col)
+        .map((v) => `<option value="${esc(v.valeur)}" label="${v.n} ligne${v.n > 1 ? "s" : ""}"></option>`)
+        .join("")}</datalist>
+      <button type="button" class="icone" data-retirer="${i}" title="Retirer ce filtre" aria-label="Retirer le filtre ${n}">✕</button>
+    </div>
+    <div class="ligne portee">
+      <select data-champ="portee" aria-label="Portée du filtre ${n}" title="Combien de fois la condition doit être vraie sur la période">${options(FC.PORTEES, f.portee)}</select>
+      ${
+        compter
+          ? `<select data-champ="mesure" aria-label="Mesure du filtre ${n}">${options(FC.MESURES, f.mesure)}</select>
+      ${FC.avecColonneMesure(f.mesure) ? `<select data-champ="colMesure" aria-label="Colonne mesurée par le filtre ${n}">${optCols(f.colMesure, "— colonne —")}</select>` : ""}
+      <select data-champ="cmp" aria-label="Comparaison du filtre ${n}">${options(FC.COMPARAISONS, f.cmp)}</select>
+      <input type="number" step="any" data-champ="seuil" value="${esc(f.seuil ?? "")}" placeholder="seuil" aria-label="Seuil du filtre ${n}">`
+          : ""
+      }
+      <span>sur</span>
+      <select data-champ="versions" aria-label="Versions prises en compte par le filtre ${n}" title="Toutes les lignes de chaque dossier, ou seulement son dernier état">${options(FC.VERSIONS, f.versions)}</select>
+    </div>
+  </div>`;
+          })
           .join("");
         majCombinaison();
       }

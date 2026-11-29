@@ -2,8 +2,8 @@
    État posé sur tableauDeBord : docMeta, mainTable.
    Publie sur tableauDeBord : refTables, refColumns, ensureRefs, refList, coverInfo, refCache, refLoading, refNorm,
      refStateText.
-   Utilise (tableauDeBord.) : CFG_TABLE, EMPTY, GEO_T, config, inSrc, isCover, isMainSrc, keysOf, norm, numOf, passAll,
-     ptsTable, records, render, textOf.
+   Utilise (tableauDeBord.) : CFG_TABLE, EMPTY, GEO_T, calculVirtuel, colonnesEpisodes, config, estVirtuelle, inSrc,
+     isCover, isMainSrc, keysOf, numOf, passAll, ptsTable, records, reglagesEleves, render, textOf, utiliseReferentiel.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 
 TableauDeBord.modules["references"] = function (tableauDeBord) {
@@ -35,6 +35,10 @@ TableauDeBord.modules["references"] = function (tableauDeBord) {
     );
   }
   function refColumns(table) {
+    if (tableauDeBord.estVirtuelle(table)) {
+      const v = tableauDeBord.calculVirtuel();
+      return v ? v[table].columns.slice() : [];
+    }
     if (!tableauDeBord.docMeta || !table) return [];
     const T = tableauDeBord.docMeta.T,
       C = tableauDeBord.docMeta.C,
@@ -48,11 +52,22 @@ TableauDeBord.modules["references"] = function (tableauDeBord) {
   }
   function wantedRefs() {
     const s = new Set();
+    if (
+      tableauDeBord.utiliseReferentiel() &&
+      tableauDeBord.config.blocks.some((b) => tableauDeBord.estVirtuelle(b.source))
+    ) {
+      const r = tableauDeBord.colonnesEpisodes().ref;
+      if (r) s.add(r);
+    }
     tableauDeBord.config.blocks.forEach((b) => {
-      if (!tableauDeBord.isMainSrc(b)) s.add(b.source);
+      if (!tableauDeBord.isMainSrc(b) && !tableauDeBord.estVirtuelle(b.source)) s.add(b.source);
       if (tableauDeBord.isCover(b) && b.measure.ref && b.measure.ref.table) s.add(b.measure.ref.table);
       if (b.rows && b.rows.ref && b.rows.ref.table) s.add(b.rows.ref.table);
       if (b.chart === "points" && tableauDeBord.ptsTable(b)) s.add(tableauDeBord.ptsTable(b));
+      if (b.chart === "eleves") {
+        const t = tableauDeBord.inSrc(b, () => tableauDeBord.reglagesEleves(b).cible);
+        if (t) s.add(t);
+      }
     });
     return [...s];
   }

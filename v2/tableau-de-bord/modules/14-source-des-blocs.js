@@ -1,7 +1,7 @@
 /* PRISME — tableau de bord, module 14/15 : Fonctions de bloc exécutées dans la table source du bloc ; relecture des autres tables.
    Remplace sur tableauDeBord les fonctions d'affichage publiées par les modules 08 à 13 (voir le commentaire ci-dessous).
    Utilise (tableauDeBord.) : baseRows, blockDesc, blockEditor, blockTable, chartSpec, config, crossData, downloadCsv,
-     drillCsv, drillFilter, drillRows, drillState, editing, ensureRefs, hasRelConds, inSrc, isMainSrc, openDrill,
+     drillCsv, drillFilter, drillRows, drillState, editing, ensureRefs, estVirtuelle, hasRelConds, inSrc, isMainSrc, openDrill,
      racine, refCache, render, renderChart, renderCross, renderDrill, renderTile, tableHtml, tileNumbers, tileValue.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 
@@ -45,6 +45,8 @@ TableauDeBord.modules["source-des-blocs"] = function (tableauDeBord) {
     tableauDeBord.blockEditor = withB(tableauDeBord.blockEditor);
     tableauDeBord.chartSpec = withB(tableauDeBord.chartSpec);
     tableauDeBord.renderChart = withB(tableauDeBord.renderChart);
+    tableauDeBord.friseSpec = withB(tableauDeBord.friseSpec);
+    tableauDeBord.friseImages = withB(tableauDeBord.friseImages);
     tableauDeBord.openDrill = withI(tableauDeBord.openDrill);
     tableauDeBord.drillRows = withI(tableauDeBord.drillRows);
     tableauDeBord.renderDrill = withDrill(tableauDeBord.renderDrill);
@@ -73,7 +75,7 @@ TableauDeBord.modules["source-des-blocs"] = function (tableauDeBord) {
     if (
       tableauDeBord.editing ||
       document.hidden ||
-      !tableauDeBord.config.blocks.some((b) => !tableauDeBord.isMainSrc(b))
+      !tableauDeBord.config.blocks.some((b) => !tableauDeBord.isMainSrc(b) && !tableauDeBord.estVirtuelle(b.source))
     )
       return;
     tableauDeBord.refCache.forEach((c) => (c.stale = true));

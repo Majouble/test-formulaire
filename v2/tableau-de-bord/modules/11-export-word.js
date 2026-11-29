@@ -1,10 +1,10 @@
 /* PRISME — tableau de bord, module 11/15 : Export : images PNG, copie des tableaux, document Word.
    Publie sur tableauDeBord : triggerDownload, blockTable, blockDesc, autoDesc, tileNumbers, tileValue, tableHtml,
-     copyForWord, exportWord, downloadPng, LIGHT, fileSafe, coverNote, shareUnit.
-   Utilise (tableauDeBord.) : ADDITIVE, aggregate, attachedTo, baseRows, cardParts, cellRatio, chartSpec, condsText,
-     config, coverInfo, crossData, curSrc, expectCells, fmtNum, inSrc, inkOn, isCover, isMainSrc, keyLabel, labelOf,
-     labelText, labelsOn, maxValue, measureText, nf, passAll, plain, pointLabel, quickText, rich, rowDim, rowHead,
-     segs, showMsg, showTotals, topOf, totalLabel, withRatio.
+     copyForWord, exportWord, downloadPng, LIGHT, fileSafe, coverNote, shareUnit, hexOf, lightVars, rasteriser, stamp.
+   Utilise (tableauDeBord.) : ADDITIVE, FRISE_IMAGE, aggregate, animCache, attachedTo, baseRows, cardParts, cellRatio,
+     chartSpec, condsText, config, coverInfo, crossData, curSrc, expectCells, fmtNum, friseImages, friseSpec, inSrc,
+     isCover, isMainSrc, keyLabel, labelOf, labelText, labelsOn, maxValue, measureText, nf, nomSource, passAll, plain,
+     pointLabel, quickText, rich, rowDim, rowHead, showMsg, showTotals, topOf, totalLabel, withRatio.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 
 TableauDeBord.modules["export-word"] = function (tableauDeBord) {
@@ -21,6 +21,8 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
     copyForWord,
     exportWord,
     downloadPng,
+    rasteriser,
+    stamp,
   });
   // =============================================================================
   // Export vers Word : image PNG des graphiques, copie des tableaux, document .docx
@@ -80,6 +82,23 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
 
   // Graphique SVG (+ légende) -> PNG, en couleurs claires, à 2x pour une impression nette
   function chartToPng(card) {
+    const el = card && card.querySelector(".chart.eleves [data-anim]");
+    if (el) {
+      // élèves concernés : compteur, carte, carrés et histogramme
+      const X = tableauDeBord.animCache.get(el.dataset.anim);
+      if (!X) return Promise.resolve(null);
+      return tableauDeBord
+        .imageEleves(el.closest(".chart"), X, X.pos, 1520)
+        .then(
+          (c) =>
+            new Promise((ok, ko) =>
+              c.toBlob(
+                (b) => (b ? ok({ blob: b, w: c.width / 2, h: c.height / 2 }) : ko(new Error("conversion impossible"))),
+                "image/png",
+              ),
+            ),
+        );
+    }
     const svg = card && card.querySelector(".chart svg");
     if (!svg) return Promise.resolve(null);
     const W = Number(svg.getAttribute("width")),
@@ -109,9 +128,13 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
     inner = lightVars(inner)
       .replace(/<text class="val"/g, '<text fill="#000000"')
       .replace(/<text(?![^>]*fill=)/g, '<text fill="#000000"');
+    return rasteriser(inner + leg, W, H);
+  }
+  // Dessin SVG (contenu, en couleurs claires) -> PNG sur fond blanc, à 2x pour une impression nette
+  function rasteriser(inner, W, H, police = 13.33) {
     const src = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-    <style>text{font-family:Marianne,Arial,Helvetica,sans-serif;font-size:13.33px}</style>
-    <rect width="100%" height="100%" fill="#ffffff"/>${inner}${leg}</svg>`;
+    <style>text{font-family:Marianne,Arial,Helvetica,sans-serif;font-size:${police}px}</style>
+    <rect width="100%" height="100%" fill="#ffffff"/>${inner}</svg>`;
     return new Promise((resolve, reject) => {
       const img = new Image(),
         k = 2;
@@ -180,7 +203,7 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
   function autoDesc(b) {
     if (!tableauDeBord.isMainSrc(b) && tableauDeBord.curSrc !== b.source)
       return tableauDeBord.inSrc(b, () => autoDesc(b));
-    const src = tableauDeBord.isMainSrc(b) ? "" : `Table ${b.source} · `;
+    const src = tableauDeBord.isMainSrc(b) ? "" : `${tableauDeBord.nomSource(b.source)} · `;
     const conds = tableauDeBord.condsText(b.conds, b.logic);
     const dims =
       b.type === "cross"
@@ -228,7 +251,7 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
     return tileValueBase(b) + (extra.length ? " — " + extra.join(" ; ") : "");
   }
   function tileValueBase(b) {
-    const t = tableauDeBord.tileNumbers(b);
+    const t = tileNumbers(b);
     if (!(b.showShare || tableauDeBord.isCover(b)) || isNaN(t.share)) return tableauDeBord.fmtNum(t.v);
     return b.shareMain
       ? `${tableauDeBord.fmtNum(t.share)} % (${tableauDeBord.fmtNum(t.v)} sur ${tableauDeBord.fmtNum(t.all)})`
@@ -237,14 +260,14 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
 
   // ---- Copie d'un tableau pour collage dans Word (tableau Word natif) ----
   function tableHtml(b) {
-    const t = tableauDeBord.blockTable(b);
+    const t = blockTable(b);
     if (!t) return "";
     const th = (s) =>
       `<th style="border:1px solid #bfbfbf;background:#f2f2f2;padding:3px 6px;text-align:left;font-weight:bold">${tableauDeBord.rich(s)}</th>`;
     const td = (s, i, bold) =>
       `<td style="border:1px solid #bfbfbf;padding:3px 6px;text-align:${i ? "right" : "left"}${bold ? ";font-weight:bold" : ""}">${tableauDeBord.rich(s)}</td>`;
     return `<p style="font-family:Marianne,Arial;font-size:10pt"><b>${tableauDeBord.rich(b.title || tableauDeBord.measureText(b.measure))}</b></p>
-    ${b.hideDesc ? "" : `<p style="font-family:Marianne,Arial;font-size:10pt">${tableauDeBord.rich(tableauDeBord.blockDesc(b))}</p>`}
+    ${b.hideDesc ? "" : `<p style="font-family:Marianne,Arial;font-size:10pt">${tableauDeBord.rich(blockDesc(b))}</p>`}
     <table style="border-collapse:collapse;font-family:Marianne,Arial;font-size:10pt">
     <tr>${t.head.map(th).join("")}</tr>
     ${t.rows.map((r) => `<tr>${r.map((c, i) => td(c, i)).join("")}</tr>`).join("")}
@@ -252,9 +275,9 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
     ${t.hidden ? `<p style="font-family:Marianne,Arial;font-size:10pt">${t.hidden} autre(s) ligne(s) non reprise(s).</p>` : ""}`;
   }
   async function copyForWord(b, btn) {
-    const html = tableauDeBord.tableHtml(b),
+    const html = tableHtml(b),
       text = (() => {
-        const t = tableauDeBord.blockTable(b);
+        const t = blockTable(b);
         return t ? [t.head, ...t.rows, t.total].map((r) => r.map(tableauDeBord.plain).join("\t")).join("\n") : "";
       })();
     let ok = false;
@@ -528,6 +551,51 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
     ];
   }
 
+  // Frise découpée en graphiques de n lignes, avec le même axe des dates : Word et LibreOffice masquent un nom sur deux
+  // quand les lignes sont trop serrées ; 25 lignes à 0,7 cm tiennent sur une page avec tous leurs noms
+  const FRISE_WORD = 25;
+  function decouperFrise(spec, n) {
+    const out = [];
+    for (let i = 0; i < spec.cats.length; i += n) {
+      const coupe = (a) => (a ? a.slice(i, i + n) : a);
+      const series = spec.series
+        .map((s) => ({ ...s, values: coupe(s.values), couleurs: coupe(s.couleurs) }))
+        .filter((s, k, all) => all.slice(k - (k % 2), k - (k % 2) + 2).some((x) => x.values.some((v) => v !== null)));
+      out.push({ ...spec, cats: spec.cats.slice(i, i + n), series });
+    }
+    return out;
+  }
+  function chartXmlFrise(spec) {
+    const n = spec.cats.length,
+      catF = `Feuil1!$A$2:$A$${n + 1}`,
+      cats = spec.cats.map((c) => c.label);
+    const ser = spec.series
+      .map((s, k) => {
+        const L = colLetter(k + 1);
+        return `<c:ser><c:idx val="${k}"/><c:order val="${k}"/><c:tx><c:strRef><c:f>Feuil1!$${L}$1</c:f>${strCache([s.name])}</c:strRef></c:tx>
+    ${s.ecart ? "<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>" : fill(hexOf(s.color))}<c:invertIfNegative val="0"/>
+    ${(s.couleurs || []).map((c, j) => (c ? `<c:dPt><c:idx val="${j}"/><c:invertIfNegative val="0"/><c:bubble3D val="0"/>${fill(hexOf(c))}</c:dPt>` : "")).join("")}
+    <c:cat><c:strRef><c:f>${catF}</c:f>${strCache(cats)}</c:strRef></c:cat><c:val><c:numRef><c:f>Feuil1!$${L}$2:$${L}$${n + 1}</c:f>${numCache(s.values)}</c:numRef></c:val></c:ser>`;
+      })
+      .join("");
+    const plot = `<c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/><c:varyColors val="0"/>${ser}<c:gapWidth val="40"/><c:overlap val="100"/><c:axId val="5001"/><c:axId val="5002"/></c:barChart>
+  <c:catAx><c:axId val="5001"/><c:scaling><c:orientation val="maxMin"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:numFmt formatCode="General" sourceLinked="0"/>
+    <c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr>${lnSp("C3C2B7")}</c:spPr>
+    <c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="800"/></a:pPr><a:endParaRPr lang="fr-FR"/></a:p></c:txPr><c:crossAx val="5002"/><c:crosses val="autoZero"/>
+    <c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:tickLblSkip val="1"/><c:tickMarkSkip val="1"/><c:noMultiLvlLbl val="0"/></c:catAx>
+  <c:valAx><c:axId val="5002"/><c:scaling><c:orientation val="minMax"/><c:max val="${spec.max}"/><c:min val="${spec.min}"/></c:scaling><c:delete val="0"/><c:axPos val="t"/>
+    <c:majorGridlines><c:spPr>${lnSp("E1E0D9")}</c:spPr></c:majorGridlines><c:numFmt formatCode="dd/mm" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/>
+    <c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr><c:crossAx val="5001"/><c:crosses val="max"/><c:crossBetween val="between"/><c:majorUnit val="${spec.saut}"/></c:valAx>`;
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<c:roundedCorners val="0"/>
+<c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>${plot}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>
+<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>
+<c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>
+<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Marianne"/><a:cs typeface="Marianne"/></a:defRPr></a:pPr><a:endParaRPr lang="fr-FR"/></a:p></c:txPr>
+<c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData>
+</c:chartSpace>`;
+  }
   function chartXml(spec) {
     const n = spec.cats.length,
       catF = `Feuil1!$A$2:$A$${n + 1}`,
@@ -579,12 +647,13 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
       plot = `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${spec.series.map((s, k) => serXml(s, k, "line")).join("")}<c:marker val="1"/><c:axId val="5001"/><c:axId val="5002"/></c:lineChart>${axes(false)}`;
     else {
       const grouping = spec.mode === "stack" ? "stacked" : spec.mode === "pct" ? "stacked" : "clustered"; // « 100 % » : valeurs déjà ramenées à 100
-      plot = `<c:barChart><c:barDir val="${spec.type === "barh" ? "bar" : "col"}"/><c:grouping val="${grouping}"/><c:varyColors val="0"/>
-      ${wordSeries(spec)
+      // barres empilées : Word refuse d'ouvrir le document si une étiquette y est placée « au bout » (outEnd), ce qui
+      // arrivait aux tableaux croisés empilés réduits à une seule série ; seules ctr, inEnd et inBase y sont admises
+      const series = wordSeries(spec)
         .map((s, k) => serXml(s, k, "bar"))
-        .join(
-          "",
-        )}<c:gapWidth val="${spec.series.length > 1 && grouping === "clustered" ? 80 : 60}"/>${grouping === "stacked" ? '<c:overlap val="100"/>' : ""}
+        .join("");
+      plot = `<c:barChart><c:barDir val="${spec.type === "barh" ? "bar" : "col"}"/><c:grouping val="${grouping}"/><c:varyColors val="0"/>
+      ${grouping === "stacked" ? series.replace(/<c:dLblPos val="outEnd"\/>/g, '<c:dLblPos val="ctr"/>') : series}<c:gapWidth val="${spec.series.length > 1 && grouping === "clustered" ? 80 : 60}"/>${grouping === "stacked" ? '<c:overlap val="100"/>' : ""}
       <c:axId val="5001"/><c:axId val="5002"/></c:barChart>${axes(spec.type === "barh")}`;
     }
     const legend =
@@ -669,10 +738,18 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
     );
   }
 
+  // Légende d'une frise, sous le graphique : un carré de couleur et le nom de chaque valeur (texte modifiable)
+  function wLegende(items, enCours) {
+    const r = (t, c) =>
+      `<w:r><w:rPr>${c ? `<w:color w:val="${c}"/>` : ""}<w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:t xml:space="preserve">${xe(t)}</w:t></w:r>`;
+    return `<w:p><w:pPr><w:spacing w:after="120"/></w:pPr>${items.map((x) => r("■ ", hexOf(x.couleur)) + r(x.nom + "    ")).join("")}${enCours ? r("▸ en cours (pas de RAS depuis)") : ""}</w:p>`;
+  }
   function wChart(rid, id, spec) {
     const cx = spec.type === "pie" ? 4200000 : 6120000;
-    const cy =
-      spec.type === "barh"
+    // frise : un nom par ligne (tous écrits, voir tickLblSkip), 0,6 cm par ligne, au plus une page avec son titre
+    const cy = spec.frise
+      ? Math.min(8200000, 700000 + spec.cats.length * 260000)
+      : spec.type === "barh"
         ? Math.min(
             8800000,
             700000 +
@@ -736,7 +813,7 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
     const cellIn = (b) => {
       if (!b)
         return `<w:tc><w:tcPr><w:tcW w:w="${cw}" w:type="dxa"/><w:tcBorders>${none}</w:tcBorders></w:tcPr><w:p/></w:tc>`;
-      const t = tableauDeBord.tileNumbers(b, base),
+      const t = tileNumbers(b, base),
         hasShare = (b.showShare || tableauDeBord.isCover(b)) && !isNaN(t.share),
         unit = shareUnit(b);
       const main = hasShare && b.shareMain ? `${tableauDeBord.fmtNum(t.share)} %` : tableauDeBord.fmtNum(t.v);
@@ -750,7 +827,7 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
       const cp = tableauDeBord.cardParts(b, base);
       return `<w:tc><w:tcPr><w:tcW w:w="${cw}" w:type="dxa"/><w:tcBorders>${border}</w:tcBorders></w:tcPr>
       ${para(b.title || tableauDeBord.measureText(b.measure), { bold: true, size: 20 })}
-      ${b.hideDesc ? "" : para(tableauDeBord.blockDesc(b), { size: 20 })}
+      ${b.hideDesc ? "" : para(blockDesc(b), { size: 20 })}
       ${para(main, { bold: true, size: 40, before: 80, after: sub || cp.sub ? 20 : 40 })}
       ${sub ? para(sub, { size: 20 }) : ""}${cp.sub ? para(cp.sub.text, { size: 20 }) : ""}
       ${cp.prev || cp.ref ? wCardFoot(cp, cw - 340) + `<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:rPr><w:sz w:val="4"/></w:rPr></w:pPr></w:p>` : ""}</w:tc>`;
@@ -809,7 +886,7 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
           body.push(
             wTable(
               ["Indicateur", "Valeur"],
-              tiles.map(([b]) => [b.title || tableauDeBord.measureText(b.measure), tableauDeBord.tileValue(b)]),
+              tiles.map(([b]) => [b.title || tableauDeBord.measureText(b.measure), tileValue(b)]),
               null,
             ),
           );
@@ -820,7 +897,7 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
                 withDesc
                   .map(
                     ([b]) =>
-                      `${tableauDeBord.plain(b.title || tableauDeBord.measureText(b.measure))} : ${tableauDeBord.plain(tableauDeBord.blockDesc(b))}`,
+                      `${tableauDeBord.plain(b.title || tableauDeBord.measureText(b.measure))} : ${tableauDeBord.plain(blockDesc(b))}`,
                   )
                   .join(" — "),
                 { size: 20, before: 60, after: 240 },
@@ -833,8 +910,8 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
         body.push(
           wP(b.title || tableauDeBord.measureText(b.measure), { bold: true, size: 20, before: 240, keep: true }),
         );
-        if (!b.hideDesc) body.push(wP(tableauDeBord.blockDesc(b), { size: 20, keep: true }));
-        const t = tableauDeBord.blockTable(b);
+        if (!b.hideDesc) body.push(wP(blockDesc(b), { size: 20, keep: true }));
+        const t = blockTable(b);
         if (!t || t.empty) {
           body.push(wP("Aucune donnée pour ces conditions.", { size: 20 }));
           continue;
@@ -843,21 +920,49 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
           (b.view || "both") !== "table" &&
           (b.wordChart || "native") === "native" &&
           b.chart !== "map" &&
-          b.chart !== "points"
+          b.chart !== "points" &&
+          b.chart !== "eleves"
         ) {
           const d = tableauDeBord.crossData(b, base),
-            spec = tableauDeBord.chartSpec(b, d, d.rowKeys.slice(0, tableauDeBord.topOf(b)));
+            spec =
+              b.chart === "gantt"
+                ? tableauDeBord.friseSpec(b, d)
+                : tableauDeBord.chartSpec(b, d, d.rowKeys.slice(0, tableauDeBord.topOf(b)));
           if (spec.error) body.push(wP(spec.error, { size: 20 }));
           else {
-            const n = charts.length + 1,
-              rid = "rIdChart" + n;
-            charts.push({
-              n,
+            // frise : graphiques de FRISE_WORD lignes au plus (même axe), pour que Word écrive le nom de chaque ligne
+            const morceaux = spec.frise ? decouperFrise(spec, FRISE_WORD) : [spec];
+            for (const [m, sp] of morceaux.entries()) {
+              const n = charts.length + 1,
+                rid = "rIdChart" + n;
+              if (m)
+                body.push(
+                  wP(
+                    `${tableauDeBord.plain(b.title || "Frise")} (suite : lignes ${m * FRISE_WORD + 1} à ${m * FRISE_WORD + sp.cats.length} sur ${spec.cats.length})`,
+                    { size: 18, before: 120, keep: true },
+                  ),
+                );
+              charts.push({
+                n,
+                rid,
+                xml: sp.frise ? chartXmlFrise(sp) : chartXml(sp),
+                xlsx: new Uint8Array(await chartWorkbook(sp).arrayBuffer()),
+              });
+              body.push(wChart(rid, 100 + n, sp));
+            }
+            if (spec.frise) body.push(wLegende(spec.legende, spec.enCours));
+          }
+        } else if ((b.view || "both") !== "table" && b.chart === "gantt") {
+          // frise en images : une par tranche de lignes
+          for (const im of await tableauDeBord.friseImages(b)) {
+            const n = media.length + 1,
+              rid = "rIdImg" + n;
+            media.push({
+              name: `word/media/graphique${n}.png`,
+              data: new Uint8Array(await im.blob.arrayBuffer()),
               rid,
-              xml: chartXml(spec),
-              xlsx: new Uint8Array(await chartWorkbook(spec).arrayBuffer()),
             });
-            body.push(wChart(rid, 100 + n, spec));
+            body.push(wImage(rid, n, im.w, im.h));
           }
         } else if ((b.view || "both") !== "table") {
           const png = await chartToPng(document.querySelector(`[data-card="${i}"]`));
@@ -936,6 +1041,27 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
 
   async function downloadPng(b, i) {
     try {
+      if (b.chart === "gantt" && (b.view || "both") !== "table") {
+        // frise : une image par tranche de FRISE_IMAGE lignes
+        const imgs = await tableauDeBord.friseImages(b);
+        if (!imgs.length) {
+          tableauDeBord.showMsg("warn", "Frise vide : rien à enregistrer.");
+          return;
+        }
+        for (const [k, im] of imgs.entries()) {
+          if (k) await new Promise((r) => setTimeout(r, 600)); // les navigateurs refusent des téléchargements trop rapprochés
+          triggerDownload(
+            new Blob([im.blob], { type: "application/octet-stream" }),
+            `${fileSafe(b.title || "frise")}${im.partie ? ` ${k + 1} sur ${imgs.length}` : ""}.png`,
+          );
+        }
+        if (imgs.length > 1)
+          tableauDeBord.showMsg(
+            "ok",
+            `Frise enregistrée en ${imgs.length} images de ${tableauDeBord.FRISE_IMAGE} lignes au plus.`,
+          );
+        return;
+      }
       const png = await chartToPng(document.querySelector(`[data-card="${i}"]`));
       if (!png) {
         tableauDeBord.showMsg(
@@ -954,5 +1080,5 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
     }
   }
   // constantes de ce module utilisées ailleurs
-  Object.assign(tableauDeBord, { LIGHT, fileSafe, coverNote, shareUnit });
+  Object.assign(tableauDeBord, { LIGHT, fileSafe, coverNote, shareUnit, hexOf, lightVars });
 };
