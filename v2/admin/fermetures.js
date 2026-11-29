@@ -21,22 +21,22 @@
    ===================================================================== */
 (function () {
   "use strict";
-  const S = window.Socle,
-    T = window.Tableur;
+  const socle = window.Socle,
+    tableur = window.Tableur;
   const $ = (id) => document.getElementById(id);
-  const esc = (s) =>
-    String(s == null ? "" : s).replace(
+  const esc = (texte) =>
+    String(texte == null ? "" : texte).replace(
       /[&<>"']/g,
-      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+      (caractere) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[caractere],
     );
-  const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
-  const refId = (v) =>
-    typeof v === "number"
-      ? v
-      : v && typeof v === "object" && "rowId" in v
-        ? v.rowId
-        : Array.isArray(v) && v[0] === "R"
-          ? v[2]
+  const formaterNombre = (nombre) => Number(nombre || 0).toLocaleString("fr-FR");
+  const refId = (valeur) =>
+    typeof valeur === "number"
+      ? valeur
+      : valeur && typeof valeur === "object" && "rowId" in valeur
+        ? valeur.rowId
+        : Array.isArray(valeur) && valeur[0] === "R"
+          ? valeur[2]
           : null;
   const AUTEUR = "Import : base des fermetures";
   const ETATS = ["Fermé", "Partiellement ouvert"];
@@ -71,61 +71,61 @@
 
   /* ---------- Outils de dates ---------- */
   const jourFr = (j) => (j ? `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}` : "");
-  const isoUTC = (s) => {
-    const d = new Date(Number(s) * 1000);
-    return isNaN(d) ? "" : d.toISOString().slice(0, 10);
+  const isoUTC = (secondes) => {
+    const date = new Date(Number(secondes) * 1000);
+    return isNaN(date) ? "" : date.toISOString().slice(0, 10);
   };
   const secondesJour = (j, dateHeure) => {
-    const [a, m, d] = j.split("-").map(Number);
-    return Date.UTC(a, m - 1, d, dateHeure ? 11 : 0) / 1000;
+    const [annee, mois, jour] = j.split("-").map(Number);
+    return Date.UTC(annee, mois - 1, jour, dateHeure ? 11 : 0) / 1000;
   };
-  const aujourdhui = () => S.jourParis(Date.now() / 1000);
+  const aujourdhui = () => socle.jourParis(Date.now() / 1000);
 
   /* ---------- Contexte : table des réponses, rôles, qualifications ---------- */
   async function contexte() {
-    const meta = await S.lireMeta(),
-      config = await S.lireConfig(meta);
+    const meta = await socle.lireMeta(),
+      config = await socle.lireConfig(meta);
     if (!config) throw new Error("La table Config n'existe pas : terminez d'abord l'installation.");
-    const general = S.general(config),
+    const general = socle.general(config),
       reglage = config.valeurs.fermetures || {};
-    const espaces = S.espaces(general).filter((e) => meta[e.reponses] && meta[e.referentiel]);
+    const espaces = socle.espaces(general).filter((candidat) => meta[candidat.reponses] && meta[candidat.referentiel]);
     if (!espaces.length) throw new Error("Aucune table des réponses installée.");
-    if (!espaces.some((e) => e.reponses === tableChoisie))
+    if (!espaces.some((candidat) => candidat.reponses === tableChoisie))
       tableChoisie = (
-        espaces.find((e) => e.reponses === reglage.table) ||
-        espaces.find((e) => e.champ === "EN") ||
+        espaces.find((candidat) => candidat.reponses === reglage.table) ||
+        espaces.find((candidat) => candidat.champ === "EN") ||
         espaces[0]
       ).reponses;
-    const espace = espaces.find((e) => e.reponses === tableChoisie);
+    const espace = espaces.find((candidat) => candidat.reponses === tableChoisie);
     const roles = config.valeurs.roles || {};
-    const rRep = S.associerColonnes(
+    const rRep = socle.associerColonnes(
       "reponses",
       meta[espace.reponses],
       { reponses: espace.reponses, referentiel: espace.referentiel },
       espace.reponses === general.reponses ? roles.reponses || {} : {},
       {},
     );
-    const rRef = S.associerColonnes(
+    const rRef = socle.associerColonnes(
       "referentiel",
       meta[espace.referentiel],
       { reponses: espace.reponses, referentiel: espace.referentiel },
       espace.referentiel === general.referentiel ? roles.referentiel || {} : {},
       {},
     );
-    const c = (r) => (rRep[r] && rRep[r].col) || null,
+    const colonneDuRole = (role) => (rRep[role] && rRep[role].col) || null,
       colsRep = meta[espace.reponses].colonnes;
     const ecrivable = (id) => id && colsRep[id] && !colsRep[id].isFormula;
     const cols = {
-      etab: c("Etablissement"),
-      dossier: c("Dossier"),
-      faits: c("Date_faits"),
-      cree: c("Cree_le"),
-      nature: c("Nature"),
-      qualif: c("Qualification"),
-      desc: c("Description"),
-      comm: c("Commentaire"),
-      auteur: c("Auteur"),
-      grave: c("Etat_plus_grave"),
+      etab: colonneDuRole("Etablissement"),
+      dossier: colonneDuRole("Dossier"),
+      faits: colonneDuRole("Date_faits"),
+      cree: colonneDuRole("Cree_le"),
+      nature: colonneDuRole("Nature"),
+      qualif: colonneDuRole("Qualification"),
+      desc: colonneDuRole("Description"),
+      comm: colonneDuRole("Commentaire"),
+      auteur: colonneDuRole("Auteur"),
+      grave: colonneDuRole("Etat_plus_grave"),
       uai: rRef.UAI && rRef.UAI.col,
       nom: rRef.Nom && rRef.Nom.col,
       commune: rRef.Commune && rRef.Commune.col,
@@ -138,14 +138,14 @@
     if (!cols.uai) manque.push(`UAI (référentiel ${espace.referentiel})`);
     if (!ecrivable(cols.auteur) && !ecrivable(cols.comm))
       manque.push("Auteur ou Commentaire (pour reconnaître les dossiers importés)");
-    const mq = colsRep[cols.qualif] || {};
+    const metaQualif = colsRep[cols.qualif] || {};
     let opts = {};
     try {
-      opts = mq.widgetOptions ? JSON.parse(mq.widgetOptions) : {};
+      opts = metaQualif.widgetOptions ? JSON.parse(metaQualif.widgetOptions) : {};
     } catch (_) {
       opts = {};
     }
-    const retour = new Set((general.retour_normale || ["RAS"]).map(S.normaliser));
+    const retour = new Set((general.retour_normale || ["RAS"]).map(socle.normaliser));
     const choix = Array.isArray(opts.choices) ? opts.choices : [];
     return {
       meta,
@@ -159,42 +159,42 @@
       ecrivable,
       retour,
       qualif: {
-        type: String(mq.type || ""),
-        liste: /^ChoiceList/.test(mq.type || ""),
+        type: String(metaQualif.type || ""),
+        liste: /^ChoiceList/.test(metaQualif.type || ""),
         choix,
         opts,
-        graves: choix.filter((q) => !retour.has(S.normaliser(q))),
+        graves: choix.filter((qualification) => !retour.has(socle.normaliser(qualification))),
       },
     };
   }
   // Rang de gravité d'une qualification (0 = la plus grave) ; hors des choix : après tous les choix
-  const rang = (q) => {
-    const i = ctx.qualif.graves.indexOf(q);
+  const rang = (qualification) => {
+    const i = ctx.qualif.graves.indexOf(qualification);
     return i < 0 ? ctx.qualif.graves.length : i;
   };
   // Valeur du fichier → choix de la colonne Qualification (sans accents ni majuscules) ; colonne sans choix : états connus
   function qualificationDe(brut) {
-    const n = S.normaliser(brut);
-    if (!n) return null;
+    const normalisee = socle.normaliser(brut);
+    if (!normalisee) return null;
     const liste = ctx.qualif.choix.length ? ctx.qualif.graves : ETATS;
-    return liste.find((q) => S.normaliser(q) === n) || null;
+    return liste.find((qualification) => socle.normaliser(qualification) === normalisee) || null;
   }
 
   /* ---------- Formule de l'état le plus grave : ordre de gravité figé à l'installation ---------- */
   function ordreFormule() {
-    const c = ctx.cols.grave && ctx.meta[ctx.espace.reponses].colonnes[ctx.cols.grave];
-    if (!c || !c.isFormula) return null;
-    const m = /^ORDRE = (\[.*\])$/m.exec(c.formula || "");
-    if (!m) return null;
+    const colonneGrave = ctx.cols.grave && ctx.meta[ctx.espace.reponses].colonnes[ctx.cols.grave];
+    if (!colonneGrave || !colonneGrave.isFormula) return null;
+    const correspondance = /^ORDRE = (\[.*\])$/m.exec(colonneGrave.formula || "");
+    if (!correspondance) return null;
     try {
-      return JSON.parse(m[1]);
+      return JSON.parse(correspondance[1]);
     } catch (_) {
       return null;
     }
   }
   const formuleEnRetard = () => {
-    const o = ordreFormule();
-    return !!o && ctx.qualif.choix.length > 0 && JSON.stringify(o) !== JSON.stringify(ctx.qualif.graves);
+    const ordre = ordreFormule();
+    return !!ordre && ctx.qualif.choix.length > 0 && JSON.stringify(ordre) !== JSON.stringify(ctx.qualif.graves);
   };
 
   /* ---------- Lecture du fichier ---------- */
@@ -202,27 +202,30 @@
     const res = {},
       pris = new Set();
     for (const [cle, motifs] of Object.entries(ENTETES)) {
-      for (const m of motifs) {
-        const h = entetes.find(
-          (e) => !pris.has(e) && m.test(S.normaliser(e)) && !(cle === "etat" && /statut/.test(S.normaliser(e))),
+      for (const motif of motifs) {
+        const enteteTrouvee = entetes.find(
+          (entete) =>
+            !pris.has(entete) &&
+            motif.test(socle.normaliser(entete)) &&
+            !(cle === "etat" && /statut/.test(socle.normaliser(entete))),
         );
-        if (h) {
-          res[cle] = h;
-          pris.add(h);
+        if (enteteTrouvee) {
+          res[cle] = enteteTrouvee;
+          pris.add(enteteTrouvee);
           break;
         }
       }
     }
     return res;
   }
-  async function lireFichier(f) {
-    const classeur = await T.lireFichier(f);
+  async function lireFichier(fichierChoisi) {
+    const classeur = await tableur.lireFichier(fichierChoisi);
     // première feuille qui a une colonne UAI et une colonne de date
     for (const nom of classeur.noms) {
       const feuille = await classeur.lire(nom);
       if (!feuille) continue;
       const colonnes = reconnaitre(feuille.entetes);
-      if (colonnes.uai && colonnes.date) return { nom: f.name, feuille: nom, ...feuille, colonnes };
+      if (colonnes.uai && colonnes.date) return { nom: fichierChoisi.name, feuille: nom, ...feuille, colonnes };
     }
     throw new Error("Aucune feuille du fichier n'a de colonne « UAI » et de colonne de date (date_fermeture).");
   }
@@ -238,36 +241,36 @@
     const parUai = new Map(),
       nomEtab = new Map();
     ref.id.forEach((id, i) => {
-      const u = String(ref[cols.uai][i] ?? "")
+      const uai = String(ref[cols.uai][i] ?? "")
         .trim()
         .toUpperCase();
-      if (u && !parUai.has(u)) parUai.set(u, id);
+      if (uai && !parUai.has(uai)) parUai.set(uai, id);
       nomEtab.set(id, {
         nom: cols.nom ? ref[cols.nom][i] : "",
         commune: cols.commune ? ref[cols.commune][i] : "",
-        uai: u,
+        uai: uai,
       });
     });
     // réponses : dossiers, jour de chaque version, versions importées
     const typeFaits = String((ctx.meta[espace.reponses].colonnes[cols.faits] || {}).type || "");
     const jourVersion = (i) => {
-      const f = rep[cols.faits] ? rep[cols.faits][i] : null;
-      if (f != null && f !== "") return /^DateTime/.test(typeFaits) ? S.jourParis(f) : isoUTC(f);
-      const c = cols.cree && rep[cols.cree] ? rep[cols.cree][i] : null;
-      return c != null && c !== "" ? S.jourParis(c) : "";
+      const faits = rep[cols.faits] ? rep[cols.faits][i] : null;
+      if (faits != null && faits !== "") return /^DateTime/.test(typeFaits) ? socle.jourParis(faits) : isoUTC(faits);
+      const creation = cols.cree && rep[cols.cree] ? rep[cols.cree][i] : null;
+      return creation != null && creation !== "" ? socle.jourParis(creation) : "";
     };
     const importee = (i) =>
       (cols.auteur && rep[cols.auteur] && rep[cols.auteur][i] === AUTEUR) ||
       (!cols.auteur && cols.comm && rep[cols.comm] && String(rep[cols.comm][i] || "").startsWith(AUTEUR));
     const qualifsDe = (i) => {
-      const v = rep[cols.qualif] ? rep[cols.qualif][i] : null;
-      return Array.isArray(v) ? v.slice(1) : v ? [v] : [];
+      const valeur = rep[cols.qualif] ? rep[cols.qualif][i] : null;
+      return Array.isArray(valeur) ? valeur.slice(1) : valeur ? [valeur] : [];
     };
     const dossiers = new Map();
     rep.id.forEach((id, i) => {
-      const d = refId(rep[cols.dossier] && rep[cols.dossier][i]) || id;
-      if (!dossiers.has(d)) dossiers.set(d, { id: d, versions: [] });
-      dossiers.get(d).versions.push({
+      const dossier = refId(rep[cols.dossier] && rep[cols.dossier][i]) || id;
+      if (!dossiers.has(dossier)) dossiers.set(dossier, { id: dossier, versions: [] });
+      dossiers.get(dossier).versions.push({
         id,
         i,
         jour: jourVersion(i),
@@ -277,54 +280,55 @@
       });
     });
     const parCle = new Map(); // établissement|jour → dossiers qui ont une version ce jour-là
-    for (const d of dossiers.values()) {
-      d.versions.sort((a, b) => a.cree - b.cree || a.id - b.id);
-      d.etab = (d.versions.find((v) => v.id === d.id) || d.versions[0]).etab;
-      d.importe = d.versions.every((v) => v.importee);
-      d.derniere = d.versions[d.versions.length - 1];
-      for (const j of new Set(d.versions.map((v) => v.jour))) {
-        if (!j || !d.etab) continue;
-        const k = `${d.etab}|${j}`;
+    for (const dossier of dossiers.values()) {
+      dossier.versions.sort((premiere, seconde) => premiere.cree - seconde.cree || premiere.id - seconde.id);
+      dossier.etab = (dossier.versions.find((version) => version.id === dossier.id) || dossier.versions[0]).etab;
+      dossier.importe = dossier.versions.every((version) => version.importee);
+      dossier.derniere = dossier.versions[dossier.versions.length - 1];
+      for (const j of new Set(dossier.versions.map((version) => version.jour))) {
+        if (!j || !dossier.etab) continue;
+        const k = `${dossier.etab}|${j}`;
         if (!parCle.has(k)) parCle.set(k, []);
-        parCle.get(k).push(d);
+        parCle.get(k).push(dossier);
       }
     }
     // fichier : une entrée par UAI et par jour, la plus grave
-    const c = fichier.colonnes,
+    const colonnes = fichier.colonnes,
       rejetees = [],
       etatsInconnus = new Map(),
       entrees = new Map();
     let fusionnees = 0;
-    fichier.lignes.forEach((l, k) => {
-      const jour = T.jourDe(l[c.date]),
-        uai = String(l[c.uai] ?? "")
+    fichier.lignes.forEach((ligneFichier, k) => {
+      const jour = tableur.jourDe(ligneFichier[colonnes.date]),
+        uai = String(ligneFichier[colonnes.uai] ?? "")
           .trim()
           .toUpperCase(),
-        brut = String(c.etat ? (l[c.etat] ?? "") : "").trim();
+        brut = String(colonnes.etat ? (ligneFichier[colonnes.etat] ?? "") : "").trim();
       const ligne = k + 2,
         info = {
           uai,
-          nom: c.nom ? l[c.nom] : "",
-          type: c.type ? l[c.type] : "",
-          commune: c.commune ? l[c.commune] : "",
+          nom: colonnes.nom ? ligneFichier[colonnes.nom] : "",
+          type: colonnes.type ? ligneFichier[colonnes.type] : "",
+          commune: colonnes.commune ? ligneFichier[colonnes.commune] : "",
         };
       if (!uai) return rejetees.push({ ligne, motif: "UAI vide", ...info });
-      if (!jour) return rejetees.push({ ligne, motif: `date illisible (« ${l[c.date] ?? ""} »)`, ...info });
-      const q = c.etat ? qualificationDe(brut) : null;
-      if (!q) {
+      if (!jour)
+        return rejetees.push({ ligne, motif: `date illisible (« ${ligneFichier[colonnes.date] ?? ""} »)`, ...info });
+      const qualification = colonnes.etat ? qualificationDe(brut) : null;
+      if (!qualification) {
         etatsInconnus.set(brut || "(vide)", (etatsInconnus.get(brut || "(vide)") || 0) + 1);
         return rejetees.push({ ligne, motif: `état non reconnu (« ${brut} »)`, ...info });
       }
       const cle = `${uai}|${jour}`,
-        e = entrees.get(cle);
-      if (!e) entrees.set(cle, { ...info, jour, qualif: q });
+        entree = entrees.get(cle);
+      if (!entree) entrees.set(cle, { ...info, jour, qualif: qualification });
       else {
         fusionnees++;
-        if (rang(q) < rang(e.qualif)) e.qualif = q;
+        if (rang(qualification) < rang(entree.qualif)) entree.qualif = qualification;
       }
     });
     // classement
-    const p = {
+    const classement = {
       creations: [],
       versions: [],
       inchanges: [],
@@ -339,94 +343,114 @@
       jours: new Set(),
     };
     const vusEtabJour = new Set();
-    for (const e of entrees.values()) {
-      p.jours.add(e.jour);
-      const etab = parUai.get(e.uai);
+    for (const entree of entrees.values()) {
+      classement.jours.add(entree.jour);
+      const etab = parUai.get(entree.uai);
       if (!etab) {
-        p.inconnus.push(e);
+        classement.inconnus.push(entree);
         continue;
       }
       const ref = nomEtab.get(etab) || {},
-        x = { ...e, etab, nomRef: ref.nom || e.nom, communeRef: ref.commune || e.commune };
-      vusEtabJour.add(`${etab}|${e.jour}`);
-      const ds = parCle.get(`${etab}|${e.jour}`) || [],
-        agents = ds.filter((d) => !d.importe),
-        imp = ds.filter((d) => d.importe);
+        entreeRapprochee = {
+          ...entree,
+          etab,
+          nomRef: ref.nom || entree.nom,
+          communeRef: ref.commune || entree.commune,
+        };
+      vusEtabJour.add(`${etab}|${entree.jour}`);
+      const dossiersDuJour = parCle.get(`${etab}|${entree.jour}`) || [],
+        agents = dossiersDuJour.filter((dossier) => !dossier.importe),
+        imp = dossiersDuJour.filter((dossier) => dossier.importe);
       if (agents.length) {
         // qualification de la version la plus récente de ce jour (état actuel du dossier de l'agent)
-        const vs = agents
-          .flatMap((d) => d.versions.filter((v) => v.jour === e.jour))
-          .sort((a, b) => a.cree - b.cree || a.id - b.id);
-        const qa = vs.length ? qualifsDe(vs[vs.length - 1].i).sort((a, b) => rang(a) - rang(b))[0] || "" : "";
-        (qa === e.qualif ? p.concordants : p.ecarts).push({ ...x, qualifAgent: qa, dossier: agents[0].id });
+        const versions = agents
+          .flatMap((dossier) => dossier.versions.filter((version) => version.jour === entree.jour))
+          .sort((premiere, seconde) => premiere.cree - seconde.cree || premiere.id - seconde.id);
+        const qualifAgent = versions.length
+          ? qualifsDe(versions[versions.length - 1].i).sort((premiere, seconde) => rang(premiere) - rang(seconde))[0] ||
+            ""
+          : "";
+        (qualifAgent === entree.qualif ? classement.concordants : classement.ecarts).push({
+          ...entreeRapprochee,
+          qualifAgent: qualifAgent,
+          dossier: agents[0].id,
+        });
       } else if (imp.length) {
-        const d = imp[0],
-          qd = qualifsDe(d.derniere.i)[0] || "";
-        if (qd === e.qualif) p.inchanges.push({ ...x, dossier: d.id });
-        else p.versions.push({ ...x, avant: qd, dossier: d.id });
-      } else p.creations.push(x);
+        const dossierImporte = imp[0],
+          qualifImportee = qualifsDe(dossierImporte.derniere.i)[0] || "";
+        if (qualifImportee === entree.qualif)
+          classement.inchanges.push({ ...entreeRapprochee, dossier: dossierImporte.id });
+        else classement.versions.push({ ...entreeRapprochee, avant: qualifImportee, dossier: dossierImporte.id });
+      } else classement.creations.push(entreeRapprochee);
     }
     // dossiers importés absents du fichier, pour les jours que couvre le fichier
-    for (const d of dossiers.values()) {
-      if (!d.importe || !d.etab) continue;
-      const j = (d.versions.find((v) => v.id === d.id) || d.versions[0]).jour;
-      if (!p.jours.has(j) || vusEtabJour.has(`${d.etab}|${j}`)) continue;
-      const ref = nomEtab.get(d.etab) || {};
-      p.absents.push({
+    for (const dossier of dossiers.values()) {
+      if (!dossier.importe || !dossier.etab) continue;
+      const j = (dossier.versions.find((version) => version.id === dossier.id) || dossier.versions[0]).jour;
+      if (!classement.jours.has(j) || vusEtabJour.has(`${dossier.etab}|${j}`)) continue;
+      const ref = nomEtab.get(dossier.etab) || {};
+      classement.absents.push({
         uai: ref.uai,
         nomRef: ref.nom,
         communeRef: ref.commune,
         jour: j,
-        qualif: qualifsDe(d.derniere.i)[0] || "",
-        dossier: d.id,
+        qualif: qualifsDe(dossier.derniere.i)[0] || "",
+        dossier: dossier.id,
       });
     }
-    const tri = (a, b) => (a.jour < b.jour ? -1 : a.jour > b.jour ? 1 : String(a.uai).localeCompare(String(b.uai)));
+    const tri = (premier, second) =>
+      premier.jour < second.jour
+        ? -1
+        : premier.jour > second.jour
+          ? 1
+          : String(premier.uai).localeCompare(String(second.uai));
     for (const k of ["creations", "versions", "inchanges", "concordants", "ecarts", "inconnus", "absents"])
-      p[k].sort(tri);
-    return p;
+      classement[k].sort(tri);
+    return classement;
   }
 
   /* ---------- Écriture ---------- */
-  function champs(x, nature, dossier) {
+  function champs(entree, nature, dossier) {
     const { cols, ecrivable } = ctx,
-      f = {};
+      ligneAEcrire = {};
     const typeFaits = String((ctx.meta[ctx.espace.reponses].colonnes[cols.faits] || {}).type || "");
-    f[cols.etab] = x.etab;
-    f[cols.faits] = secondesJour(x.jour, /^DateTime/.test(typeFaits));
-    f[cols.qualif] = ctx.qualif.liste ? ["L", x.qualif] : x.qualif;
-    if (dossier) f[cols.dossier] = dossier;
-    if (ecrivable(cols.nature)) f[cols.nature] = nature;
-    if (ecrivable(cols.desc)) f[cols.desc] = `${x.qualif} selon la base des fermetures du ${jourFr(x.jour)}.`;
-    if (ecrivable(cols.auteur)) f[cols.auteur] = AUTEUR;
+    ligneAEcrire[cols.etab] = entree.etab;
+    ligneAEcrire[cols.faits] = secondesJour(entree.jour, /^DateTime/.test(typeFaits));
+    ligneAEcrire[cols.qualif] = ctx.qualif.liste ? ["L", entree.qualif] : entree.qualif;
+    if (dossier) ligneAEcrire[cols.dossier] = dossier;
+    if (ecrivable(cols.nature)) ligneAEcrire[cols.nature] = nature;
+    if (ecrivable(cols.desc))
+      ligneAEcrire[cols.desc] = `${entree.qualif} selon la base des fermetures du ${jourFr(entree.jour)}.`;
+    if (ecrivable(cols.auteur)) ligneAEcrire[cols.auteur] = AUTEUR;
     if (ecrivable(cols.comm))
-      f[cols.comm] = `${AUTEUR} — fichier « ${fichier.nom} », importé le ${jourFr(aujourdhui())}.`;
+      ligneAEcrire[cols.comm] = `${AUTEUR} — fichier « ${fichier.nom} », importé le ${jourFr(aujourdhui())}.`;
     // date de saisie : posée par Grist (formule d'initialisation), sinon l'heure de l'import
-    const mc = cols.cree && ctx.meta[ctx.espace.reponses].colonnes[cols.cree];
-    if (mc && !mc.isFormula && !mc.formula) f[cols.cree] = Date.now() / 1000;
-    return f;
+    const metaCree = cols.cree && ctx.meta[ctx.espace.reponses].colonnes[cols.cree];
+    if (metaCree && !metaCree.isFormula && !metaCree.formula) ligneAEcrire[cols.cree] = Date.now() / 1000;
+    return ligneAEcrire;
   }
   const enColonnes = (liste) => {
-    const r = {};
-    liste.forEach((f, k) => {
-      for (const [c, v] of Object.entries(f)) {
-        (r[c] = r[c] || new Array(liste.length).fill(null))[k] = v;
+    const parColonne = {};
+    liste.forEach((ligneAEcrire, k) => {
+      for (const [identifiantColonne, valeur] of Object.entries(ligneAEcrire)) {
+        (parColonne[identifiantColonne] = parColonne[identifiantColonne] || new Array(liste.length).fill(null))[k] =
+          valeur;
       }
     });
-    return r;
+    return parColonne;
   };
   async function ajouter(table, liste) {
     const ids = [];
     for (let k = 0; k < liste.length; k += LOT) {
       const lot = liste.slice(k, k + LOT);
-      const r = await Donnees.ecrire([["BulkAddRecord", table, lot.map(() => null), enColonnes(lot)]]);
-      const rv = r && r.retValues ? r.retValues[0] : null;
-      if (!Array.isArray(rv) || rv.length !== lot.length)
+      const resultat = await Donnees.ecrire([["BulkAddRecord", table, lot.map(() => null), enColonnes(lot)]]);
+      const identifiantsCrees = resultat && resultat.retValues ? resultat.retValues[0] : null;
+      if (!Array.isArray(identifiantsCrees) || identifiantsCrees.length !== lot.length)
         throw new Error("Grist n'a pas rendu les numéros des lignes créées.");
-      ids.push(...rv);
+      ids.push(...identifiantsCrees);
       fait += lot.length;
-      const b = $("fm-progression");
-      if (b) b.value = fait;
+      const barre = $("fm-progression");
+      if (barre) barre.value = fait;
     }
     return ids;
   }
@@ -458,7 +482,7 @@
       // 1. nouveaux dossiers, rattachés à eux-mêmes ; 2. nouvelles versions des dossiers importés
       const ids = await ajouter(
         table,
-        plan.creations.map((x) => champs(x, S.NATURES[0], null)),
+        plan.creations.map((entree) => champs(entree, socle.NATURES[0], null)),
       );
       for (let k = 0; k < ids.length; k += LOT) {
         const lot = ids.slice(k, k + LOT);
@@ -466,7 +490,7 @@
       }
       await ajouter(
         table,
-        plan.versions.map((x) => champs(x, S.NATURES[1], x.dossier)),
+        plan.versions.map((entree) => champs(entree, socle.NATURES[1], entree.dossier)),
       );
       const trace = {
         le: new Date().toISOString(),
@@ -483,23 +507,23 @@
         rejetees: plan.rejetees.length,
         jours: [...plan.jours].sort(),
       };
-      const cfg = await S.lireConfig(),
-        r = (cfg && cfg.valeurs.fermetures) || {};
-      await S.ecrireConfig("fermetures", {
-        ...r,
+      const cfg = await socle.lireConfig(),
+        reglage = (cfg && cfg.valeurs.fermetures) || {};
+      await socle.ecrireConfig("fermetures", {
+        ...reglage,
         table,
-        imports: [...(r.imports || []), trace].slice(-MAX_HISTORIQUE),
+        imports: [...(reglage.imports || []), trace].slice(-MAX_HISTORIQUE),
       });
       message = {
-        texte: `Import terminé : ${nf(trace.crees)} dossier(s) créé(s), ${nf(trace.versions)} version(s) ajoutée(s).`,
+        texte: `Import terminé : ${formaterNombre(trace.crees)} dossier(s) créé(s), ${formaterNombre(trace.versions)} version(s) ajoutée(s).`,
         ok: true,
       };
       Donnees.viderCache();
       ctx = await contexte();
       plan = await analyser();
-    } catch (e) {
+    } catch (erreur) {
       message = {
-        texte: `Échec de l'import : ${e.message || e}. Les lignes déjà écrites restent ; relancer l'import ne crée pas de doublon.`,
+        texte: `Échec de l'import : ${erreur.message || erreur}. Les lignes déjà écrites restent ; relancer l'import ne crée pas de doublon.`,
         ok: false,
       };
     } finally {
@@ -512,8 +536,10 @@
   async function ajouterChoix(valeurs) {
     const { qualif, cols, espace, retour } = ctx,
       choix = qualif.choix.slice();
-    const pos = choix.findIndex((q) => retour.has(S.normaliser(q))); // avant les qualifications de retour à la normale
-    const nouveaux = valeurs.filter((v) => !choix.some((q) => S.normaliser(q) === S.normaliser(v)));
+    const pos = choix.findIndex((qualification) => retour.has(socle.normaliser(qualification))); // avant les qualifications de retour à la normale
+    const nouveaux = valeurs.filter(
+      (valeur) => !choix.some((qualification) => socle.normaliser(qualification) === socle.normaliser(valeur)),
+    );
     choix.splice(pos < 0 ? choix.length : pos, 0, ...nouveaux);
     await Donnees.ecrire([
       [
@@ -526,12 +552,12 @@
     if (window.Repartition && window.Repartition.majSchemaPublic) {
       // copie des colonnes lue par les liens d'établissement
       try {
-        const g = S.general(await S.lireConfig());
+        const general = socle.general(await socle.lireConfig());
         await window.Repartition.majSchemaPublic(
-          await S.lireMeta(),
-          await S.lireConfig(),
-          g,
-          await window.Repartition.lireFormulairesPublies(g),
+          await socle.lireMeta(),
+          await socle.lireConfig(),
+          general,
+          await window.Repartition.lireFormulairesPublies(general),
         );
       } catch (_) {
         /* rafraîchie à l'ouverture de l'onglet */
@@ -540,8 +566,8 @@
   }
   async function majFormuleGrave() {
     const { cols, espace, qualif } = ctx,
-      c = ctx.meta[espace.reponses].colonnes[cols.grave];
-    const formule = S.formuleEtatPlusGrave(
+      metaGrave = ctx.meta[espace.reponses].colonnes[cols.grave];
+    const formule = socle.formuleEtatPlusGrave(
       {
         reponses: espace.reponses,
         cols: { Etablissement: cols.etab, Date_faits: cols.faits, Cree_le: cols.cree, Qualification: cols.qualif },
@@ -549,95 +575,105 @@
       qualif.choix,
     );
     const modif = { formula: formule };
-    if (/^Choice$/.test(c.type)) {
-      const graves = qualif.choix.filter((q) => !/^\s*ras\s*$/i.test(q)),
-        o = {};
-      graves.forEach((q) => {
-        if (qualif.opts.choiceOptions && qualif.opts.choiceOptions[q]) o[q] = qualif.opts.choiceOptions[q];
+    if (/^Choice$/.test(metaGrave.type)) {
+      const graves = qualif.choix.filter((qualification) => !/^\s*ras\s*$/i.test(qualification)),
+        optionsChoix = {};
+      graves.forEach((qualification) => {
+        if (qualif.opts.choiceOptions && qualif.opts.choiceOptions[qualification])
+          optionsChoix[qualification] = qualif.opts.choiceOptions[qualification];
       });
-      modif.widgetOptions = JSON.stringify({ choices: graves, choiceOptions: o });
+      modif.widgetOptions = JSON.stringify({ choices: graves, choiceOptions: optionsChoix });
     }
     await Donnees.ecrire([["ModifyColumn", espace.reponses, cols.grave, modif]]);
   }
 
   /* ---------- Affichage ---------- */
   function csv(nom, entetes, lignes) {
-    const cell = (s) => {
-      s = String(s ?? "");
-      return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    const cell = (valeur) => {
+      valeur = String(valeur ?? "");
+      return /[;"\n]/.test(valeur) ? `"${valeur.replace(/"/g, '""')}"` : valeur;
     };
-    const texte = [entetes, ...lignes].map((l) => l.map(cell).join(";")).join("\r\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob(["﻿" + texte], { type: "text/csv;charset=utf-8" }));
-    a.download = `${nom}-${aujourdhui()}.csv`;
-    a.click();
+    const texte = [entetes, ...lignes].map((ligne) => ligne.map(cell).join(";")).join("\r\n");
+    const lien = document.createElement("a");
+    lien.href = URL.createObjectURL(new Blob(["﻿" + texte], { type: "text/csv;charset=utf-8" }));
+    lien.download = `${nom}-${aujourdhui()}.csv`;
+    lien.click();
   }
   const LISTES = {
     creations: {
       titre: "Dossiers à créer",
       entetes: ["Jour", "UAI", "Établissement", "Commune", "Qualification"],
-      ligne: (x) => [jourFr(x.jour), x.uai, x.nomRef, x.communeRef, x.qualif],
+      ligne: (entree) => [jourFr(entree.jour), entree.uai, entree.nomRef, entree.communeRef, entree.qualif],
     },
     versions: {
       titre: "Dossiers importés dont la qualification change (nouvelle version)",
       entetes: ["Jour", "UAI", "Établissement", "Commune", "Avant", "Après", "Dossier"],
-      ligne: (x) => [jourFr(x.jour), x.uai, x.nomRef, x.communeRef, x.avant, x.qualif, x.dossier],
+      ligne: (entree) => [
+        jourFr(entree.jour),
+        entree.uai,
+        entree.nomRef,
+        entree.communeRef,
+        entree.avant,
+        entree.qualif,
+        entree.dossier,
+      ],
     },
     inchanges: {
       titre: "Dossiers importés inchangés",
       entetes: ["Jour", "UAI", "Établissement", "Qualification", "Dossier"],
-      ligne: (x) => [jourFr(x.jour), x.uai, x.nomRef, x.qualif, x.dossier],
+      ligne: (entree) => [jourFr(entree.jour), entree.uai, entree.nomRef, entree.qualif, entree.dossier],
     },
     concordants: {
       titre: "Déjà saisis par un agent, même qualification",
       entetes: ["Jour", "UAI", "Établissement", "Qualification", "Dossier"],
-      ligne: (x) => [jourFr(x.jour), x.uai, x.nomRef, x.qualif, x.dossier],
+      ligne: (entree) => [jourFr(entree.jour), entree.uai, entree.nomRef, entree.qualif, entree.dossier],
     },
     ecarts: {
       titre: "Écarts avec un dossier saisi par un agent (le dossier de l'agent prime, rien n'est écrit)",
       entetes: ["Jour", "UAI", "Établissement", "Commune", "Base des fermetures", "Dossier de l'agent", "Dossier"],
-      ligne: (x) => [
-        jourFr(x.jour),
-        x.uai,
-        x.nomRef,
-        x.communeRef,
-        x.qualif,
-        x.qualifAgent || "(sans qualification)",
-        x.dossier,
+      ligne: (entree) => [
+        jourFr(entree.jour),
+        entree.uai,
+        entree.nomRef,
+        entree.communeRef,
+        entree.qualif,
+        entree.qualifAgent || "(sans qualification)",
+        entree.dossier,
       ],
     },
     inconnus: {
       titre: "UAI absents du référentiel (non importés)",
       entetes: ["Jour", "UAI", "Nom (fichier)", "Type (fichier)", "Commune (fichier)", "État"],
-      ligne: (x) => [jourFr(x.jour), x.uai, x.nom, x.type, x.commune, x.qualif],
+      ligne: (entree) => [jourFr(entree.jour), entree.uai, entree.nom, entree.type, entree.commune, entree.qualif],
     },
     absents: {
       titre: "Dossiers importés absents du fichier pour leur jour (rien n'est retiré)",
       entetes: ["Jour", "UAI", "Établissement", "Qualification", "Dossier"],
-      ligne: (x) => [jourFr(x.jour), x.uai, x.nomRef, x.qualif, x.dossier],
+      ligne: (entree) => [jourFr(entree.jour), entree.uai, entree.nomRef, entree.qualif, entree.dossier],
     },
     rejetees: {
       titre: "Lignes du fichier écartées",
       entetes: ["Ligne", "Motif", "UAI", "Nom (fichier)", "Commune (fichier)"],
-      ligne: (x) => [x.ligne, x.motif, x.uai, x.nom, x.commune],
+      ligne: (entree) => [entree.ligne, entree.motif, entree.uai, entree.nom, entree.commune],
     },
   };
   function liste(cle, alerte) {
-    const L = LISTES[cle],
-      l = plan[cle];
-    if (!l.length) return "";
-    const lignes = l
+    const modele = LISTES[cle],
+      entrees = plan[cle];
+    if (!entrees.length) return "";
+    const lignes = entrees
       .slice(0, MAX_LISTE)
       .map(
-        (x) =>
-          `<tr>${L.ligne(x)
-            .map((v) => `<td>${esc(v)}</td>`)
+        (entree) =>
+          `<tr>${modele
+            .ligne(entree)
+            .map((cellule) => `<td>${esc(cellule)}</td>`)
             .join("")}</tr>`,
       )
       .join("");
-    return `<details${alerte ? " open" : ""}><summary><b>${nf(l.length)}</b> — ${esc(L.titre)}</summary>
-      <div class="fm-detail"><table><tr>${L.entetes.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>${lignes}</table></div>
-      ${l.length > MAX_LISTE ? `<p class="note">${nf(MAX_LISTE)} premières lignes sur ${nf(l.length)} : la liste complète est dans le fichier.</p>` : ""}
+    return `<details${alerte ? " open" : ""}><summary><b>${formaterNombre(entrees.length)}</b> — ${esc(modele.titre)}</summary>
+      <div class="fm-detail"><table><tr>${modele.entetes.map((entete) => `<th>${esc(entete)}</th>`).join("")}</tr>${lignes}</table></div>
+      ${entrees.length > MAX_LISTE ? `<p class="note">${formaterNombre(MAX_LISTE)} premières lignes sur ${formaterNombre(entrees.length)} : la liste complète est dans le fichier.</p>` : ""}
       <p><button type="button" class="secondaire" data-fm="csv" data-liste="${cle}">Télécharger la liste (.csv)</button></p></details>`;
   }
   function blocQualifications() {
@@ -645,59 +681,61 @@
     if (!qualif.choix.length)
       return `<p class="note">La colonne ${esc(cols.qualif)} n'a pas de liste de choix : les états « ${ETATS.join(" », « ")} » sont écrits tels quels.</p>`;
     const voulus = [
-      ...new Set([...ETATS, ...(plan ? [...plan.etatsInconnus.keys()].filter((v) => v !== "(vide)") : [])]),
+      ...new Set([...ETATS, ...(plan ? [...plan.etatsInconnus.keys()].filter((etat) => etat !== "(vide)") : [])]),
     ];
-    const manquants = voulus.filter((v) => !qualificationDe(v));
-    const rangs = ETATS.filter((v) => qualificationDe(v)).map(
-      (v) => `« ${esc(qualificationDe(v))} » : rang ${rang(qualificationDe(v)) + 1} sur ${qualif.graves.length}`,
+    const manquants = voulus.filter((etat) => !qualificationDe(etat));
+    const rangs = ETATS.filter((etat) => qualificationDe(etat)).map(
+      (etat) =>
+        `« ${esc(qualificationDe(etat))} » : rang ${rang(qualificationDe(etat)) + 1} sur ${qualif.graves.length}`,
     );
-    let h =
-      `<p>Ordre de gravité (choix de la colonne <code>${esc(cols.qualif)}</code> de ${esc(espace.reponses)}, du plus grave au moins grave) : ${qualif.graves.map((q) => esc(q)).join(" › ") || "—"}.` +
+    let html =
+      `<p>Ordre de gravité (choix de la colonne <code>${esc(cols.qualif)}</code> de ${esc(espace.reponses)}, du plus grave au moins grave) : ${qualif.graves.map((qualification) => esc(qualification)).join(" › ") || "—"}.` +
       `${rangs.length ? ` ${rangs.join(" ; ")}.` : ""} Le rang se règle dans Grist, en déplaçant les choix de la colonne.</p>`;
     if (manquants.length)
-      h += `<p class="avert">Absent des choix de qualification : ${manquants.map((v) => `« ${esc(v)} »`).join(", ")}. L'import écarte les lignes qui portent cet état.
+      html += `<p class="avert">Absent des choix de qualification : ${manquants.map((etat) => `« ${esc(etat)} »`).join(", ")}. L'import écarte les lignes qui portent cet état.
       <button type="button" class="secondaire" data-fm="choix" data-valeurs="${esc(JSON.stringify(manquants))}">Ajouter aux choix</button>
       <span class="note">(placés avant les qualifications de retour à la normale ; déplacez-les ensuite à leur rang dans Grist)</span></p>`;
     if (formuleEnRetard())
-      h += `<p class="avert">La formule <code>${esc(cols.grave)}</code> (état le plus grave) garde l'ordre de gravité de l'installation : ${esc(JSON.stringify(ordreFormule()))}.
+      html += `<p class="avert">La formule <code>${esc(cols.grave)}</code> (état le plus grave) garde l'ordre de gravité de l'installation : ${esc(JSON.stringify(ordreFormule()))}.
       <button type="button" class="secondaire" data-fm="formule">Reprendre l'ordre actuel des choix</button></p>`;
-    return h;
+    return html;
   }
   function blocPlan() {
     if (!fichier) return "";
-    const c = fichier.colonnes;
-    let h = `<p>Fichier « ${esc(fichier.nom)} »${fichier.feuille && fichier.feuille !== "Feuille 1" ? `, feuille « ${esc(fichier.feuille)} »` : ""} : ${nf(fichier.lignes.length)} ligne(s).
+    const colonnes = fichier.colonnes;
+    let html = `<p>Fichier « ${esc(fichier.nom)} »${fichier.feuille && fichier.feuille !== "Feuille 1" ? `, feuille « ${esc(fichier.feuille)} »` : ""} : ${formaterNombre(fichier.lignes.length)} ligne(s).
       Colonnes reconnues : ${Object.keys(LIBELLES_ENTETES)
-        .map((k) => `${LIBELLES_ENTETES[k]} = ${c[k] ? `« ${esc(c[k])} »` : "<i>absente</i>"}`)
+        .map((k) => `${LIBELLES_ENTETES[k]} = ${colonnes[k] ? `« ${esc(colonnes[k])} »` : "<i>absente</i>"}`)
         .join(" · ")}.</p>`;
-    if (!c.etat) h += `<p class="avert">Aucune colonne « Etat » : impossible de connaître la qualification.</p>`;
-    if (!plan) return h;
+    if (!colonnes.etat)
+      html += `<p class="avert">Aucune colonne « Etat » : impossible de connaître la qualification.</p>`;
+    if (!plan) return html;
     const jours = [...plan.jours].sort();
-    h += `<p>${nf(plan.creations.length + plan.versions.length + plan.inchanges.length + plan.concordants.length + plan.ecarts.length + plan.inconnus.length)} établissement(s) × jour,
-      ${jours.length ? `du ${jourFr(jours[0])} au ${jourFr(jours[jours.length - 1])}` : "aucun jour lisible"}${plan.fusionnees ? ` (${nf(plan.fusionnees)} ligne(s) en double fusionnée(s), la qualification la plus grave est gardée)` : ""}.</p>
-      <table class="fm-compte"><tr><th>À écrire</th><th class="n">Dossiers à créer</th><td class="n">${nf(plan.creations.length)}</td><th class="n">Nouvelles versions</th><td class="n">${nf(plan.versions.length)}</td></tr>
-      <tr><th>Sans écriture</th><th class="n">Inchangés</th><td class="n">${nf(plan.inchanges.length)}</td><th class="n">Déjà saisis par un agent</th><td class="n">${nf(plan.concordants.length)}</td></tr>
-      <tr><th>À examiner</th><th class="n">Écarts avec un agent</th><td class="n">${nf(plan.ecarts.length)}</td><th class="n">UAI inconnus</th><td class="n">${nf(plan.inconnus.length)}</td></tr>
-      <tr><th></th><th class="n">Importés absents du fichier</th><td class="n">${nf(plan.absents.length)}</td><th class="n">Lignes écartées</th><td class="n">${nf(plan.rejetees.length)}</td></tr></table>`;
-    h +=
+    html += `<p>${formaterNombre(plan.creations.length + plan.versions.length + plan.inchanges.length + plan.concordants.length + plan.ecarts.length + plan.inconnus.length)} établissement(s) × jour,
+      ${jours.length ? `du ${jourFr(jours[0])} au ${jourFr(jours[jours.length - 1])}` : "aucun jour lisible"}${plan.fusionnees ? ` (${formaterNombre(plan.fusionnees)} ligne(s) en double fusionnée(s), la qualification la plus grave est gardée)` : ""}.</p>
+      <table class="fm-compte"><tr><th>À écrire</th><th class="n">Dossiers à créer</th><td class="n">${formaterNombre(plan.creations.length)}</td><th class="n">Nouvelles versions</th><td class="n">${formaterNombre(plan.versions.length)}</td></tr>
+      <tr><th>Sans écriture</th><th class="n">Inchangés</th><td class="n">${formaterNombre(plan.inchanges.length)}</td><th class="n">Déjà saisis par un agent</th><td class="n">${formaterNombre(plan.concordants.length)}</td></tr>
+      <tr><th>À examiner</th><th class="n">Écarts avec un agent</th><td class="n">${formaterNombre(plan.ecarts.length)}</td><th class="n">UAI inconnus</th><td class="n">${formaterNombre(plan.inconnus.length)}</td></tr>
+      <tr><th></th><th class="n">Importés absents du fichier</th><td class="n">${formaterNombre(plan.absents.length)}</td><th class="n">Lignes écartées</th><td class="n">${formaterNombre(plan.rejetees.length)}</td></tr></table>`;
+    html +=
       ["ecarts", "inconnus", "rejetees", "absents"].map((k) => liste(k, k !== "absents")).join("") +
       ["creations", "versions", "inchanges", "concordants"].map((k) => liste(k)).join("");
-    const n = plan.creations.length + plan.versions.length;
-    h += `<p class="note">Chaque ligne créée est un signalement comme un autre : si un relais (n8n vers Tchap…) publie chaque nouvelle version, filtrez-y l'auteur « ${esc(AUTEUR)} » avant d'importer un gros fichier.</p>
-      <p><button type="button" class="primaire" data-fm="importer"${n && !enCours && !ctx.manque.length ? "" : " disabled"}>${n ? `Importer : ${nf(plan.creations.length)} dossier(s), ${nf(plan.versions.length)} version(s)` : "Rien à importer"}</button>
+    const nombre = plan.creations.length + plan.versions.length;
+    html += `<p class="note">Chaque ligne créée est un signalement comme un autre : si un relais (n8n vers Tchap…) publie chaque nouvelle version, filtrez-y l'auteur « ${esc(AUTEUR)} » avant d'importer un gros fichier.</p>
+      <p><button type="button" class="primaire" data-fm="importer"${nombre && !enCours && !ctx.manque.length ? "" : " disabled"}>${nombre ? `Importer : ${formaterNombre(plan.creations.length)} dossier(s), ${formaterNombre(plan.versions.length)} version(s)` : "Rien à importer"}</button>
       ${enCours ? ` <progress id="fm-progression" max="${total}" value="${fait}"></progress>` : ""}</p>`;
-    return h;
+    return html;
   }
   function blocHistorique() {
-    const l = (ctx.reglage.imports || []).slice().reverse();
-    if (!l.length) return "";
-    return `<details><summary>Imports précédents (${l.length})</summary><div class="fm-detail"><table><tr><th>Date</th><th>Fichier</th><th>Table</th><th class="n">Jours</th><th class="n">Dossiers créés</th><th class="n">Versions</th><th class="n">Écarts</th><th class="n">UAI inconnus</th></tr>
-      ${l
+    const imports = (ctx.reglage.imports || []).slice().reverse();
+    if (!imports.length) return "";
+    return `<details><summary>Imports précédents (${imports.length})</summary><div class="fm-detail"><table><tr><th>Date</th><th>Fichier</th><th>Table</th><th class="n">Jours</th><th class="n">Dossiers créés</th><th class="n">Versions</th><th class="n">Écarts</th><th class="n">UAI inconnus</th></tr>
+      ${imports
         .map(
           (
-            x,
-          ) => `<tr><td>${esc(new Date(x.le).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" }))}</td><td>${esc(x.fichier)}</td><td>${esc(x.table)}</td>
-        <td class="n">${(x.jours || []).length}</td><td class="n">${nf(x.crees)}</td><td class="n">${nf(x.versions)}</td><td class="n">${nf(x.ecarts)}</td><td class="n">${nf(x.inconnus)}</td></tr>`,
+            importation,
+          ) => `<tr><td>${esc(new Date(importation.le).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" }))}</td><td>${esc(importation.fichier)}</td><td>${esc(importation.table)}</td>
+        <td class="n">${(importation.jours || []).length}</td><td class="n">${formaterNombre(importation.crees)}</td><td class="n">${formaterNombre(importation.versions)}</td><td class="n">${formaterNombre(importation.ecarts)}</td><td class="n">${formaterNombre(importation.inconnus)}</td></tr>`,
         )
         .join("")}</table></div></details>`;
   }
@@ -711,22 +749,22 @@
     racine.innerHTML = `<section class="carte" id="fermetures-carte"><h2>Import de la base des fermetures</h2>
       <p class="note">Chaque ligne du fichier (date de fermeture, UAI, état) devient le dossier du jour de l'établissement, avec l'état comme qualification : les fermetures comptent dans la frise des durées et les cartes du tableau de bord.
       Un dossier saisi par un agent le même jour prime ; un réimport ne crée pas de doublon ; un UAI absent du référentiel n'est pas importé.</p>
-      ${espaces.length > 1 ? `<p><label>Table des réponses <select id="fm-table">${espaces.map((e) => `<option value="${esc(e.reponses)}"${e.reponses === espace.reponses ? " selected" : ""}>${esc(e.libelle)} — ${esc(e.reponses)}</option>`).join("")}</select></label></p>` : ""}
+      ${espaces.length > 1 ? `<p><label>Table des réponses <select id="fm-table">${espaces.map((candidat) => `<option value="${esc(candidat.reponses)}"${candidat.reponses === espace.reponses ? " selected" : ""}>${esc(candidat.libelle)} — ${esc(candidat.reponses)}</option>`).join("")}</select></label></p>` : ""}
       ${manque.length ? `<p class="avert">Colonnes introuvables dans ${esc(espace.reponses)} : ${manque.map(esc).join(", ")}. Voir l'onglet Installation.</p>` : blocQualifications()}
       <p><label>Fichier (.csv, .txt ou .xlsx) <input type="file" id="fm-fichier" accept=".csv,.txt,.tsv,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"${enCours ? " disabled" : ""}></label></p>
       ${message ? `<p class="${message.ok ? "ok" : "avert"}" role="status">${esc(message.texte)}</p>` : ""}
       ${blocPlan()}${blocHistorique()}</section>`;
     lier();
   }
-  async function surFichier(f) {
+  async function surFichier(fichierChoisi) {
     message = null;
     plan = null;
     fichier = null;
     try {
-      fichier = await lireFichier(f);
+      fichier = await lireFichier(fichierChoisi);
       if (fichier.colonnes.etat && !ctx.manque.length) plan = await analyser();
-    } catch (e) {
-      message = { texte: e.message || String(e), ok: false };
+    } catch (erreur) {
+      message = { texte: erreur.message || String(erreur), ok: false };
     }
     dessiner();
   }
@@ -737,37 +775,37 @@
     dessiner();
   }
   function lier() {
-    const f = $("fm-fichier");
-    if (f)
-      f.addEventListener("change", (e) => {
-        if (e.target.files[0]) surFichier(e.target.files[0]);
+    const champFichier = $("fm-fichier");
+    if (champFichier)
+      champFichier.addEventListener("change", (evenement) => {
+        if (evenement.target.files[0]) surFichier(evenement.target.files[0]);
       });
-    const t = $("fm-table");
-    if (t)
-      t.addEventListener("change", async () => {
-        tableChoisie = t.value;
+    const menuTable = $("fm-table");
+    if (menuTable)
+      menuTable.addEventListener("change", async () => {
+        tableChoisie = menuTable.value;
         plan = null;
-        await rafraichir().catch((e) => {
-          message = { texte: e.message, ok: false };
+        await rafraichir().catch((erreur) => {
+          message = { texte: erreur.message, ok: false };
           dessiner();
         });
       });
-    racine.querySelectorAll("[data-fm]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        const a = b.dataset.fm;
+    racine.querySelectorAll("[data-fm]").forEach((bouton) =>
+      bouton.addEventListener("click", async () => {
+        const action = bouton.dataset.fm;
         try {
-          if (a === "importer") await importer();
-          else if (a === "csv") {
-            const L = LISTES[b.dataset.liste];
-            csv(`fermetures-${b.dataset.liste}`, L.entetes, plan[b.dataset.liste].map(L.ligne));
-          } else if (a === "choix") {
-            await ajouterChoix(JSON.parse(b.dataset.valeurs));
+          if (action === "importer") await importer();
+          else if (action === "csv") {
+            const modele = LISTES[bouton.dataset.liste];
+            csv(`fermetures-${bouton.dataset.liste}`, modele.entetes, plan[bouton.dataset.liste].map(modele.ligne));
+          } else if (action === "choix") {
+            await ajouterChoix(JSON.parse(bouton.dataset.valeurs));
             message = {
               texte: "Choix ajoutés à la colonne de qualification : placez-les à leur rang de gravité dans Grist.",
               ok: true,
             };
             await rafraichir();
-          } else if (a === "formule") {
+          } else if (action === "formule") {
             await majFormuleGrave();
             message = {
               texte: "Formule de l'état le plus grave mise à jour d'après l'ordre actuel des choix.",
@@ -775,8 +813,8 @@
             };
             await rafraichir();
           }
-        } catch (e) {
-          message = { texte: `Échec : ${e.message || e}`, ok: false };
+        } catch (erreur) {
+          message = { texte: `Échec : ${erreur.message || erreur}`, ok: false };
           dessiner();
         }
       }),
@@ -790,8 +828,8 @@
       ctx = await contexte();
       if (fichier && fichier.colonnes.etat && !ctx.manque.length) plan = await analyser();
       dessiner();
-    } catch (e) {
-      racine.innerHTML = `<section class="carte"><h2>Import de la base des fermetures</h2><p class="avert">Lecture impossible : ${esc(e.message || e)}</p></section>`;
+    } catch (erreur) {
+      racine.innerHTML = `<section class="carte"><h2>Import de la base des fermetures</h2><p class="avert">Lecture impossible : ${esc(erreur.message || erreur)}</p></section>`;
     }
   }
   window.OngletFermetures = { afficher, AUTEUR };
