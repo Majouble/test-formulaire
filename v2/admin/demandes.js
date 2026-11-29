@@ -11,17 +11,17 @@
    ===================================================================== */
 (function () {
   "use strict";
-  const S = window.Socle,
-    R = window.Repartition,
-    D = () => window.Demandes;
+  const socle = window.Socle,
+    repartition = window.Repartition,
+    moteurDemandes = () => window.Demandes;
   const $ = (id) => document.getElementById(id);
-  const esc = (s) =>
-    String(s == null ? "" : s).replace(
+  const esc = (texte) =>
+    String(texte == null ? "" : texte).replace(
       /[&<>"']/g,
-      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+      (caractere) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[caractere],
     );
-  const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
-  const pc = (a, b) => (b ? `${Math.round((100 * a) / b)} %` : "—");
+  const formaterNombre = (nombre) => Number(nombre || 0).toLocaleString("fr-FR");
+  const pourcentage = (partie, total) => (total ? `${Math.round((100 * partie) / total)} %` : "—");
   const MAX_LISTE = 200;
 
   let config, general, meta, racine;
@@ -29,58 +29,66 @@
   const cacheRef = new Map(); // référentiel : table -> { t, cols, texte(col, i) }
 
   async function charger() {
-    config = await S.lireConfig();
-    general = S.general(config);
-    meta = await S.lireMeta();
+    config = await socle.lireConfig();
+    general = socle.general(config);
+    meta = await socle.lireMeta();
     cacheRef.clear();
   }
   // Référentiel lu, colonnes d'affichage (rôles), références (académie…) rendues par leur libellé
   async function referentiel(table) {
     if (cacheRef.has(table)) return cacheRef.get(table);
-    const t = await grist.docApi.fetchTable(table);
-    const ref = await R.lireReferentiel({ ...general, referentiel: table }, config).catch(() => ({ roles: {} }));
+    const donneesTable = await grist.docApi.fetchTable(table);
+    const ref = await repartition
+      .lireReferentiel({ ...general, referentiel: table }, config)
+      .catch(() => ({ roles: {} }));
     const roles = (ref && ref.roles) || {},
-      c = (role, d) => roles[role] || (t[d] ? d : null);
+      choisirColonne = (role, defaut) => roles[role] || (donneesTable[defaut] ? defaut : null);
     const cols = {
-      nom: c("Nom", "Nom"),
-      uai: c("UAI", "UAI"),
-      commune: c("Commune", "Commune"),
-      aca: c("Academie", "Academie"),
-      dep: c("Departement", "Departement"),
+      nom: choisirColonne("Nom", "Nom"),
+      uai: choisirColonne("UAI", "UAI"),
+      commune: choisirColonne("Commune", "Commune"),
+      aca: choisirColonne("Academie", "Academie"),
+      dep: choisirColonne("Departement", "Departement"),
     };
     const libelles = {};
     for (const k of [cols.aca, cols.dep].filter(Boolean)) {
-      const cible = S.cibleRef(((meta[table] || { colonnes: {} }).colonnes[k] || {}).type);
-      if (!cible || t[`${k}_nom`]) continue;
+      const cible = socle.cibleRef(((meta[table] || { colonnes: {} }).colonnes[k] || {}).type);
+      if (!cible || donneesTable[`${k}_nom`]) continue;
       try {
-        const tc = await grist.docApi.fetchTable(cible),
-          cn = Object.keys(tc).find((x) => x !== "id" && (tc[x] || []).some((v) => typeof v === "string"));
-        libelles[k] = new Map(tc.id.map((id, i) => [id, cn ? tc[cn][i] : id]));
+        const donneesCible = await grist.docApi.fetchTable(cible),
+          colonneTexte = Object.keys(donneesCible).find(
+            (identifiantColonne) =>
+              identifiantColonne !== "id" &&
+              (donneesCible[identifiantColonne] || []).some((valeur) => typeof valeur === "string"),
+          );
+        libelles[k] = new Map(donneesCible.id.map((id, i) => [id, colonneTexte ? donneesCible[colonneTexte][i] : id]));
       } catch (_) {
         /* référence illisible */
       }
     }
     const texte = (k, i) => {
-      if (!k || !t[k]) return "";
-      if (t[`${k}_nom`] && S.cibleRef(((meta[table] || { colonnes: {} }).colonnes[k] || {}).type))
-        return String(t[`${k}_nom`][i] ?? "");
-      const v = t[k][i];
-      return libelles[k] && typeof v === "number"
-        ? String(libelles[k].get(v) ?? "")
-        : Array.isArray(v)
-          ? v.slice(1).join(", ")
-          : String(v ?? "");
+      if (!k || !donneesTable[k]) return "";
+      if (donneesTable[`${k}_nom`] && socle.cibleRef(((meta[table] || { colonnes: {} }).colonnes[k] || {}).type))
+        return String(donneesTable[`${k}_nom`][i] ?? "");
+      const valeur = donneesTable[k][i];
+      return libelles[k] && typeof valeur === "number"
+        ? String(libelles[k].get(valeur) ?? "")
+        : Array.isArray(valeur)
+          ? valeur.slice(1).join(", ")
+          : String(valeur ?? "");
     };
-    const x = { t, cols, texte };
-    cacheRef.set(table, x);
-    return x;
+    const entree = { t: donneesTable, cols, texte };
+    cacheRef.set(table, entree);
+    return entree;
   }
-  async function etat(d) {
-    const ref = await referentiel(d.referentiel);
-    const reserves = d.reserves
-      ? await D().reservesParEtab(await D().tablesReservees(d.referentiel, config, meta))
+  async function etat(demande) {
+    const ref = await referentiel(demande.referentiel);
+    const reserves = demande.reserves
+      ? await moteurDemandes().reservesParEtab(
+          await moteurDemandes().tablesReservees(demande.referentiel, config, meta),
+        )
       : null;
-    return { ref, av: D().avancement(d, ref.t, reserves) };
+    return { ref, av: moteurDemandes().avancement(demande, ref.t, reserves) };
   }
 
   /* ---------- Rendu ---------- */
@@ -96,24 +104,28 @@
           minute: "2-digit",
         })
       : "";
-  const libCol = (table, c) => ((meta[table] || { colonnes: {} }).colonnes[c] || {}).label || c;
-  const manqueTexte = (d, l) =>
-    [...l.manque.map((c) => libCol(d.referentiel, c)), ...(l.reserveAFaire ? ["éléments réservés"] : [])].join(", ");
+  const libCol = (table, identifiantColonne) =>
+    ((meta[table] || { colonnes: {} }).colonnes[identifiantColonne] || {}).label || identifiantColonne;
+  const manqueTexte = (demande, ligne) =>
+    [
+      ...ligne.manque.map((identifiantColonne) => libCol(demande.referentiel, identifiantColonne)),
+      ...(ligne.reserveAFaire ? ["éléments réservés"] : []),
+    ].join(", ");
 
   async function dessiner() {
     if (!racine) return;
-    if (!config || !D()) {
+    if (!config || !moteurDemandes()) {
       racine.innerHTML = "";
       return;
     }
-    const liste = D().liste(config),
+    const liste = moteurDemandes().liste(config),
       blocs = [];
-    for (const d of [...liste].reverse()) {
+    for (const demande of [...liste].reverse()) {
       try {
-        blocs.push(await carte(d));
-      } catch (e) {
+        blocs.push(await carte(demande));
+      } catch (erreur) {
         blocs.push(
-          `<div class="cp-campagne"><h3>${esc(d.nom)}</h3><p class="avert">Suivi impossible : ${esc(e.message || e)}</p></div>`,
+          `<div class="cp-campagne"><h3>${esc(demande.nom)}</h3><p class="avert">Suivi impossible : ${esc(erreur.message || erreur)}</p></div>`,
         );
       }
     }
@@ -127,135 +139,139 @@
     lier();
   }
 
-  async function carte(d) {
-    const { ref, av } = await etat(d),
+  async function carte(demande) {
+    const { ref, av: avancement } = await etat(demande),
       { cols, texte } = ref;
-    const n = av.total,
-      ok = av.complets,
-      reste = av.lignes.filter((l) => !l.complet);
-    const dep = !!parDep[d.id] && cols.dep,
+    const total = avancement.total,
+      complets = avancement.complets,
+      reste = avancement.lignes.filter((ligne) => !ligne.complet);
+    const dep = !!parDep[demande.id] && cols.dep,
       cle = dep ? cols.dep : cols.aca,
       groupes = new Map();
-    av.lignes.forEach((l) => {
-      const k = texte(cle, l.i) || "(non renseigné)";
-      const g = groupes.get(k) || { n: 0, ok: 0 };
-      g.n++;
-      if (l.complet) g.ok++;
-      groupes.set(k, g);
+    avancement.lignes.forEach((ligne) => {
+      const k = texte(cle, ligne.i) || "(non renseigné)";
+      const groupe = groupes.get(k) || { n: 0, ok: 0 };
+      groupe.n++;
+      if (ligne.complet) groupe.ok++;
+      groupes.set(k, groupe);
     });
     const ligneG = ([
       k,
-      g,
-    ]) => `<tr><td>${esc(k)}</td><td class="va-n">${nf(g.n)}</td><td class="va-n">${nf(g.ok)}</td><td class="va-n">${nf(g.n - g.ok)}</td>
-      <td style="min-width:120px"><div class="cp-barre" title="${pc(g.ok, g.n)}"><span style="width:${g.n ? Math.round((100 * g.ok) / g.n) : 0}%"></span></div></td><td class="va-n">${pc(g.ok, g.n)}</td></tr>`;
-    const retard = d.echeance && !d.close && d.echeance < S.jourParis(Date.now() / 1000);
+      groupe,
+    ]) => `<tr><td>${esc(k)}</td><td class="va-n">${formaterNombre(groupe.n)}</td><td class="va-n">${formaterNombre(groupe.ok)}</td><td class="va-n">${formaterNombre(groupe.n - groupe.ok)}</td>
+      <td style="min-width:120px"><div class="cp-barre" title="${pourcentage(groupe.ok, groupe.n)}"><span style="width:${groupe.n ? Math.round((100 * groupe.ok) / groupe.n) : 0}%"></span></div></td><td class="va-n">${pourcentage(groupe.ok, groupe.n)}</td></tr>`;
+    const retard = demande.echeance && !demande.close && demande.echeance < socle.jourParis(Date.now() / 1000);
     const attendu = [
-      d.donnees && d.donnees.length ? `données : ${d.donnees.map((c) => libCol(d.referentiel, c)).join(", ")}` : "",
-      d.reserves ? "éléments réservés du dernier signalement" : "",
+      demande.donnees && demande.donnees.length
+        ? `données : ${demande.donnees.map((identifiantColonne) => libCol(demande.referentiel, identifiantColonne)).join(", ")}`
+        : "",
+      demande.reserves ? "éléments réservés du dernier signalement" : "",
     ]
       .filter(Boolean)
       .join(" ; ");
-    return `<div class="cp-campagne" data-id="${esc(d.id)}">
-      <div class="cp-tete"><h3>${esc(d.nom)}</h3><span class="pastille ${d.close ? "" : "ok"}">${d.close ? "close" : "en cours"}</span>
+    return `<div class="cp-campagne" data-id="${esc(demande.id)}">
+      <div class="cp-tete"><h3>${esc(demande.nom)}</h3><span class="pastille ${demande.close ? "" : "ok"}">${demande.close ? "close" : "en cours"}</span>
         ${retard ? `<span class="pastille manque">échéance dépassée</span>` : ""}
-        <span class="aide">créée le ${dateFr(d.cree_le)}${d.echeance ? ` · échéance le ${jourFr(d.echeance)}` : ""}</span></div>
-      <p class="aide">${esc(d.referentiel)} · ${esc(attendu)}${d.source ? `<br>Sélection : ${esc(d.source)}` : ""}${d.consigne ? `<br>Consigne : ${esc(d.consigne)}` : ""}</p>
-      <p><strong>${nf(ok)}</strong> établissement(s) complet(s) sur <strong>${nf(n)}</strong> — ${pc(ok, n)}.${av.ailleurs ? ` <span class="aide">${nf(av.ailleurs)} absent(s) du référentiel.</span>` : ""}</p>
-      <div class="cp-barre" style="max-width:420px"><span style="width:${n ? Math.round((100 * ok) / n) : 0}%"></span></div>
-      <table class="va-table"><thead><tr><th>${dep ? "Département" : "Académie"} <button type="button" class="lien-btn" data-dm-dep="${esc(d.id)}">${dep ? "par académie" : cols.dep ? "par département" : ""}</button></th>
+        <span class="aide">créée le ${dateFr(demande.cree_le)}${demande.echeance ? ` · échéance le ${jourFr(demande.echeance)}` : ""}</span></div>
+      <p class="aide">${esc(demande.referentiel)} · ${esc(attendu)}${demande.source ? `<br>Sélection : ${esc(demande.source)}` : ""}${demande.consigne ? `<br>Consigne : ${esc(demande.consigne)}` : ""}</p>
+      <p><strong>${formaterNombre(complets)}</strong> établissement(s) complet(s) sur <strong>${formaterNombre(total)}</strong> — ${pourcentage(complets, total)}.${avancement.ailleurs ? ` <span class="aide">${formaterNombre(avancement.ailleurs)} absent(s) du référentiel.</span>` : ""}</p>
+      <div class="cp-barre" style="max-width:420px"><span style="width:${total ? Math.round((100 * complets) / total) : 0}%"></span></div>
+      <table class="va-table"><thead><tr><th>${dep ? "Département" : "Académie"} <button type="button" class="lien-btn" data-dm-dep="${esc(demande.id)}">${dep ? "par académie" : cols.dep ? "par département" : ""}</button></th>
         <th class="va-n">Visés</th><th class="va-n">Complets</th><th class="va-n">À compléter</th><th></th><th class="va-n">Taux</th></tr></thead>
         <tbody>${[...groupes.entries()]
-          .sort((a, b) => a[0].localeCompare(b[0], "fr"))
+          .sort((groupeA, groupeB) => groupeA[0].localeCompare(groupeB[0], "fr"))
           .map(ligneG)
           .join("")}</tbody></table>
-      <details${reste.length && reste.length <= 30 ? " open" : ""}><summary><strong>À compléter (${nf(reste.length)})</strong></summary>
+      <details${reste.length && reste.length <= 30 ? " open" : ""}><summary><strong>À compléter (${formaterNombre(reste.length)})</strong></summary>
         ${
           reste.length
             ? `<table class="va-table"><thead><tr><th>Établissement</th><th>UAI</th><th>Commune</th><th>${cols.dep ? "Département" : "Académie"}</th><th>Manque</th></tr></thead><tbody>
           ${reste
             .slice(0, MAX_LISTE)
             .map(
-              (l) =>
-                `<tr><td>${esc(texte(cols.nom, l.i))}</td><td>${esc(texte(cols.uai, l.i))}</td><td>${esc(texte(cols.commune, l.i))}</td><td>${esc(texte(cols.dep || cols.aca, l.i))}</td><td>${esc(manqueTexte(d, l))}</td></tr>`,
+              (ligne) =>
+                `<tr><td>${esc(texte(cols.nom, ligne.i))}</td><td>${esc(texte(cols.uai, ligne.i))}</td><td>${esc(texte(cols.commune, ligne.i))}</td><td>${esc(texte(cols.dep || cols.aca, ligne.i))}</td><td>${esc(manqueTexte(demande, ligne))}</td></tr>`,
             )
             .join("")}</tbody></table>
           ${reste.length > MAX_LISTE ? `<p class="aide">${MAX_LISTE} premiers affichés ; le fichier les contient tous.</p>` : ""}`
             : `<p class="vide">Tous les établissements visés sont complets.</p>`
         }</details>
       <div class="boutons">
-        <button class="primaire" data-dm="csv" data-id="${esc(d.id)}"${reste.length ? "" : " disabled"}>Fichier CSV des établissements à compléter (${nf(reste.length)})</button>
-        <button class="secondaire" data-dm="${d.close ? "rouvrir" : "clore"}" data-id="${esc(d.id)}">${d.close ? "Rouvrir" : "Clore la demande"}</button>
-        <button class="secondaire" data-dm="supprimer" data-id="${esc(d.id)}">Supprimer</button>
+        <button class="primaire" data-dm="csv" data-id="${esc(demande.id)}"${reste.length ? "" : " disabled"}>Fichier CSV des établissements à compléter (${formaterNombre(reste.length)})</button>
+        <button class="secondaire" data-dm="${demande.close ? "rouvrir" : "clore"}" data-id="${esc(demande.id)}">${demande.close ? "Rouvrir" : "Clore la demande"}</button>
+        <button class="secondaire" data-dm="supprimer" data-id="${esc(demande.id)}">Supprimer</button>
       </div></div>`;
   }
 
   /* ---------- Écritures ---------- */
-  const dire = (t, err) => {
-    const st = $("dm-statut");
-    if (st) {
-      st.textContent = t;
-      st.className = `statut${err ? " err" : " ok"}`;
+  const dire = (texte, err) => {
+    const statut = $("dm-statut");
+    if (statut) {
+      statut.textContent = texte;
+      statut.className = `statut${err ? " err" : " ok"}`;
     }
   };
-  async function modifier(id, fn) {
+  async function modifier(id, transformation) {
     try {
-      await D().enregistrer((l) => l.map((d) => (d.id === id ? fn({ ...d }) : d)).filter(Boolean));
-      config = await S.lireConfig();
+      await moteurDemandes().enregistrer((demandes) =>
+        demandes.map((demande) => (demande.id === id ? transformation({ ...demande }) : demande)).filter(Boolean),
+      );
+      config = await socle.lireConfig();
       await dessiner();
-    } catch (e) {
-      dire(`Échec : ${e.message || e}`, true);
+    } catch (erreur) {
+      dire(`Échec : ${erreur.message || erreur}`, true);
     }
   }
   async function csv(id) {
-    const d = D()
+    const demande = moteurDemandes()
       .liste(config)
-      .find((x) => x.id === id);
-    if (!d) return;
-    const { ref, av } = await etat(d),
+      .find((demandeCourante) => demandeCourante.id === id);
+    if (!demande) return;
+    const { ref, av: avancement } = await etat(demande),
       { cols, texte } = ref;
-    const q = (v) => {
-      const s = String(v ?? "");
-      return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    const echapperCsv = (valeur) => {
+      const texte = String(valeur ?? "");
+      return /[";\n\r]/.test(texte) ? `"${texte.replace(/"/g, '""')}"` : texte;
     };
-    const lignes = av.lignes.filter((l) => !l.complet);
+    const lignes = avancement.lignes.filter((ligne) => !ligne.complet);
     const contenu =
       "﻿" +
       [
         ["UAI", "Nom", "Commune", "Département", "Académie", "Manque"].join(";"),
-        ...lignes.map((l) =>
+        ...lignes.map((ligne) =>
           [
-            texte(cols.uai, l.i),
-            texte(cols.nom, l.i),
-            texte(cols.commune, l.i),
-            texte(cols.dep, l.i),
-            texte(cols.aca, l.i),
-            manqueTexte(d, l),
+            texte(cols.uai, ligne.i),
+            texte(cols.nom, ligne.i),
+            texte(cols.commune, ligne.i),
+            texte(cols.dep, ligne.i),
+            texte(cols.aca, ligne.i),
+            manqueTexte(demande, ligne),
           ]
-            .map(q)
+            .map(echapperCsv)
             .join(";"),
         ),
       ].join("\r\n") +
       "\r\n";
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([contenu], { type: "text/csv;charset=utf-8" }));
-    a.download = `a-completer-${S.normaliser(d.nom).slice(0, 40)}-${S.jourParis(Date.now() / 1000)}.csv`;
-    document.body.appendChild(a);
-    a.click();
+    const lien = document.createElement("a");
+    lien.href = URL.createObjectURL(new Blob([contenu], { type: "text/csv;charset=utf-8" }));
+    lien.download = `a-completer-${socle.normaliser(demande.nom).slice(0, 40)}-${socle.jourParis(Date.now() / 1000)}.csv`;
+    document.body.appendChild(lien);
+    lien.click();
     setTimeout(() => {
-      URL.revokeObjectURL(a.href);
-      a.remove();
+      URL.revokeObjectURL(lien.href);
+      lien.remove();
     }, 1500);
-    dire(`${nf(lignes.length)} établissement(s) dans le fichier.`);
+    dire(`${formaterNombre(lignes.length)} établissement(s) dans le fichier.`);
   }
   function lier() {
-    racine.querySelectorAll("[data-dm]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const a = b.dataset.dm,
-          id = b.dataset.id;
-        if (a === "csv") csv(id).catch((e) => dire(`Échec : ${e.message || e}`, true));
-        else if (a === "clore") modifier(id, (d) => ({ ...d, close: true }));
-        else if (a === "rouvrir") modifier(id, (d) => ({ ...d, close: false }));
-        else if (a === "supprimer") {
+    racine.querySelectorAll("[data-dm]").forEach((bouton) =>
+      bouton.addEventListener("click", () => {
+        const action = bouton.dataset.dm,
+          id = bouton.dataset.id;
+        if (action === "csv") csv(id).catch((erreur) => dire(`Échec : ${erreur.message || erreur}`, true));
+        else if (action === "clore") modifier(id, (demande) => ({ ...demande, close: true }));
+        else if (action === "rouvrir") modifier(id, (demande) => ({ ...demande, close: false }));
+        else if (action === "supprimer") {
           if (
             confirm(
               "Supprimer cette demande ? Les données déjà complétées restent dans le référentiel et les signalements.",
@@ -265,9 +281,9 @@
         }
       }),
     );
-    racine.querySelectorAll("[data-dm-dep]").forEach((b) =>
-      b.addEventListener("click", () => {
-        parDep[b.dataset.dmDep] = !parDep[b.dataset.dmDep];
+    racine.querySelectorAll("[data-dm-dep]").forEach((bouton) =>
+      bouton.addEventListener("click", () => {
+        parDep[bouton.dataset.dmDep] = !parDep[bouton.dataset.dmDep];
         dessiner();
       }),
     );
@@ -275,12 +291,12 @@
 
   async function afficher() {
     racine = $("demandes");
-    if (!racine || !D()) return;
+    if (!racine || !moteurDemandes()) return;
     try {
       await charger();
       await dessiner();
-    } catch (e) {
-      racine.innerHTML = `<section class="carte"><h2>Demandes de compléments</h2><p class="avert">Lecture impossible : ${esc(e.message || e)}</p></section>`;
+    } catch (erreur) {
+      racine.innerHTML = `<section class="carte"><h2>Demandes de compléments</h2><p class="avert">Lecture impossible : ${esc(erreur.message || erreur)}</p></section>`;
     }
   }
   window.OngletDemandes = { afficher };
