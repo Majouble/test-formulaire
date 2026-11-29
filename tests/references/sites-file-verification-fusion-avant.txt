@@ -1,0 +1,13 @@
+LISTE : V9-F1 [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable] | V9-N1 [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable] | V9-N2 [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable] | V9-N3 [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable]
+CONFIRMATION : Accepter et appliquer 4 point(s) : 1 sites fusionnés, 3 champ mis à jour ? | Les modifications sont écrites dans le référentiel ; les références vers les lignes retirées sont reportées sur la ligne qui les remplace.
+APRÈS LOT : 2 point(s) accepté(s) et appliqué(s), 2 référence(s) reportée(s). Non appliqués (2) : V9-N2 – Nommer le site (nom d'usage) (« Nom d'usage » a changé depuis la proposition (« Bâtiment A » dans le référentiel, vide alors) : saisissez la valeur retenue pour confirmer) ; V9-N3 – Nommer le site (nom d'usage) (SITE-0003 est porté par plusieurs lignes du référentiel des sites : corrigez d'abord l'identifiant).
+  sites : 1:SITE-0001/Validé/rp0/usage=-/autres=Campus centre | IUT | Antenne Est | IUT de Rennes | Campus Beaulieu@48.1,-1.6 ; 2:SITE-0002(inactif)/Fusionné/rp1/usage=IUT/autres=Antenne Est | IUT de Rennes@48.1,-1.6 ; 3:SITE-0003/Validé/rp0/usage=-/autres=-@48,-1.5 ; 4:SITE-0004/Validé/rp0/usage=Présidence/autres=-@48.1,-1.6 ; 5:SITE-0005/Proposé/rp0/usage=Bâtiment A/autres=-@48.8,2.4 ; 6:SITE-0006/Validé/rp0/usage=-/autres=-@48.8,2.4 ; 7:SITE-0007/Validé/rp0/usage=-/autres=-@48.1,-1.6 ; 8:SITE-0003/Validé/rp0/usage=-/autres=-@48.05,-1.55
+  signalement : 1
+  correspondance : 1
+  file : V9-F1:Accepter/Traité V9-N1:Accepter/Traité V9-N2:-/À traiter V9-N3:-/À traiter
+RESTE : V9-N2 [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable] | V9-N3 [Ouvrir/Accepter et appliquer/Refuser/Reporter, cochable]
+APRÈS VALEUR RETENUE : 1 point(s) accepté(s) et appliqué(s).
+  sites : 1:SITE-0001/Validé/rp0/usage=-/autres=Campus centre | IUT | Antenne Est | IUT de Rennes | Campus Beaulieu@48.1,-1.6 ; 2:SITE-0002(inactif)/Fusionné/rp1/usage=IUT/autres=Antenne Est | IUT de Rennes@48.1,-1.6 ; 3:SITE-0003/Validé/rp0/usage=-/autres=-@48,-1.5 ; 4:SITE-0004/Validé/rp0/usage=Présidence/autres=-@48.1,-1.6 ; 5:SITE-0005/Proposé/rp0/usage=Campus Ivry/autres=-@48.8,2.4 ; 6:SITE-0006/Validé/rp0/usage=-/autres=-@48.8,2.4 ; 7:SITE-0007/Validé/rp0/usage=-/autres=-@48.1,-1.6 ; 8:SITE-0003/Validé/rp0/usage=-/autres=-@48.05,-1.55
+  signalement : 1
+  correspondance : 1
+  file : V9-F1:Accepter/Traité V9-N1:Accepter/Traité V9-N2:Accepter/Traité=Campus Ivry V9-N3:-/À traiter
