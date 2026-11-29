@@ -55,12 +55,13 @@
     formulaires = formulairesPublies.filter((formulaire) => formulaire.type === "etablissement");
   }
   // libellé d'une colonne des tables de réponses (les limites communes sont rangées par identifiant de colonne)
-  function libelleColonne(colId) {
+  function libelleColonne(identifiantColonne) {
     for (const espace of Socle.espaces(general)) {
-      const colonne = meta && meta[espace.reponses] && meta[espace.reponses].colonnes[colId];
-      if (colonne) return colonne.label !== colId ? `${colonne.label} (${colId})` : colId;
+      const colonne = meta && meta[espace.reponses] && meta[espace.reponses].colonnes[identifiantColonne];
+      if (colonne)
+        return colonne.label !== identifiantColonne ? `${colonne.label} (${identifiantColonne})` : identifiantColonne;
     }
-    return colId;
+    return identifiantColonne;
   }
   const formulaireDe = (page) =>
     formulaires.find((formulaire) => formulaire.nom === page.formulaire && formulaire.table === page.table) || null;
@@ -91,8 +92,8 @@
           ? `<p class="aide" style="margin:10px 0 4px">Limites réglées autrefois dans le widget de saisie, appliquées quand le formulaire n'en fixe pas :</p>
         <table><thead><tr><th>Question</th><th style="width:18%">Minimum</th><th style="width:18%">Maximum</th></tr></thead><tbody>${bornes
           .map(
-            ([colId, borne]) =>
-              `<tr><td>${esc(libelleColonne(colId))}</td><td>${borne.min ?? "—"}</td><td>${borne.max ?? "—"}</td></tr>`,
+            ([identifiantColonne, borne]) =>
+              `<tr><td>${esc(libelleColonne(identifiantColonne))}</td><td>${borne.min ?? "—"}</td><td>${borne.max ?? "—"}</td></tr>`,
           )
           .join("")}</tbody></table>
         <div class="boutons"><button type="button" class="secondaire petit" id="rs-effacer-bornes">Effacer ces limites</button></div>`
@@ -129,8 +130,8 @@
               <option value="">Automatique</option>
               ${Object.entries(VERSIONS)
                 .map(
-                  ([version, lib]) =>
-                    `<option value="${version}"${version === page.version ? " selected" : ""}>${esc(lib)}</option>`,
+                  ([version, libelle]) =>
+                    `<option value="${version}"${version === page.version ? " selected" : ""}>${esc(libelle)}</option>`,
                 )
                 .join("")}
             </select>`;

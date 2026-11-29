@@ -62,7 +62,7 @@
   };
 
   let racine = null,
-    ctx = null,
+    contexteImport = null,
     tableChoisie = "",
     fichier = null,
     plan = null,
@@ -98,24 +98,24 @@
       ).reponses;
     const espace = espaces.find((candidat) => candidat.reponses === tableChoisie);
     const roles = config.valeurs.roles || {};
-    const rRep = socle.associerColonnes(
+    const rolesReponses = socle.associerColonnes(
       "reponses",
       meta[espace.reponses],
       { reponses: espace.reponses, referentiel: espace.referentiel },
       espace.reponses === general.reponses ? roles.reponses || {} : {},
       {},
     );
-    const rRef = socle.associerColonnes(
+    const rolesReferentiel = socle.associerColonnes(
       "referentiel",
       meta[espace.referentiel],
       { reponses: espace.reponses, referentiel: espace.referentiel },
       espace.referentiel === general.referentiel ? roles.referentiel || {} : {},
       {},
     );
-    const colonneDuRole = (role) => (rRep[role] && rRep[role].col) || null,
-      colsRep = meta[espace.reponses].colonnes;
-    const ecrivable = (id) => id && colsRep[id] && !colsRep[id].isFormula;
-    const cols = {
+    const colonneDuRole = (role) => (rolesReponses[role] && rolesReponses[role].col) || null,
+      metaColonnesReponses = meta[espace.reponses].colonnes;
+    const ecrivable = (id) => id && metaColonnesReponses[id] && !metaColonnesReponses[id].isFormula;
+    const colonnesGrist = {
       etab: colonneDuRole("Etablissement"),
       dossier: colonneDuRole("Dossier"),
       faits: colonneDuRole("Date_faits"),
@@ -126,27 +126,27 @@
       comm: colonneDuRole("Commentaire"),
       auteur: colonneDuRole("Auteur"),
       grave: colonneDuRole("Etat_plus_grave"),
-      uai: rRef.UAI && rRef.UAI.col,
-      nom: rRef.Nom && rRef.Nom.col,
-      commune: rRef.Commune && rRef.Commune.col,
+      uai: rolesReferentiel.UAI && rolesReferentiel.UAI.col,
+      nom: rolesReferentiel.Nom && rolesReferentiel.Nom.col,
+      commune: rolesReferentiel.Commune && rolesReferentiel.Commune.col,
     };
     const manque = [];
-    if (!cols.etab) manque.push("Établissement");
-    if (!cols.dossier) manque.push("Dossier");
-    if (!cols.faits) manque.push("Date des faits");
-    if (!cols.qualif) manque.push("Qualification");
-    if (!cols.uai) manque.push(`UAI (référentiel ${espace.referentiel})`);
-    if (!ecrivable(cols.auteur) && !ecrivable(cols.comm))
+    if (!colonnesGrist.etab) manque.push("Établissement");
+    if (!colonnesGrist.dossier) manque.push("Dossier");
+    if (!colonnesGrist.faits) manque.push("Date des faits");
+    if (!colonnesGrist.qualif) manque.push("Qualification");
+    if (!colonnesGrist.uai) manque.push(`UAI (référentiel ${espace.referentiel})`);
+    if (!ecrivable(colonnesGrist.auteur) && !ecrivable(colonnesGrist.comm))
       manque.push("Auteur ou Commentaire (pour reconnaître les dossiers importés)");
-    const metaQualif = colsRep[cols.qualif] || {};
-    let opts = {};
+    const metaQualif = metaColonnesReponses[colonnesGrist.qualif] || {};
+    let options = {};
     try {
-      opts = metaQualif.widgetOptions ? JSON.parse(metaQualif.widgetOptions) : {};
+      options = metaQualif.widgetOptions ? JSON.parse(metaQualif.widgetOptions) : {};
     } catch (_) {
-      opts = {};
+      options = {};
     }
     const retour = new Set((general.retour_normale || ["RAS"]).map(socle.normaliser));
-    const choix = Array.isArray(opts.choices) ? opts.choices : [];
+    const choix = Array.isArray(options.choices) ? options.choices : [];
     return {
       meta,
       config,
@@ -154,7 +154,7 @@
       reglage,
       espaces,
       espace,
-      cols,
+      cols: colonnesGrist,
       manque,
       ecrivable,
       retour,
@@ -162,27 +162,29 @@
         type: String(metaQualif.type || ""),
         liste: /^ChoiceList/.test(metaQualif.type || ""),
         choix,
-        opts,
+        opts: options,
         graves: choix.filter((qualification) => !retour.has(socle.normaliser(qualification))),
       },
     };
   }
   // Rang de gravité d'une qualification (0 = la plus grave) ; hors des choix : après tous les choix
   const rang = (qualification) => {
-    const i = ctx.qualif.graves.indexOf(qualification);
-    return i < 0 ? ctx.qualif.graves.length : i;
+    const i = contexteImport.qualif.graves.indexOf(qualification);
+    return i < 0 ? contexteImport.qualif.graves.length : i;
   };
   // Valeur du fichier → choix de la colonne Qualification (sans accents ni majuscules) ; colonne sans choix : états connus
   function qualificationDe(brut) {
     const normalisee = socle.normaliser(brut);
     if (!normalisee) return null;
-    const liste = ctx.qualif.choix.length ? ctx.qualif.graves : ETATS;
+    const liste = contexteImport.qualif.choix.length ? contexteImport.qualif.graves : ETATS;
     return liste.find((qualification) => socle.normaliser(qualification) === normalisee) || null;
   }
 
   /* ---------- Formule de l'état le plus grave : ordre de gravité figé à l'installation ---------- */
   function ordreFormule() {
-    const colonneGrave = ctx.cols.grave && ctx.meta[ctx.espace.reponses].colonnes[ctx.cols.grave];
+    const colonneGrave =
+      contexteImport.cols.grave &&
+      contexteImport.meta[contexteImport.espace.reponses].colonnes[contexteImport.cols.grave];
     if (!colonneGrave || !colonneGrave.isFormula) return null;
     const correspondance = /^ORDRE = (\[.*\])$/m.exec(colonneGrave.formula || "");
     if (!correspondance) return null;
@@ -194,12 +196,16 @@
   }
   const formuleEnRetard = () => {
     const ordre = ordreFormule();
-    return !!ordre && ctx.qualif.choix.length > 0 && JSON.stringify(ordre) !== JSON.stringify(ctx.qualif.graves);
+    return (
+      !!ordre &&
+      contexteImport.qualif.choix.length > 0 &&
+      JSON.stringify(ordre) !== JSON.stringify(contexteImport.qualif.graves)
+    );
   };
 
   /* ---------- Lecture du fichier ---------- */
   function reconnaitre(entetes) {
-    const res = {},
+    const reconnus = {},
       pris = new Set();
     for (const [cle, motifs] of Object.entries(ENTETES)) {
       for (const motif of motifs) {
@@ -210,13 +216,13 @@
             !(cle === "etat" && /statut/.test(socle.normaliser(entete))),
         );
         if (enteteTrouvee) {
-          res[cle] = enteteTrouvee;
+          reconnus[cle] = enteteTrouvee;
           pris.add(enteteTrouvee);
           break;
         }
       }
     }
-    return res;
+    return reconnus;
   }
   async function lireFichier(fichierChoisi) {
     const classeur = await tableur.lireFichier(fichierChoisi);
@@ -232,51 +238,58 @@
 
   /* ---------- Analyse ---------- */
   async function analyser() {
-    const { cols, espace } = ctx;
-    const [rep, ref] = await Promise.all([
+    const { cols: colonnesGrist, espace } = contexteImport;
+    const [donneesReponses, donneesReferentiel] = await Promise.all([
       grist.docApi.fetchTable(espace.reponses),
       grist.docApi.fetchTable(espace.referentiel),
     ]);
     // référentiel : UAI → établissement
     const parUai = new Map(),
       nomEtab = new Map();
-    ref.id.forEach((id, i) => {
-      const uai = String(ref[cols.uai][i] ?? "")
+    donneesReferentiel.id.forEach((id, i) => {
+      const uai = String(donneesReferentiel[colonnesGrist.uai][i] ?? "")
         .trim()
         .toUpperCase();
       if (uai && !parUai.has(uai)) parUai.set(uai, id);
       nomEtab.set(id, {
-        nom: cols.nom ? ref[cols.nom][i] : "",
-        commune: cols.commune ? ref[cols.commune][i] : "",
+        nom: colonnesGrist.nom ? donneesReferentiel[colonnesGrist.nom][i] : "",
+        commune: colonnesGrist.commune ? donneesReferentiel[colonnesGrist.commune][i] : "",
         uai: uai,
       });
     });
     // réponses : dossiers, jour de chaque version, versions importées
-    const typeFaits = String((ctx.meta[espace.reponses].colonnes[cols.faits] || {}).type || "");
+    const typeFaits = String((contexteImport.meta[espace.reponses].colonnes[colonnesGrist.faits] || {}).type || "");
     const jourVersion = (i) => {
-      const faits = rep[cols.faits] ? rep[cols.faits][i] : null;
+      const faits = donneesReponses[colonnesGrist.faits] ? donneesReponses[colonnesGrist.faits][i] : null;
       if (faits != null && faits !== "") return /^DateTime/.test(typeFaits) ? socle.jourParis(faits) : isoUTC(faits);
-      const creation = cols.cree && rep[cols.cree] ? rep[cols.cree][i] : null;
+      const creation =
+        colonnesGrist.cree && donneesReponses[colonnesGrist.cree] ? donneesReponses[colonnesGrist.cree][i] : null;
       return creation != null && creation !== "" ? socle.jourParis(creation) : "";
     };
     const importee = (i) =>
-      (cols.auteur && rep[cols.auteur] && rep[cols.auteur][i] === AUTEUR) ||
-      (!cols.auteur && cols.comm && rep[cols.comm] && String(rep[cols.comm][i] || "").startsWith(AUTEUR));
+      (colonnesGrist.auteur &&
+        donneesReponses[colonnesGrist.auteur] &&
+        donneesReponses[colonnesGrist.auteur][i] === AUTEUR) ||
+      (!colonnesGrist.auteur &&
+        colonnesGrist.comm &&
+        donneesReponses[colonnesGrist.comm] &&
+        String(donneesReponses[colonnesGrist.comm][i] || "").startsWith(AUTEUR));
     const qualifsDe = (i) => {
-      const valeur = rep[cols.qualif] ? rep[cols.qualif][i] : null;
+      const valeur = donneesReponses[colonnesGrist.qualif] ? donneesReponses[colonnesGrist.qualif][i] : null;
       return Array.isArray(valeur) ? valeur.slice(1) : valeur ? [valeur] : [];
     };
     const dossiers = new Map();
-    rep.id.forEach((id, i) => {
-      const dossier = refId(rep[cols.dossier] && rep[cols.dossier][i]) || id;
+    donneesReponses.id.forEach((id, i) => {
+      const dossier = refId(donneesReponses[colonnesGrist.dossier] && donneesReponses[colonnesGrist.dossier][i]) || id;
       if (!dossiers.has(dossier)) dossiers.set(dossier, { id: dossier, versions: [] });
       dossiers.get(dossier).versions.push({
         id,
         i,
         jour: jourVersion(i),
-        cree: cols.cree && rep[cols.cree] ? rep[cols.cree][i] || 0 : 0,
+        cree:
+          colonnesGrist.cree && donneesReponses[colonnesGrist.cree] ? donneesReponses[colonnesGrist.cree][i] || 0 : 0,
         importee: importee(i),
-        etab: refId(rep[cols.etab][i]),
+        etab: refId(donneesReponses[colonnesGrist.etab][i]),
       });
     });
     const parCle = new Map(); // établissement|jour → dossiers qui ont une version ce jour-là
@@ -350,12 +363,12 @@
         classement.inconnus.push(entree);
         continue;
       }
-      const ref = nomEtab.get(etab) || {},
+      const detailEtablissement = nomEtab.get(etab) || {},
         entreeRapprochee = {
           ...entree,
           etab,
-          nomRef: ref.nom || entree.nom,
-          communeRef: ref.commune || entree.commune,
+          nomRef: detailEtablissement.nom || entree.nom,
+          communeRef: detailEtablissement.commune || entree.commune,
         };
       vusEtabJour.add(`${etab}|${entree.jour}`);
       const dossiersDuJour = parCle.get(`${etab}|${entree.jour}`) || [],
@@ -388,11 +401,11 @@
       if (!dossier.importe || !dossier.etab) continue;
       const j = (dossier.versions.find((version) => version.id === dossier.id) || dossier.versions[0]).jour;
       if (!classement.jours.has(j) || vusEtabJour.has(`${dossier.etab}|${j}`)) continue;
-      const ref = nomEtab.get(dossier.etab) || {};
+      const detailEtablissement = nomEtab.get(dossier.etab) || {};
       classement.absents.push({
-        uai: ref.uai,
-        nomRef: ref.nom,
-        communeRef: ref.commune,
+        uai: detailEtablissement.uai,
+        nomRef: detailEtablissement.nom,
+        communeRef: detailEtablissement.commune,
         jour: j,
         qualif: qualifsDe(dossier.derniere.i)[0] || "",
         dossier: dossier.id,
@@ -411,22 +424,25 @@
 
   /* ---------- Écriture ---------- */
   function champs(entree, nature, dossier) {
-    const { cols, ecrivable } = ctx,
+    const { cols: colonnesGrist, ecrivable } = contexteImport,
       ligneAEcrire = {};
-    const typeFaits = String((ctx.meta[ctx.espace.reponses].colonnes[cols.faits] || {}).type || "");
-    ligneAEcrire[cols.etab] = entree.etab;
-    ligneAEcrire[cols.faits] = secondesJour(entree.jour, /^DateTime/.test(typeFaits));
-    ligneAEcrire[cols.qualif] = ctx.qualif.liste ? ["L", entree.qualif] : entree.qualif;
-    if (dossier) ligneAEcrire[cols.dossier] = dossier;
-    if (ecrivable(cols.nature)) ligneAEcrire[cols.nature] = nature;
-    if (ecrivable(cols.desc))
-      ligneAEcrire[cols.desc] = `${entree.qualif} selon la base des fermetures du ${jourFr(entree.jour)}.`;
-    if (ecrivable(cols.auteur)) ligneAEcrire[cols.auteur] = AUTEUR;
-    if (ecrivable(cols.comm))
-      ligneAEcrire[cols.comm] = `${AUTEUR} — fichier « ${fichier.nom} », importé le ${jourFr(aujourdhui())}.`;
+    const typeFaits = String(
+      (contexteImport.meta[contexteImport.espace.reponses].colonnes[colonnesGrist.faits] || {}).type || "",
+    );
+    ligneAEcrire[colonnesGrist.etab] = entree.etab;
+    ligneAEcrire[colonnesGrist.faits] = secondesJour(entree.jour, /^DateTime/.test(typeFaits));
+    ligneAEcrire[colonnesGrist.qualif] = contexteImport.qualif.liste ? ["L", entree.qualif] : entree.qualif;
+    if (dossier) ligneAEcrire[colonnesGrist.dossier] = dossier;
+    if (ecrivable(colonnesGrist.nature)) ligneAEcrire[colonnesGrist.nature] = nature;
+    if (ecrivable(colonnesGrist.desc))
+      ligneAEcrire[colonnesGrist.desc] = `${entree.qualif} selon la base des fermetures du ${jourFr(entree.jour)}.`;
+    if (ecrivable(colonnesGrist.auteur)) ligneAEcrire[colonnesGrist.auteur] = AUTEUR;
+    if (ecrivable(colonnesGrist.comm))
+      ligneAEcrire[colonnesGrist.comm] = `${AUTEUR} — fichier « ${fichier.nom} », importé le ${jourFr(aujourdhui())}.`;
     // date de saisie : posée par Grist (formule d'initialisation), sinon l'heure de l'import
-    const metaCree = cols.cree && ctx.meta[ctx.espace.reponses].colonnes[cols.cree];
-    if (metaCree && !metaCree.isFormula && !metaCree.formula) ligneAEcrire[cols.cree] = Date.now() / 1000;
+    const metaCree =
+      colonnesGrist.cree && contexteImport.meta[contexteImport.espace.reponses].colonnes[colonnesGrist.cree];
+    if (metaCree && !metaCree.isFormula && !metaCree.formula) ligneAEcrire[colonnesGrist.cree] = Date.now() / 1000;
     return ligneAEcrire;
   }
   const enColonnes = (liste) => {
@@ -463,9 +479,9 @@
     try {
       // relecture juste avant l'écriture : un agent a pu saisir entre-temps
       Donnees.viderCache();
-      ctx = await contexte();
+      contexteImport = await contexte();
       plan = await analyser();
-      const table = ctx.espace.reponses;
+      const table = contexteImport.espace.reponses;
       total = plan.creations.length + plan.versions.length;
       fait = 0;
       if (!total) {
@@ -486,7 +502,7 @@
       );
       for (let k = 0; k < ids.length; k += LOT) {
         const lot = ids.slice(k, k + LOT);
-        await Donnees.ecrire([["BulkUpdateRecord", table, lot, { [ctx.cols.dossier]: lot }]]);
+        await Donnees.ecrire([["BulkUpdateRecord", table, lot, { [contexteImport.cols.dossier]: lot }]]);
       }
       await ajouter(
         table,
@@ -507,8 +523,8 @@
         rejetees: plan.rejetees.length,
         jours: [...plan.jours].sort(),
       };
-      const cfg = await socle.lireConfig(),
-        reglage = (cfg && cfg.valeurs.fermetures) || {};
+      const configuration = await socle.lireConfig(),
+        reglage = (configuration && configuration.valeurs.fermetures) || {};
       await socle.ecrireConfig("fermetures", {
         ...reglage,
         table,
@@ -519,7 +535,7 @@
         ok: true,
       };
       Donnees.viderCache();
-      ctx = await contexte();
+      contexteImport = await contexte();
       plan = await analyser();
     } catch (erreur) {
       message = {
@@ -534,18 +550,18 @@
 
   /* ---------- Réglages de la colonne Qualification ---------- */
   async function ajouterChoix(valeurs) {
-    const { qualif, cols, espace, retour } = ctx,
+    const { qualif, cols: colonnesGrist, espace, retour } = contexteImport,
       choix = qualif.choix.slice();
-    const pos = choix.findIndex((qualification) => retour.has(socle.normaliser(qualification))); // avant les qualifications de retour à la normale
+    const position = choix.findIndex((qualification) => retour.has(socle.normaliser(qualification))); // avant les qualifications de retour à la normale
     const nouveaux = valeurs.filter(
       (valeur) => !choix.some((qualification) => socle.normaliser(qualification) === socle.normaliser(valeur)),
     );
-    choix.splice(pos < 0 ? choix.length : pos, 0, ...nouveaux);
+    choix.splice(position < 0 ? choix.length : position, 0, ...nouveaux);
     await Donnees.ecrire([
       [
         "ModifyColumn",
         espace.reponses,
-        cols.qualif,
+        colonnesGrist.qualif,
         { widgetOptions: JSON.stringify({ ...qualif.opts, choices: choix }) },
       ],
     ]);
@@ -565,12 +581,17 @@
     }
   }
   async function majFormuleGrave() {
-    const { cols, espace, qualif } = ctx,
-      metaGrave = ctx.meta[espace.reponses].colonnes[cols.grave];
+    const { cols: colonnesGrist, espace, qualif } = contexteImport,
+      metaGrave = contexteImport.meta[espace.reponses].colonnes[colonnesGrist.grave];
     const formule = socle.formuleEtatPlusGrave(
       {
         reponses: espace.reponses,
-        cols: { Etablissement: cols.etab, Date_faits: cols.faits, Cree_le: cols.cree, Qualification: cols.qualif },
+        cols: {
+          Etablissement: colonnesGrist.etab,
+          Date_faits: colonnesGrist.faits,
+          Cree_le: colonnesGrist.cree,
+          Qualification: colonnesGrist.qualif,
+        },
       },
       qualif.choix,
     );
@@ -584,7 +605,7 @@
       });
       modif.widgetOptions = JSON.stringify({ choices: graves, choiceOptions: optionsChoix });
     }
-    await Donnees.ecrire([["ModifyColumn", espace.reponses, cols.grave, modif]]);
+    await Donnees.ecrire([["ModifyColumn", espace.reponses, colonnesGrist.grave, modif]]);
   }
 
   /* ---------- Affichage ---------- */
@@ -677,9 +698,9 @@
       <p><button type="button" class="secondaire" data-fm="csv" data-liste="${cle}">Télécharger la liste (.csv)</button></p></details>`;
   }
   function blocQualifications() {
-    const { qualif, cols, espace } = ctx;
+    const { qualif, cols: colonnesGrist, espace } = contexteImport;
     if (!qualif.choix.length)
-      return `<p class="note">La colonne ${esc(cols.qualif)} n'a pas de liste de choix : les états « ${ETATS.join(" », « ")} » sont écrits tels quels.</p>`;
+      return `<p class="note">La colonne ${esc(colonnesGrist.qualif)} n'a pas de liste de choix : les états « ${ETATS.join(" », « ")} » sont écrits tels quels.</p>`;
     const voulus = [
       ...new Set([...ETATS, ...(plan ? [...plan.etatsInconnus.keys()].filter((etat) => etat !== "(vide)") : [])]),
     ];
@@ -689,14 +710,14 @@
         `« ${esc(qualificationDe(etat))} » : rang ${rang(qualificationDe(etat)) + 1} sur ${qualif.graves.length}`,
     );
     let html =
-      `<p>Ordre de gravité (choix de la colonne <code>${esc(cols.qualif)}</code> de ${esc(espace.reponses)}, du plus grave au moins grave) : ${qualif.graves.map((qualification) => esc(qualification)).join(" › ") || "—"}.` +
+      `<p>Ordre de gravité (choix de la colonne <code>${esc(colonnesGrist.qualif)}</code> de ${esc(espace.reponses)}, du plus grave au moins grave) : ${qualif.graves.map((qualification) => esc(qualification)).join(" › ") || "—"}.` +
       `${rangs.length ? ` ${rangs.join(" ; ")}.` : ""} Le rang se règle dans Grist, en déplaçant les choix de la colonne.</p>`;
     if (manquants.length)
       html += `<p class="avert">Absent des choix de qualification : ${manquants.map((etat) => `« ${esc(etat)} »`).join(", ")}. L'import écarte les lignes qui portent cet état.
       <button type="button" class="secondaire" data-fm="choix" data-valeurs="${esc(JSON.stringify(manquants))}">Ajouter aux choix</button>
       <span class="note">(placés avant les qualifications de retour à la normale ; déplacez-les ensuite à leur rang dans Grist)</span></p>`;
     if (formuleEnRetard())
-      html += `<p class="avert">La formule <code>${esc(cols.grave)}</code> (état le plus grave) garde l'ordre de gravité de l'installation : ${esc(JSON.stringify(ordreFormule()))}.
+      html += `<p class="avert">La formule <code>${esc(colonnesGrist.grave)}</code> (état le plus grave) garde l'ordre de gravité de l'installation : ${esc(JSON.stringify(ordreFormule()))}.
       <button type="button" class="secondaire" data-fm="formule">Reprendre l'ordre actuel des choix</button></p>`;
     return html;
   }
@@ -722,12 +743,12 @@
       ["creations", "versions", "inchanges", "concordants"].map((k) => liste(k)).join("");
     const nombre = plan.creations.length + plan.versions.length;
     html += `<p class="note">Chaque ligne créée est un signalement comme un autre : si un relais (n8n vers Tchap…) publie chaque nouvelle version, filtrez-y l'auteur « ${esc(AUTEUR)} » avant d'importer un gros fichier.</p>
-      <p><button type="button" class="primaire" data-fm="importer"${nombre && !enCours && !ctx.manque.length ? "" : " disabled"}>${nombre ? `Importer : ${formaterNombre(plan.creations.length)} dossier(s), ${formaterNombre(plan.versions.length)} version(s)` : "Rien à importer"}</button>
+      <p><button type="button" class="primaire" data-fm="importer"${nombre && !enCours && !contexteImport.manque.length ? "" : " disabled"}>${nombre ? `Importer : ${formaterNombre(plan.creations.length)} dossier(s), ${formaterNombre(plan.versions.length)} version(s)` : "Rien à importer"}</button>
       ${enCours ? ` <progress id="fm-progression" max="${total}" value="${fait}"></progress>` : ""}</p>`;
     return html;
   }
   function blocHistorique() {
-    const imports = (ctx.reglage.imports || []).slice().reverse();
+    const imports = (contexteImport.reglage.imports || []).slice().reverse();
     if (!imports.length) return "";
     return `<details><summary>Imports précédents (${imports.length})</summary><div class="fm-detail"><table><tr><th>Date</th><th>Fichier</th><th>Table</th><th class="n">Jours</th><th class="n">Dossiers créés</th><th class="n">Versions</th><th class="n">Écarts</th><th class="n">UAI inconnus</th></tr>
       ${imports
@@ -741,11 +762,11 @@
   }
   function dessiner() {
     if (!racine) return;
-    if (!ctx) {
+    if (!contexteImport) {
       racine.innerHTML = "";
       return;
     }
-    const { espaces, espace, manque } = ctx;
+    const { espaces, espace, manque } = contexteImport;
     racine.innerHTML = `<section class="carte" id="fermetures-carte"><h2>Import de la base des fermetures</h2>
       <p class="note">Chaque ligne du fichier (date de fermeture, UAI, état) devient le dossier du jour de l'établissement, avec l'état comme qualification : les fermetures comptent dans la frise des durées et les cartes du tableau de bord.
       Un dossier saisi par un agent le même jour prime ; un réimport ne crée pas de doublon ; un UAI absent du référentiel n'est pas importé.</p>
@@ -762,7 +783,7 @@
     fichier = null;
     try {
       fichier = await lireFichier(fichierChoisi);
-      if (fichier.colonnes.etat && !ctx.manque.length) plan = await analyser();
+      if (fichier.colonnes.etat && !contexteImport.manque.length) plan = await analyser();
     } catch (erreur) {
       message = { texte: erreur.message || String(erreur), ok: false };
     }
@@ -770,8 +791,8 @@
   }
   async function rafraichir() {
     Donnees.viderCache();
-    ctx = await contexte();
-    if (fichier && fichier.colonnes.etat && !ctx.manque.length) plan = await analyser();
+    contexteImport = await contexte();
+    if (fichier && fichier.colonnes.etat && !contexteImport.manque.length) plan = await analyser();
     dessiner();
   }
   function lier() {
@@ -825,8 +846,8 @@
     racine = $("fermetures");
     if (!racine || enCours) return;
     try {
-      ctx = await contexte();
-      if (fichier && fichier.colonnes.etat && !ctx.manque.length) plan = await analyser();
+      contexteImport = await contexte();
+      if (fichier && fichier.colonnes.etat && !contexteImport.manque.length) plan = await analyser();
       dessiner();
     } catch (erreur) {
       racine.innerHTML = `<section class="carte"><h2>Import de la base des fermetures</h2><p class="avert">Lecture impossible : ${esc(erreur.message || erreur)}</p></section>`;

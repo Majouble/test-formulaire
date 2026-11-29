@@ -242,15 +242,19 @@
     };
   }
   // Référentiel des sites existant : table « …site… » qui renvoie vers les établissements (comme le modèle par site)
-  function tableSitesDe(ctx, etab) {
+  function tableSitesDe(contexteTables, tableEtablissements) {
     return (
-      Object.keys(ctx.meta).find(
+      Object.keys(contexteTables.meta).find(
         (table) =>
           !table.startsWith("_grist") &&
           /site/i.test(table) &&
           !/signal|correspond/i.test(table) &&
-          Object.values(ctx.meta[table].colonnes).some((colonne) => colonne.type === `Ref:${etab}`) &&
-          !Object.values(ctx.meta[table].colonnes).some((colonne) => ctx.reps.includes(Socle.cibleRef(colonne.type))),
+          Object.values(contexteTables.meta[table].colonnes).some(
+            (colonne) => colonne.type === `Ref:${tableEtablissements}`,
+          ) &&
+          !Object.values(contexteTables.meta[table].colonnes).some((colonne) =>
+            contexteTables.reps.includes(Socle.cibleRef(colonne.type)),
+          ),
       ) || null
     );
   }
@@ -258,15 +262,15 @@
   /* ---------- Correspondance en-tête du classeur → colonne Grist ---------- */
   // colonne existante (même identifiant ou même libellé, sans accents ni ponctuation), sinon rôle, sinon à créer
   function colonneDe(metaTable, champ, roles, dejaPrises) {
-    const cols = metaTable ? Object.values(metaTable.colonnes) : [];
+    const colonnesGrist = metaTable ? Object.values(metaTable.colonnes) : [];
     const libre = (colonne) => colonne && !dejaPrises.has(colonne.colId);
     let colonneTrouvee =
-      cols.find(
+      colonnesGrist.find(
         (colonneGrist) =>
           libre(colonneGrist) &&
           (cle(colonneGrist.colId) === cle(champ.entete) || cle(colonneGrist.label) === cle(champ.entete)),
       ) ||
-      cols.find((colonneGrist) => libre(colonneGrist) && cle(colonneGrist.colId) === cle(champ.id)) ||
+      colonnesGrist.find((colonneGrist) => libre(colonneGrist) && cle(colonneGrist.colId) === cle(champ.id)) ||
       (champ.role && roles[champ.role] && roles[champ.role].col && libre(metaTable.colonnes[roles[champ.role].col])
         ? metaTable.colonnes[roles[champ.role].col]
         : null);
@@ -417,9 +421,9 @@
       if (!caches[cible]) {
         const tableCible = await Donnees.lire(cible),
           index = new Map();
-        for (const [identifiantColonne, vals] of Object.entries(tableCible))
-          if (identifiantColonne !== "id" && Array.isArray(vals))
-            vals.forEach((cellule, i) => {
+        for (const [identifiantColonne, valeurs] of Object.entries(tableCible))
+          if (identifiantColonne !== "id" && Array.isArray(valeurs))
+            valeurs.forEach((cellule, i) => {
               if (typeof cellule === "string" && !index.has(nomNorm(cellule)))
                 index.set(nomNorm(cellule), tableCible.id[i]);
             });
@@ -476,8 +480,8 @@
 
   /* ---------- Analyse (rien n'est écrit) ---------- */
   async function analyser() {
-    const ctx = await contexte();
-    const table = ctx.cibles.includes(choixTable) ? choixTable : ctx.parDefaut;
+    const contexteTables = await contexte();
+    const table = contexteTables.cibles.includes(choixTable) ? choixTable : contexteTables.parDefaut;
     if (!table)
       throw new Error("Aucun référentiel des établissements dans le document : terminez d'abord l'installation.");
     const [feuilleEtab, feuilleSites, feuilleAlias, feuilleFusions] = await Promise.all([
@@ -490,24 +494,24 @@
       throw new Error(
         `Onglet ${nomsF("etab")} (avec la colonne « Établissement ID ») introuvable dans ce classeur. Onglets lus : ${classeur.noms.join(", ")}.`,
       );
-    tableSitesCible = tableSitesDe(ctx, table) || TABLE_SITES;
+    tableSitesCible = tableSitesDe(contexteTables, table) || TABLE_SITES;
     if (feuilleEtab.nom === "Établissements") renommerV7(feuilleEtab);
-    const metaTable = ctx.meta[table],
-      esp = ctx.esp.find((espace) => espace.referentiel === table) || {};
+    const metaTable = contexteTables.meta[table],
+      esp = contexteTables.esp.find((espace) => espace.referentiel === table) || {};
     const roles = Socle.associerColonnes(
       "referentiel",
       metaTable,
       { reponses: esp.reponses, referentiel: table },
-      table === ctx.g.referentiel ? (ctx.config.valeurs.roles || {}).referentiel || {} : {},
+      table === contexteTables.g.referentiel ? (contexteTables.config.valeurs.roles || {}).referentiel || {} : {},
       {},
     );
     const existant = await Donnees.lire(table);
 
     // colonnes : identifiant détecté sur le contenu si son nom diffère
-    const colIdEx = colonneIdentifiants(existant, "ETAB");
+    const colonneIdExistante = colonneIdentifiants(existant, "ETAB");
     const planEtab = plan(
       metaTable,
-      CHAMPS_ETAB.map((champ) => (champ.cleRef && colIdEx ? { ...champ, id: colIdEx } : champ)),
+      CHAMPS_ETAB.map((champ) => (champ.cleRef && colonneIdExistante ? { ...champ, id: colonneIdExistante } : champ)),
       feuilleEtab.entetes,
       optionsCochees.etab,
       roles,
@@ -536,22 +540,24 @@
         : null;
 
     // rapprochement des lignes existantes : identifiant, puis UAI, puis nom
-    const colUai = (champ("UAI") || {}).col,
-      colNoms = [(champ("Nom") || {}).col, (champ("Libelle_consolide") || {}).col, roles.Nom && roles.Nom.col].filter(
-        (identifiantColonne) => identifiantColonne && existant[identifiantColonne],
-      );
-    const idx = { id: new Map(), uai: new Map(), nom: new Map() };
-    existant.id.forEach((rid, i) => {
+    const colonneUai = (champ("UAI") || {}).col,
+      colonnesNoms = [
+        (champ("Nom") || {}).col,
+        (champ("Libelle_consolide") || {}).col,
+        roles.Nom && roles.Nom.col,
+      ].filter((identifiantColonne) => identifiantColonne && existant[identifiantColonne]);
+    const indexExistant = { id: new Map(), uai: new Map(), nom: new Map() };
+    existant.id.forEach((idLigne, i) => {
       const k = lCle && existant[lCle.col] ? idDe(existant[lCle.col][i], "ETAB") : null;
-      if (k && !idx.id.has(k)) idx.id.set(k, rid);
-      const uai = colUai && existant[colUai] ? premierUai(existant[colUai][i]) : "";
-      if (uai && !idx.uai.has(uai)) idx.uai.set(uai, rid);
-      colNoms.forEach((identifiantColonne) => {
+      if (k && !indexExistant.id.has(k)) indexExistant.id.set(k, idLigne);
+      const uai = colonneUai && existant[colonneUai] ? premierUai(existant[colonneUai][i]) : "";
+      if (uai && !indexExistant.uai.has(uai)) indexExistant.uai.set(uai, idLigne);
+      colonnesNoms.forEach((identifiantColonne) => {
         const nomNormalise = nomNorm(existant[identifiantColonne][i]);
-        if (nomNormalise && !idx.nom.has(nomNormalise)) idx.nom.set(nomNormalise, rid);
+        if (nomNormalise && !indexExistant.nom.has(nomNormalise)) indexExistant.nom.set(nomNormalise, idLigne);
       });
     });
-    const pos = Donnees.positions(existant),
+    const positions = Donnees.positions(existant),
       utilises = new Set();
     const lignes = feuilleEtab.lignes
       .filter((ligneClasseur) => idDe(ligneClasseur["Établissement ID"], "ETAB"))
@@ -563,18 +569,18 @@
       }));
     const essayer = (entree, mode, k, carte) => {
       if (entree.ex || !k) return;
-      const rid = carte.get(k);
-      if (rid != null && !utilises.has(rid)) {
-        entree.ex = rid;
+      const idLigne = carte.get(k);
+      if (idLigne != null && !utilises.has(idLigne)) {
+        entree.ex = idLigne;
         entree.mode = mode;
-        utilises.add(rid);
+        utilises.add(idLigne);
       }
     };
-    lignes.forEach((entree) => essayer(entree, "identifiant", entree.id, idx.id));
-    lignes.forEach((entree) => essayer(entree, "UAI", premierUai(entree.l.UAI), idx.uai));
+    lignes.forEach((entree) => essayer(entree, "identifiant", entree.id, indexExistant.id));
+    lignes.forEach((entree) => essayer(entree, "UAI", premierUai(entree.l.UAI), indexExistant.uai));
     lignes.forEach((entree) =>
       [entree.l["Nom (source)"], entree.l.Nom, entree.l["Libellé consolidé (liste déroulante)"]].forEach((nom) =>
-        essayer(entree, "nom", nomNorm(nom), idx.nom),
+        essayer(entree, "nom", nomNorm(nom), indexExistant.nom),
       ),
     );
     const parId = new Map(lignes.map((entree) => [entree.id, entree]));
@@ -589,16 +595,16 @@
           vers = idDe(ligneFusion["Fusionnée dans"] ?? ligneFusion["Remplacé par"], "ETAB");
         if (!sup || !vers || !parId.has(vers)) continue;
         const entree = { id: sup, ex: null };
-        essayer(entree, "identifiant", sup, idx.id);
+        essayer(entree, "identifiant", sup, indexExistant.id);
         essayer(
           entree,
           "UAI",
           String(ligneFusion.UAI || "")
             .trim()
             .toUpperCase(),
-          idx.uai,
+          indexExistant.uai,
         );
-        if (!retirees) essayer(entree, "nom", nomNorm(ligneFusion.Nom), idx.nom);
+        if (!retirees) essayer(entree, "nom", nomNorm(ligneFusion.Nom), indexExistant.nom);
         if (entree.ex)
           absorbees.push({
             ex: entree.ex,
@@ -621,7 +627,7 @@
       if (!sitesDeEtab.has(k)) sitesDeEtab.set(k, []);
       sitesDeEtab.get(k).push(ligneSite);
     });
-    const num = (valeur) => {
+    const enNombre = (valeur) => {
       const nombre = typeof valeur === "number" ? valeur : Number(String(valeur ?? "").replace(",", "."));
       return Number.isFinite(nombre) && valeur !== null && valeur !== "" ? nombre : null;
     };
@@ -629,21 +635,21 @@
       const corr = String(entree.l["Site(s) correspondant(s)"] || "").match(/SITE-[A-Z]{0,2}\d+/g) || [];
       for (const idSite of corr) {
         const ligneSite = sitesParId.get(idSite);
-        if (ligneSite && num(ligneSite.Latitude) != null)
-          return [num(ligneSite.Latitude), num(ligneSite.Longitude), ligneSite];
+        if (ligneSite && enNombre(ligneSite.Latitude) != null)
+          return [enNombre(ligneSite.Latitude), enNombre(ligneSite.Longitude), ligneSite];
       }
-      const cands = (sitesDeEtab.get(entree.id) || []).filter(
-        (ligneSite) => num(ligneSite.Latitude) != null && num(ligneSite.Longitude) != null,
+      const candidats = (sitesDeEtab.get(entree.id) || []).filter(
+        (ligneSite) => enNombre(ligneSite.Latitude) != null && enNombre(ligneSite.Longitude) != null,
       );
       const commune = nomNorm(entree.l.Commune).replace(/\s\d+(e|er)$/, "");
       const note = (ligneSite) =>
         (commune && nomNorm(ligneSite.Commune).startsWith(commune) ? 4 : 0) +
         (/valid/i.test(ligneSite.Statut || "") ? 1 : 0) +
         (/centre/i.test(ligneSite["Précision des coordonnées"] || "") ? 0 : 1);
-      const meilleurs = cands
-        .filter((ligneSite) => cands.length === 1 || (commune && nomNorm(ligneSite.Commune).startsWith(commune)))
+      const meilleurs = candidats
+        .filter((ligneSite) => candidats.length === 1 || (commune && nomNorm(ligneSite.Commune).startsWith(commune)))
         .sort((premier, second) => note(second) - note(premier));
-      return meilleurs[0] ? [num(meilleurs[0].Latitude), num(meilleurs[0].Longitude), meilleurs[0]] : null;
+      return meilleurs[0] ? [enNombre(meilleurs[0].Latitude), enNombre(meilleurs[0].Longitude), meilleurs[0]] : null;
     }
 
     // valeurs à écrire
@@ -662,7 +668,7 @@
         if (valeur !== undefined) valeurs[colonnePlan.col] = valeur;
       }
       if (cLat && cLon) {
-        const i = entree.ex != null ? pos.get(entree.ex) : -1,
+        const i = entree.ex != null ? positions.get(entree.ex) : -1,
           latitude = i >= 0 ? (existant[cLat.col] || [])[i] : null,
           longitude = i >= 0 ? (existant[cLon.col] || [])[i] : null;
         if ((vide(latitude) || latitude === 0) && (vide(longitude) || longitude === 0)) {
@@ -687,7 +693,7 @@
         continue;
       }
       parMode[entree.mode]++;
-      const i = pos.get(entree.ex),
+      const i = positions.get(entree.ex),
         diff = {};
       for (const [k, valeur] of Object.entries(valeurs))
         if (!memeValeur(existant[k] ? existant[k][i] : undefined, valeur)) diff[k] = valeur;
@@ -695,34 +701,39 @@
       else inchanges++;
     }
     const absentes = existant.id.filter(
-      (rid) => !utilises.has(rid) && !absorbees.some((absorbee) => absorbee.ex === rid),
+      (idLigne) => !utilises.has(idLigne) && !absorbees.some((absorbee) => absorbee.ex === idLigne),
     );
-    const nomEx = (rid) => {
-      const i = pos.get(rid);
+    const nomEx = (idLigne) => {
+      const i = positions.get(idLigne);
       return (
-        colNoms.map((identifiantColonne) => existant[identifiantColonne][i]).find((valeur) => !vide(valeur)) ||
-        `ligne ${rid}`
+        colonnesNoms.map((identifiantColonne) => existant[identifiantColonne][i]).find((valeur) => !vide(valeur)) ||
+        `ligne ${idLigne}`
       );
     };
 
     // références vers les lignes absorbées (signalements, sites, correspondances…)
     const references = absorbees.length
-      ? await window.References.chercher(ctx.meta, table, new Set(absorbees.map((absorbee) => absorbee.ex)), {
-          exclure: (tableReference, colonne) => tableReference === table && !!lRatt && colonne === lRatt.col,
-        })
+      ? await window.References.chercher(
+          contexteTables.meta,
+          table,
+          new Set(absorbees.map((absorbee) => absorbee.ex)),
+          {
+            exclure: (tableReference, colonne) => tableReference === table && !!lRatt && colonne === lRatt.col,
+          },
+        )
       : [];
 
     // référentiel des sites
     let sites = null;
     if (sitesL.length) {
-      const tableSites = tableSitesDe(ctx, table),
-        tmS = tableSites ? ctx.meta[tableSites] : null;
+      const tableSites = tableSitesDe(contexteTables, table),
+        tmS = tableSites ? contexteTables.meta[tableSites] : null;
       const exS = tableSites ? await Donnees.lire(tableSites) : { id: [] };
-      const colIdS = colonneIdentifiants(exS, "SITE");
+      const colonneIdSites = colonneIdentifiants(exS, "SITE");
       const planSites = plan(
         tmS,
         CHAMPS_SITES.filter((champ) => !SITES_IGNORES.includes(champ.entete)).map((champ) =>
-          champ.cleRef && colIdS ? { ...champ, id: colIdS } : champ,
+          champ.cleRef && colonneIdSites ? { ...champ, id: colonneIdSites } : champ,
         ),
         feuilleSites.entetes.filter((entete) => !SITES_IGNORES.includes(entete)),
         optionsCochees.sites,
@@ -744,37 +755,37 @@
       const colonneCleSite = ligneSites("cle").col,
         colonneNomSite = ligneSites("nom").col,
         colonneEtabSite = ligneSites("etab").col;
-      const idxS = new Map(),
-        idxN = new Map(),
-        posS = Donnees.positions(exS);
-      exS.id.forEach((rid, i) => {
+      const indexSites = new Map(),
+        indexSitesParNom = new Map(),
+        positionsSites = Donnees.positions(exS);
+      exS.id.forEach((idLigne, i) => {
         const k = colonneCleSite && exS[colonneCleSite] ? idDe(exS[colonneCleSite][i], "SITE") : null;
-        if (k && !idxS.has(k)) idxS.set(k, rid);
+        if (k && !indexSites.has(k)) indexSites.set(k, idLigne);
         const cleNom =
           colonneNomSite && exS[colonneNomSite] && colonneEtabSite && exS[colonneEtabSite]
             ? `${refId(exS[colonneEtabSite][i])}|${nomNorm(exS[colonneNomSite][i])}`
             : null;
-        if (cleNom && !idxN.has(cleNom)) idxN.set(cleNom, rid);
+        if (cleNom && !indexSitesParNom.has(cleNom)) indexSitesParNom.set(cleNom, idLigne);
       });
       const prisS = new Set(),
         ajoutsS = [],
         majsS = [];
       let inchS = 0;
-      const nvChoixS = new Map(),
-        convS = convertisseur(nvChoixS, resolveurTexte());
+      const nouveauxChoixSites = new Map(),
+        convS = convertisseur(nouveauxChoixSites, resolveurTexte());
       for (const ligneSite of sitesL) {
         const sid = idDe(ligneSite["Site ID"], "SITE"),
           eid = idDe(ligneSite["Établissement ID"], "ETAB"),
           entreeEtab = parId.get(eid);
-        let idExistant = idxS.get(sid);
+        let idExistant = indexSites.get(sid);
         if (idExistant != null && prisS.has(idExistant)) idExistant = null;
         if (idExistant == null && entreeEtab && entreeEtab.ex != null) {
-          const idTrouve = idxN.get(`${entreeEtab.ex}|${nomNorm(ligneSite["Nom du site"])}`);
+          const idTrouve = indexSitesParNom.get(`${entreeEtab.ex}|${nomNorm(ligneSite["Nom du site"])}`);
           if (idTrouve != null && !prisS.has(idTrouve)) idExistant = idTrouve;
         }
         if (idExistant != null) prisS.add(idExistant);
         const valeurs = {},
-          refs = {},
+          etabParColonne = {},
           occ = {},
           remp = {};
         for (const colonnePlan of planSites.lignes) {
@@ -792,13 +803,13 @@
           }
           if (colonnePlan.etab) {
             const idEtabLigne = idDe(ligneSite[colonnePlan.entete], "ETAB");
-            if (idEtabLigne) refs[colonnePlan.col] = idEtabLigne;
+            if (idEtabLigne) etabParColonne[colonnePlan.col] = idEtabLigne;
             else if (
               colonnePlan.entete === "Composante concernée" &&
               feuilleSites.nom === "Sites" &&
               idDe(ligneSite["Établissement ID"], "ETAB")
             )
-              refs[colonnePlan.col] = null;
+              etabParColonne[colonnePlan.col] = null;
             continue;
           } // v7 : composante vide = aucune
           const valeur = colonnePlan.cleRef ? sid : await convS(colonnePlan.meta, ligneSite[colonnePlan.entete]);
@@ -806,10 +817,10 @@
         }
         if (idExistant == null) {
           if (cActif && valeurs[cActif] === undefined) valeurs[cActif] = true;
-          ajoutsS.push({ sid, f: valeurs, refs, occ, remp });
+          ajoutsS.push({ sid, f: valeurs, refs: etabParColonne, occ, remp });
           continue;
         }
-        const i = posS.get(idExistant),
+        const i = positionsSites.get(idExistant),
           diff = {};
         for (const [k, valeur] of Object.entries(valeurs))
           if (!memeValeur(exS[k] ? exS[k][i] : undefined, valeur)) diff[k] = valeur;
@@ -817,11 +828,11 @@
           sid,
           id: idExistant,
           f: diff,
-          refs,
+          refs: etabParColonne,
           occ,
           remp,
           avant: Object.fromEntries(
-            [...Object.keys(refs), ...Object.keys(occ), ...Object.keys(remp)].map((k) => [
+            [...Object.keys(etabParColonne), ...Object.keys(occ), ...Object.keys(remp)].map((k) => [
               k,
               exS[k] ? exS[k][i] : null,
             ]),
@@ -832,13 +843,17 @@
       const lRemp = planSites.lignes.find((colonnePlan) => colonnePlan.siteRef && colonnePlan.col);
       const fusionnesS = lRemp
         ? majsS
-            .filter((majSite) => majSite.remp[lRemp.col])
-            .map((majSite) => ({ ex: majSite.id, sid: majSite.sid, vers: majSite.remp[lRemp.col] }))
+            .filter((miseAJourSite) => miseAJourSite.remp[lRemp.col])
+            .map((miseAJourSite) => ({
+              ex: miseAJourSite.id,
+              sid: miseAJourSite.sid,
+              vers: miseAJourSite.remp[lRemp.col],
+            }))
         : [];
       const referencesS =
         tableSites && fusionnesS.length
           ? await window.References.chercher(
-              ctx.meta,
+              contexteTables.meta,
               tableSites,
               new Set(fusionnesS.map((siteFusionne) => siteFusionne.ex)),
               {
@@ -852,31 +867,35 @@
         plan: planSites,
         ajouts: ajoutsS,
         majs: majsS,
-        nouveauxChoix: nvChoixS,
+        nouveauxChoix: nouveauxChoixSites,
         cleCol: colonneCleSite,
         ex: exS,
         fusionnes: fusionnesS,
         references: referencesS,
         occupants: [...ajoutsS, ...majsS].filter((siteImport) => Object.keys(siteImport.occ).length).length,
         absents: exS.id
-          .filter((rid) => !prisS.has(rid))
-          .map((rid) =>
-            String(colonneNomSite && exS[colonneNomSite] ? (exS[colonneNomSite][posS.get(rid)] ?? "") : rid),
+          .filter((idLigne) => !prisS.has(idLigne))
+          .map((idLigne) =>
+            String(
+              colonneNomSite && exS[colonneNomSite]
+                ? (exS[colonneNomSite][positionsSites.get(idLigne)] ?? "")
+                : idLigne,
+            ),
           ),
       };
-      inchS = majsS.filter((majSite) => !Object.keys(majSite.f).length).length;
+      inchS = majsS.filter((miseAJourSite) => !Object.keys(miseAJourSite.f).length).length;
       sites.inchanges = inchS;
     }
 
     // correspondances (sites saisis dans la base d'octobre)
     let alias = null;
     if (feuilleAlias && sites) {
-      const exA = ctx.meta[TABLE_ALIAS] ? await Donnees.lire(TABLE_ALIAS) : null,
-        idxA = new Map();
+      const exA = contexteTables.meta[TABLE_ALIAS] ? await Donnees.lire(TABLE_ALIAS) : null,
+        indexAlias = new Map();
       if (exA)
-        exA.id.forEach((rid, i) =>
-          idxA.set(`${refId((exA.Etablissement || [])[i]) || 0}|${nomNorm((exA.Libelle || [])[i])}`, {
-            rid,
+        exA.id.forEach((idLigne, i) =>
+          indexAlias.set(`${refId((exA.Etablissement || [])[i]) || 0}|${nomNorm((exA.Libelle || [])[i])}`, {
+            rid: idLigne,
             statut: String((exA.Statut || [])[i] || ""),
             site: refId((exA.Site || [])[i]),
           }),
@@ -886,41 +905,41 @@
       let decides = 0;
       for (const ligneAlias of feuilleAlias.lignes) {
         const eid = idDe(ligneAlias["Établissement ID"], "ETAB"),
-          lib = String(ligneAlias["Site saisi"] ?? "").trim();
-        if (!eid || !lib || !parId.has(eid)) continue;
+          libelle = String(ligneAlias["Site saisi"] ?? "").trim();
+        if (!eid || !libelle || !parId.has(eid)) continue;
         const sid = idDe(ligneAlias["Site ID"], "SITE"),
           entreeEtab = parId.get(eid),
-          k = `${eid}|${nomNorm(lib)}`;
+          k = `${eid}|${nomNorm(libelle)}`;
         if (vus.has(k)) continue;
         vus.add(k);
-        const deja = entreeEtab.ex != null ? idxA.get(`${entreeEtab.ex}|${nomNorm(lib)}`) : null;
+        const deja = entreeEtab.ex != null ? indexAlias.get(`${entreeEtab.ex}|${nomNorm(libelle)}`) : null;
         if (deja && /valid|cart/i.test(deja.statut)) {
           decides++;
           continue;
         }
-        lignesA.push({ eid, lib, sid, statut: sid ? "Validé" : "Écarté", deja });
+        lignesA.push({ eid, lib: libelle, sid, statut: sid ? "Validé" : "Écarté", deja });
       }
       alias = { cree: !exA, lignes: lignesA, decides };
     }
 
     // tables annexes (format v8) : lues ici, écrites après les établissements et les sites
     const annexes = [];
-    for (const def of ANNEXES) {
-      const feuille = await classeur.lireUne(FEUILLES[def.feuille]);
-      if (!feuille || !def.cles.every((entete) => feuille.entetes.includes(entete))) continue;
+    for (const definition of ANNEXES) {
+      const feuille = await classeur.lireUne(FEUILLES[definition.feuille]);
+      if (!feuille || !definition.cles.every((entete) => feuille.entetes.includes(entete))) continue;
       const lignesA = feuille.lignes.filter((ligneClasseur) =>
-        def.cles.every((entete) => !vide(ligneClasseur[entete])),
+        definition.cles.every((entete) => !vide(ligneClasseur[entete])),
       );
       annexes.push({
-        def,
+        def: definition,
         lignes: lignesA,
-        existe: !!ctx.meta[def.table],
-        avant: ctx.meta[def.table] ? (await grist.docApi.fetchTable(def.table)).id.length : 0,
+        existe: !!contexteTables.meta[definition.table],
+        avant: contexteTables.meta[definition.table] ? (await grist.docApi.fetchTable(definition.table)).id.length : 0,
       });
     }
 
     return {
-      ctx,
+      ctx: contexteTables,
       table,
       tm: metaTable,
       plan: planEtab,
@@ -961,7 +980,7 @@
   function dessiner(message, type) {
     if (!racine) return;
     const analyseImport = analyse;
-    const ligneT = (lib, val) => `<tr><td>${lib}</td><td>${val}</td></tr>`;
+    const ligneT = (libelle, valeur) => `<tr><td>${libelle}</td><td>${valeur}</td></tr>`;
     const colonnes = (planImport, table) =>
       planImport.creer.length
         ? `<p class="aide">Colonnes créées dans ${esc(table)} : ${planImport.creer.map((colonne) => `<code>${esc(colonne.colId)}</code>`).join(" ")}</p>`
@@ -972,10 +991,10 @@
         ? `<p class="aide">Colonnes formules laissées telles quelles : ${lignesFormule.map((colonnePlan) => `<code>${esc(colonnePlan.formule)}</code>`).join(" ")}</p>`
         : "";
     };
-    const facultatifs = (planImport, cleOpt) =>
+    const facultatifs = (planImport, cleOption) =>
       planImport.facultatifs.length
         ? `<details class="esr-options"><summary>Autres colonnes du classeur (${planImport.facultatifs.length}) : cochées, elles sont reprises dans Grist</summary>
-      <div class="esr-cases">${planImport.facultatifs.map((facultatif) => `<label><input type="checkbox" data-opt="${cleOpt}" value="${esc(facultatif.entete)}"${facultatif.formule ? " disabled" : ""}${(optionsCochees[cleOpt] ? optionsCochees[cleOpt].includes(facultatif.entete) : facultatif.existante) ? " checked" : ""}> ${esc(facultatif.entete)}${facultatif.existante ? ` <span class="aide">(${facultatif.formule ? "formule" : "colonne existante"})</span>` : ""}</label>`).join("")}</div></details>`
+      <div class="esr-cases">${planImport.facultatifs.map((facultatif) => `<label><input type="checkbox" data-opt="${cleOption}" value="${esc(facultatif.entete)}"${facultatif.formule ? " disabled" : ""}${(optionsCochees[cleOption] ? optionsCochees[cleOption].includes(facultatif.entete) : facultatif.existante) ? " checked" : ""}> ${esc(facultatif.entete)}${facultatif.existante ? ` <span class="aide">(${facultatif.formule ? "formule" : "colonne existante"})</span>` : ""}</label>`).join("")}</div></details>`
         : "";
     racine.innerHTML = `<h2>Référentiel de l'enseignement supérieur (classeur)</h2>
       <p class="aide">Import du classeur consolidé des établissements, composantes et sites (onglets ${nomsF("etab")}, ${nomsF("sites")}, ${nomsF("alias")}, ${nomsF("fusions")}).
@@ -1147,15 +1166,17 @@
   };
 
   /* ---------- Import ---------- */
-  const actions = (acts) => Donnees.ecrire(acts);
-  async function parLots(acts, quoi) {
-    for (let k = 0; k < acts.length; k += LOT) {
-      dire(`${quoi} : ${formaterNombre(Math.min(k + LOT, acts.length))} / ${formaterNombre(acts.length)}…`);
-      await actions(acts.slice(k, k + LOT));
+  const actions = (actionsGrist) => Donnees.ecrire(actionsGrist);
+  async function parLots(actionsGrist, quoi) {
+    for (let k = 0; k < actionsGrist.length; k += LOT) {
+      dire(
+        `${quoi} : ${formaterNombre(Math.min(k + LOT, actionsGrist.length))} / ${formaterNombre(actionsGrist.length)}…`,
+      );
+      await actions(actionsGrist.slice(k, k + LOT));
     }
   }
   async function ajouterLignes(table, lignes, quoi) {
-    const cols = [...new Set(lignes.flatMap((ligne) => Object.keys(ligne)))];
+    const colonnes = [...new Set(lignes.flatMap((ligne) => Object.keys(ligne)))];
     for (let k = 0; k < lignes.length; k += LOT) {
       const lot = lignes.slice(k, k + LOT);
       dire(`${quoi} : ${formaterNombre(Math.min(k + LOT, lignes.length))} / ${formaterNombre(lignes.length)}…`);
@@ -1165,7 +1186,7 @@
           table,
           lot.map(() => null),
           Object.fromEntries(
-            cols.map((identifiantColonne) => [
+            colonnes.map((identifiantColonne) => [
               identifiantColonne,
               lot.map((ligne) => (ligne[identifiantColonne] === undefined ? null : ligne[identifiantColonne])),
             ]),
@@ -1177,7 +1198,7 @@
   async function etendreChoix(table, carte) {
     if (!carte.size) return;
     const meta = await Socle.lireMeta(),
-      acts = [];
+      actionsGrist = [];
     for (const [identifiantColonne, nouveaux] of carte) {
       const metaColonne = meta[table] && meta[table].colonnes[identifiantColonne];
       if (!metaColonne || !/^Choice/.test(metaColonne.type)) continue;
@@ -1188,7 +1209,7 @@
         options = {};
       }
       const choix = Array.isArray(options.choices) ? options.choices : [];
-      acts.push([
+      actionsGrist.push([
         "ModifyColumn",
         table,
         identifiantColonne,
@@ -1200,7 +1221,7 @@
         },
       ]);
     }
-    if (acts.length) await actions(acts);
+    if (actionsGrist.length) await actions(actionsGrist);
   }
 
   /* ---------- Tables annexes (format v8) ---------- */
@@ -1216,8 +1237,8 @@
     const etabInv = new Map([...rowDe].map(([k, idLigne]) => [idLigne, k])),
       siteInv = new Map([...siteDe].map(([k, idLigne]) => [idLigne, k]));
     for (const annexe of analyseImport.annexes) {
-      const def = annexe.def,
-        cols = def.cols.filter((colonne) => colonne.ref !== "site" || tSites);
+      const definition = annexe.def,
+        colonnesAnnexe = definition.cols.filter((colonne) => colonne.ref !== "site" || tSites);
       const typeDe = (colonne) =>
         colonne.ref === "etab"
           ? `Ref:${analyseImport.table}`
@@ -1225,36 +1246,40 @@
             ? `Ref:${tSites}`
             : colonne.type || "Text";
       let meta = await Socle.lireMeta();
-      if (!meta[def.table]) {
+      if (!meta[definition.table]) {
         await actions([
-          ["AddTable", def.table, cols.map((colonne) => ({ id: colonne.id, type: typeDe(colonne), isFormula: false }))],
+          [
+            "AddTable",
+            definition.table,
+            colonnesAnnexe.map((colonne) => ({ id: colonne.id, type: typeDe(colonne), isFormula: false })),
+          ],
         ]);
         await actions(
-          cols.flatMap((colonne) => [
-            ["ModifyColumn", def.table, colonne.id, { untieColIdFromLabel: true }],
-            ["ModifyColumn", def.table, colonne.id, { label: colonne.entete }],
+          colonnesAnnexe.flatMap((colonne) => [
+            ["ModifyColumn", definition.table, colonne.id, { untieColIdFromLabel: true }],
+            ["ModifyColumn", definition.table, colonne.id, { label: colonne.entete }],
           ]),
         );
         creees = true;
       } else {
-        const manq = cols.filter((colonne) => !meta[def.table].colonnes[colonne.id]);
-        if (manq.length)
+        const manquantes = colonnesAnnexe.filter((colonne) => !meta[definition.table].colonnes[colonne.id]);
+        if (manquantes.length)
           await actions(
-            manq.map((colonne) => [
+            manquantes.map((colonne) => [
               "AddColumn",
-              def.table,
+              definition.table,
               colonne.id,
               { type: typeDe(colonne), label: colonne.entete, isFormula: false, untieColIdFromLabel: true },
             ]),
           );
       }
       meta = await Socle.lireMeta();
-      const metaTable = meta[def.table],
+      const metaTable = meta[definition.table],
         choix = new Map();
-      const ecrit = cols.filter(
+      const ecrit = colonnesAnnexe.filter(
         (colonne) => metaTable.colonnes[colonne.id] && !metaTable.colonnes[colonne.id].isFormula,
       );
-      const val = (colonne, valeur) => {
+      const valeurPourColonne = (colonne, valeur) => {
         if (colonne.ref === "etab") {
           const id = idDe(valeur, "ETAB");
           return id ? rowDe.get(id) || 0 : 0;
@@ -1280,12 +1305,12 @@
         }
         return texte;
       };
-      const existant = await grist.docApi.fetchTable(def.table),
-        colDe = (entete) => cols.find((colonne) => colonne.entete === entete);
+      const existant = await grist.docApi.fetchTable(definition.table),
+        colonneDeEntete = (entete) => colonnesAnnexe.find((colonne) => colonne.entete === entete);
       const cleEx = (i) =>
-        def.cles
+        definition.cles
           .map((entete) => {
-            const colonne = colDe(entete),
+            const colonne = colonneDeEntete(entete),
               valeur = colonne && existant[colonne.id] ? existant[colonne.id][i] : null;
             return !colonne
               ? ""
@@ -1297,9 +1322,9 @@
           })
           .join("|");
       const cleCl = (ligneClasseur) =>
-        def.cles
+        definition.cles
           .map((entete) => {
-            const colonne = colDe(entete);
+            const colonne = colonneDeEntete(entete);
             return !colonne
               ? ""
               : colonne.ref
@@ -1307,11 +1332,11 @@
                 : String(ligneClasseur[entete] ?? "").trim();
           })
           .join("|");
-      const idx = new Map(),
-        pos = new Map(existant.id.map((rid, i) => [rid, i]));
-      existant.id.forEach((rid, i) => {
+      const indexExistant = new Map(),
+        positions = new Map(existant.id.map((idLigne, i) => [idLigne, i]));
+      existant.id.forEach((idLigne, i) => {
         const k = cleEx(i);
-        if (!idx.has(k)) idx.set(k, rid);
+        if (!indexExistant.has(k)) indexExistant.set(k, idLigne);
       });
       const vus = new Set(),
         ajouts = [],
@@ -1323,37 +1348,38 @@
         const valeurs = {};
         for (const colonne of ecrit) {
           if (!(colonne.entete in ligneClasseur)) continue;
-          const valeur = val(colonne, ligneClasseur[colonne.entete]);
+          const valeur = valeurPourColonne(colonne, ligneClasseur[colonne.entete]);
           if (valeur === null) continue;
           valeurs[colonne.id] = valeur;
         }
-        const rid = idx.get(k);
-        if (rid == null) {
+        const idLigne = indexExistant.get(k);
+        if (idLigne == null) {
           ajouts.push(valeurs);
           continue;
         }
-        const i = pos.get(rid),
+        const i = positions.get(idLigne),
           diff = {};
         for (const [identifiantColonne, valeur] of Object.entries(valeurs))
           if (!memeValeur(existant[identifiantColonne] ? existant[identifiantColonne][i] : undefined, valeur))
             diff[identifiantColonne] = valeur;
-        if (Object.keys(diff).length) majs.push(["UpdateRecord", def.table, rid, diff]);
+        if (Object.keys(diff).length) majs.push(["UpdateRecord", definition.table, idLigne, diff]);
       }
-      await etendreChoix(def.table, choix);
-      await ajouterLignes(def.table, ajouts, def.titre);
-      await parLots(majs, def.titre);
+      await etendreChoix(definition.table, choix);
+      await ajouterLignes(definition.table, ajouts, definition.titre);
+      await parLots(majs, definition.titre);
       // liaisons dérivées (origine « Unité Atlas ») absentes du classeur : retirées, elles se recalculent à chaque version
       let retirees = 0;
-      if (def.derivees && existant[def.derivees.col]) {
+      if (definition.derivees && existant[definition.derivees.col]) {
         const idsARetirer = existant.id.filter(
-          (rid, i) => String(existant[def.derivees.col][i] ?? "") === def.derivees.valeur && !vus.has(cleEx(i)),
+          (idLigne, i) =>
+            String(existant[definition.derivees.col][i] ?? "") === definition.derivees.valeur && !vus.has(cleEx(i)),
         );
         for (let k = 0; k < idsARetirer.length; k += LOT)
-          await actions([["BulkRemoveRecord", def.table, idsARetirer.slice(k, k + LOT)]]);
+          await actions([["BulkRemoveRecord", definition.table, idsARetirer.slice(k, k + LOT)]]);
         retirees = idsARetirer.length;
       }
       bilan.push(
-        `${def.table} : ${formaterNombre(ajouts.length)} ajoutée(s), ${formaterNombre(majs.length)} mise(s) à jour${retirees ? `, ${formaterNombre(retirees)} retirée(s)` : ""}`,
+        `${definition.table} : ${formaterNombre(ajouts.length)} ajoutée(s), ${formaterNombre(majs.length)} mise(s) à jour${retirees ? `, ${formaterNombre(retirees)} retirée(s)` : ""}`,
       );
     }
     return { bilan, creees };
@@ -1361,21 +1387,21 @@
   /* Colonnes formules (créées si absentes, jamais modifiées si elles existent) : effectifs de la dernière année et noms des sites */
   async function poserFormules(analyseImport, tSites) {
     const meta = await Socle.lireMeta(),
-      acts = [],
+      actionsGrist = [],
       noms = [],
       tableEtab = analyseImport.table,
       tmE = meta[tableEtab],
       tmS = tSites ? meta[tSites] : null;
     const ajout = (table, id, label, type, formula) => {
       if (!meta[table] || meta[table].colonnes[id]) return;
-      acts.push(["AddColumn", table, id, { type, label, isFormula: true, formula, untieColIdFromLabel: true }]);
+      actionsGrist.push(["AddColumn", table, id, { type, label, isFormula: true, formula, untieColIdFromLabel: true }]);
       noms.push(`${table}.${id}`);
     };
-    const colE = (id) => {
+    const colonneDeEtab = (id) => {
       const colonnePlan = analyseImport.plan.lignes.find((candidat) => candidat.id === id && candidat.col);
       return colonnePlan && tmE.colonnes[colonnePlan.col] ? colonnePlan.col : tmE.colonnes[id] ? id : null;
     };
-    const colS = (id) => {
+    const colonneDeSites = (id) => {
       if (!tmS) return null;
       const colonnePlan =
         analyseImport.sites && analyseImport.sites.plan.lignes.find((candidat) => candidat.id === id && candidat.col);
@@ -1393,7 +1419,7 @@
       meta.Unites_Atlas &&
       (meta.Unites_Atlas.colonnes.Effectif || noms.includes("Unites_Atlas.Effectif"))
     );
-    const niv = colE("Niveau");
+    const niv = colonneDeEtab("Niveau");
     if (effU) {
       ajout(
         tableEtab,
@@ -1414,16 +1440,16 @@
         );
     }
     if (tmS) {
-      const colonneEtab = colS("Etablissement"),
-        colonneComposante = colS("Composante"),
-        colonneOccupants = colS("Occupants"),
-        cCo = colS("Commune"),
-        colonneNomUsage = colS("Nom_usage"),
-        colonneVoie = colS("Voie"),
-        colonneActif = colS("Actif");
-      const court = colE("Nom_court"),
-        nom = colE("Nom"),
-        sigle = colE("Sigle");
+      const colonneEtab = colonneDeSites("Etablissement"),
+        colonneComposante = colonneDeSites("Composante"),
+        colonneOccupants = colonneDeSites("Occupants"),
+        cCo = colonneDeSites("Commune"),
+        colonneNomUsage = colonneDeSites("Nom_usage"),
+        colonneVoie = colonneDeSites("Voie"),
+        colonneActif = colonneDeSites("Actif");
+      const court = colonneDeEtab("Nom_court"),
+        nom = colonneDeEtab("Nom"),
+        sigle = colonneDeEtab("Sigle");
       if (cCo && colonneNomUsage && colonneVoie) {
         // colonnes du format v8 : la formule n'est posée qu'une fois toutes présentes
         const monosite =
@@ -1468,7 +1494,7 @@
           [
             tmS.colonnes.Nom_calcule || noms.includes(`${tSites}.Nom_calcule`)
               ? 'n = $Nom_calcule or ""'
-              : `n = $${colS("Nom") || "Nom"} or ""`,
+              : `n = $${colonneDeSites("Nom") || "Nom"} or ""`,
             "vus = set()",
             "parts = []",
             "for l in Liaisons_sites.lookupRecords(Site=$id):",
@@ -1489,7 +1515,7 @@
         );
       }
     }
-    if (acts.length) await actions(acts);
+    if (actionsGrist.length) await actions(actionsGrist);
     return noms;
   }
   async function importer() {
@@ -1522,13 +1548,13 @@
         analyseImport.ajouts.map((ajout) => ajout.f),
         "Établissements ajoutés",
       );
-      const colCle = analyseImport.lCle && analyseImport.lCle.col;
+      const colonneCle = analyseImport.lCle && analyseImport.lCle.col;
       const donneesEtab = await Donnees.lire(table),
         rowDe = new Map();
-      if (colCle && donneesEtab[colCle])
-        donneesEtab.id.forEach((rid, i) => {
-          const k = idDe(donneesEtab[colCle][i], "ETAB");
-          if (k && !rowDe.has(k)) rowDe.set(k, rid);
+      if (colonneCle && donneesEtab[colonneCle])
+        donneesEtab.id.forEach((idLigne, i) => {
+          const k = idDe(donneesEtab[colonneCle][i], "ETAB");
+          if (k && !rowDe.has(k)) rowDe.set(k, idLigne);
         });
       analyseImport.lignes.forEach((entree) => {
         if (entree.ex != null) rowDe.set(entree.id, entree.ex);
@@ -1536,22 +1562,22 @@
       const pos2 = Donnees.positions(donneesEtab);
       // 3. mises à jour, rattachements, lignes absorbées
       const champs = new Map(analyseImport.majs.map((miseAJour) => [miseAJour.id, { ...miseAJour.f }]));
-      const champsDe = (rid) => {
-        if (!champs.has(rid)) champs.set(rid, {});
-        return champs.get(rid);
+      const champsDe = (idLigne) => {
+        if (!champs.has(idLigne)) champs.set(idLigne, {});
+        return champs.get(idLigne);
       };
       if (analyseImport.lRatt && analyseImport.lRatt.col) {
         const metaRattachement = (await Socle.lireMeta())[table].colonnes[analyseImport.lRatt.col],
           estRef = metaRattachement && metaRattachement.type === `Ref:${table}`;
         for (const entree of analyseImport.lignes) {
-          const rid = rowDe.get(entree.id);
-          if (rid == null) continue;
+          const idLigne = rowDe.get(entree.id);
+          if (idLigne == null) continue;
           const avant = donneesEtab[analyseImport.lRatt.col]
-            ? donneesEtab[analyseImport.lRatt.col][pos2.get(rid)]
+            ? donneesEtab[analyseImport.lRatt.col][pos2.get(idLigne)]
             : null;
           // école séparée de son groupe : rattachement effacé
           if (entree.rattEfface) {
-            if (estRef ? refId(avant) : !vide(avant)) champsDe(rid)[analyseImport.lRatt.col] = estRef ? 0 : null;
+            if (estRef ? refId(avant) : !vide(avant)) champsDe(idLigne)[analyseImport.lRatt.col] = estRef ? 0 : null;
             continue;
           }
           const valeur = estRef
@@ -1562,7 +1588,7 @@
               ? null
               : String(entree.rattTexte);
           if (valeur == null) continue;
-          if (!memeValeur(estRef ? refId(avant) : avant, valeur)) champsDe(rid)[analyseImport.lRatt.col] = valeur;
+          if (!memeValeur(estRef ? refId(avant) : avant, valeur)) champsDe(idLigne)[analyseImport.lRatt.col] = valeur;
         }
       }
       // Membre de : liste de références (une cellule vide n'efface rien)
@@ -1570,32 +1596,32 @@
       if (lMembre)
         for (const entree of analyseImport.lignes) {
           if (!entree.membres.length) continue;
-          const rid = rowDe.get(entree.id);
-          if (rid == null) continue;
+          const idLigneEntree = rowDe.get(entree.id);
+          if (idLigneEntree == null) continue;
           const ids = [
             ...new Set(
               entree.membres
                 .map((identifiantMembre) => rowDe.get(identifiantMembre))
-                .filter((idLigne) => idLigne != null && idLigne !== rid),
+                .filter((idLigne) => idLigne != null && idLigne !== idLigneEntree),
             ),
           ];
           if (!ids.length) continue;
-          const avant = donneesEtab[lMembre.col] ? donneesEtab[lMembre.col][pos2.get(rid)] : null,
+          const avant = donneesEtab[lMembre.col] ? donneesEtab[lMembre.col][pos2.get(idLigneEntree)] : null,
             anciensMembres = Array.isArray(avant) ? avant.slice(avant[0] === "L" ? 1 : 0) : [];
           if (anciensMembres.length !== ids.length || anciensMembres.some((ancien, k) => ancien !== ids[k]))
-            champsDe(rid)[lMembre.col] = ["L", ...ids];
+            champsDe(idLigneEntree)[lMembre.col] = ["L", ...ids];
         }
-      const colEtat = (analyseImport.plan.lignes.find((colonnePlan) => colonnePlan.id === "Etat") || {}).col;
-      let colRemp = null;
+      const colonneEtat = (analyseImport.plan.lignes.find((colonnePlan) => colonnePlan.id === "Etat") || {}).col;
+      let colonneRemplacement = null;
       if (analyseImport.absorbees.length) {
         const metaTable = (await Socle.lireMeta())[table];
-        colRemp =
+        colonneRemplacement =
           (
             Object.values(metaTable.colonnes).find(
               (colonne) => colonne.type === `Ref:${table}` && /remplac/i.test(colonne.colId),
             ) || {}
           ).colId || null;
-        if (!colRemp) {
+        if (!colonneRemplacement) {
           await actions([
             [
               "AddColumn",
@@ -1604,23 +1630,24 @@
               { type: `Ref:${table}`, label: "Remplacé par", isFormula: false, untieColIdFromLabel: true },
             ],
           ]);
-          colRemp = "Remplace_par";
+          colonneRemplacement = "Remplace_par";
         }
       }
       for (const absorbee of analyseImport.absorbees) {
         const valeurs = champsDe(absorbee.ex);
-        if (colEtat)
-          valeurs[colEtat] = analyseImport.retirees
+        if (colonneEtat)
+          valeurs[colonneEtat] = analyseImport.retirees
             ? `Retiré : ${absorbee.resultat ? absorbee.resultat.toLowerCase() + ", " : ""}remplacé par ${absorbee.vers}${absorbee.nom ? ` (${absorbee.nom})` : ""}`
             : `Fusionnée dans ${absorbee.vers}${absorbee.nom ? ` (${absorbee.nom})` : ""}`;
-        if (colRemp && rowDe.get(absorbee.vers) != null) valeurs[colRemp] = rowDe.get(absorbee.vers);
-        if (colCle && vide(donneesEtab[colCle] && donneesEtab[colCle][pos2.get(absorbee.ex)]))
-          valeurs[colCle] = absorbee.sup;
+        if (colonneRemplacement && rowDe.get(absorbee.vers) != null)
+          valeurs[colonneRemplacement] = rowDe.get(absorbee.vers);
+        if (colonneCle && vide(donneesEtab[colonneCle] && donneesEtab[colonneCle][pos2.get(absorbee.ex)]))
+          valeurs[colonneCle] = absorbee.sup;
       }
       await parLots(
         [...champs]
           .filter(([, valeurs]) => Object.keys(valeurs).length)
-          .map(([rid, valeurs]) => ["UpdateRecord", table, rid, valeurs]),
+          .map(([idLigne, valeurs]) => ["UpdateRecord", table, idLigne, valeurs]),
         "Établissements mis à jour",
       );
       // 4. références vers les lignes absorbées
@@ -1631,9 +1658,9 @@
             .map((absorbee) => [absorbee.ex, rowDe.get(absorbee.vers)])
             .filter(([, idLigne]) => idLigne != null),
         );
-        const acts = window.References.actions(analyseImport.references, vers);
-        await parLots(acts, "Références reportées");
-        reportees = acts.length;
+        const actionsGrist = window.References.actions(analyseImport.references, vers);
+        await parLots(actionsGrist, "Références reportées");
+        reportees = actionsGrist.length;
       }
       // 5. sites
       let nSitesA = 0,
@@ -1679,11 +1706,11 @@
             ]),
           );
         await etendreChoix(sitesImport.table, sitesImport.nouveauxChoix);
-        const avecRefs = (valeurs, refs) => {
+        const avecRefs = (valeurs, etabParColonne) => {
           const copie = { ...valeurs };
-          for (const [identifiantColonne, eid] of Object.entries(refs)) {
-            const rid = eid === null ? null : rowDe.get(eid);
-            if (rid != null) copie[identifiantColonne] = rid;
+          for (const [identifiantColonne, eid] of Object.entries(etabParColonne)) {
+            const idLigne = eid === null ? null : rowDe.get(eid);
+            if (idLigne != null) copie[identifiantColonne] = idLigne;
           }
           return copie;
         };
@@ -1693,33 +1720,34 @@
           "Sites ajoutés",
         );
         nSitesA = sitesImport.ajouts.length;
-        const acts = [];
-        for (const majSite of sitesImport.majs) {
-          const valeurs = { ...majSite.f };
-          for (const [identifiantColonne, eid] of Object.entries(majSite.refs)) {
-            const rid = eid === null ? 0 : rowDe.get(eid);
-            if (rid != null && rid !== (refId(majSite.avant[identifiantColonne]) || 0))
-              valeurs[identifiantColonne] = rid;
+        const actionsGrist = [];
+        for (const miseAJourSite of sitesImport.majs) {
+          const valeurs = { ...miseAJourSite.f };
+          for (const [identifiantColonne, eid] of Object.entries(miseAJourSite.refs)) {
+            const idLigne = eid === null ? 0 : rowDe.get(eid);
+            if (idLigne != null && idLigne !== (refId(miseAJourSite.avant[identifiantColonne]) || 0))
+              valeurs[identifiantColonne] = idLigne;
           }
-          if (Object.keys(valeurs).length) acts.push(["UpdateRecord", sitesImport.table, majSite.id, valeurs]);
+          if (Object.keys(valeurs).length)
+            actionsGrist.push(["UpdateRecord", sitesImport.table, miseAJourSite.id, valeurs]);
         }
-        await parLots(acts, "Sites mis à jour");
-        nSitesM = acts.length;
+        await parLots(actionsGrist, "Sites mis à jour");
+        nSitesM = actionsGrist.length;
         const tableSites = await Donnees.lire(sitesImport.table),
           colonneCleSite = (sitesImport.plan.lignes.find((colonnePlan) => colonnePlan.cleRef) || {}).col;
         if (colonneCleSite && tableSites[colonneCleSite])
-          tableSites.id.forEach((rid, i) => {
+          tableSites.id.forEach((idLigne, i) => {
             const k = idDe(tableSites[colonneCleSite][i], "SITE");
-            if (k && !siteDe.has(k)) siteDe.set(k, rid);
+            if (k && !siteDe.has(k)) siteDe.set(k, idLigne);
           });
         // 5 a. occupants et site qui remplace (identifiants résolus maintenant que tous les sites existent)
-        const posT = new Map(tableSites.id.map((rid, i) => [rid, i])),
-          actsO = [];
+        const positionsTableSites = new Map(tableSites.id.map((idLigne, i) => [idLigne, i])),
+          actionsOccupants = [];
         for (const siteImport of [...sitesImport.ajouts, ...sitesImport.majs]) {
-          const rid = siteDe.get(siteImport.sid);
-          if (rid == null) continue;
+          const idLigne = siteDe.get(siteImport.sid);
+          if (idLigne == null) continue;
           const valeurs = {},
-            i = posT.get(rid);
+            i = positionsTableSites.get(idLigne);
           for (const [identifiantColonne, ids] of Object.entries(siteImport.occ || {})) {
             const identifiants = [
               ...new Set(ids.map((idEtab) => rowDe.get(idEtab)).filter((idLigne) => idLigne != null)),
@@ -1735,14 +1763,14 @@
             const idRemplacant = siteDe.get(sid2);
             if (
               idRemplacant != null &&
-              idRemplacant !== rid &&
+              idRemplacant !== idLigne &&
               refId(tableSites[identifiantColonne] && tableSites[identifiantColonne][i]) !== idRemplacant
             )
               valeurs[identifiantColonne] = idRemplacant;
           }
-          if (Object.keys(valeurs).length) actsO.push(["UpdateRecord", sitesImport.table, rid, valeurs]);
+          if (Object.keys(valeurs).length) actionsOccupants.push(["UpdateRecord", sitesImport.table, idLigne, valeurs]);
         }
-        await parLots(actsO, "Occupants et sites remplacés");
+        await parLots(actionsOccupants, "Occupants et sites remplacés");
         // 5 b. références vers les sites fusionnés ou fermés → site qui les remplace
         if (reporterSites && sitesImport.references.length) {
           const vers = new Map(
@@ -1750,9 +1778,9 @@
               .map((siteFusionne) => [siteFusionne.ex, siteDe.get(siteFusionne.vers)])
               .filter(([, idLigne]) => idLigne != null),
           );
-          const acts = window.References.actions(sitesImport.references, vers);
-          await parLots(acts, "Références de sites reportées");
-          reporteesS = acts.length;
+          const actionsGrist = window.References.actions(sitesImport.references, vers);
+          await parLots(actionsGrist, "Références de sites reportées");
+          reporteesS = actionsGrist.length;
         }
       }
       // 5 bis. siège : référence vers le référentiel des sites (colonne créée au besoin)
@@ -1777,24 +1805,24 @@
             const tableSites = await grist.docApi.fetchTable(tSites),
               colonneCleSite = colonneIdentifiants(tableSites, "SITE");
             if (colonneCleSite)
-              tableSites.id.forEach((rid, i) => {
+              tableSites.id.forEach((idLigne, i) => {
                 const k = idDe(tableSites[colonneCleSite][i], "SITE");
-                if (k && !siteDe.has(k)) siteDe.set(k, rid);
+                if (k && !siteDe.has(k)) siteDe.set(k, idLigne);
               });
           }
           const donneesSieges = await grist.docApi.fetchTable(table),
-            pos3 = new Map(donneesSieges.id.map((rid, i) => [rid, i])),
-            acts = [];
+            pos3 = new Map(donneesSieges.id.map((idLigne, i) => [idLigne, i])),
+            actionsGrist = [];
           for (const entree of analyseImport.lignes) {
             if (!entree.siege) continue;
-            const rid = rowDe.get(entree.id),
+            const idLigne = rowDe.get(entree.id),
               sid = siteDe.get(entree.siege);
-            if (rid == null || sid == null) continue;
-            if (refId(donneesSieges[colonneSiege] ? donneesSieges[colonneSiege][pos3.get(rid)] : null) !== sid)
-              acts.push(["UpdateRecord", table, rid, { [colonneSiege]: sid }]);
+            if (idLigne == null || sid == null) continue;
+            if (refId(donneesSieges[colonneSiege] ? donneesSieges[colonneSiege][pos3.get(idLigne)] : null) !== sid)
+              actionsGrist.push(["UpdateRecord", table, idLigne, { [colonneSiege]: sid }]);
           }
-          await parLots(acts, "Sièges");
-          nSieges = acts.length;
+          await parLots(actionsGrist, "Sièges");
+          nSieges = actionsGrist.length;
         }
       }
       // 6. correspondances
@@ -1830,7 +1858,7 @@
           ]);
           tablesCreees = true;
         }
-        const acts = [],
+        const actionsGrist = [],
           ajouts = [];
         for (const correspondance of analyseImport.alias.lignes) {
           const idEtab = rowDe.get(correspondance.eid);
@@ -1841,12 +1869,12 @@
             Site: correspondance.sid ? siteDe.get(correspondance.sid) || 0 : 0,
             Statut: correspondance.sid && siteDe.get(correspondance.sid) ? "Validé" : "Écarté",
           };
-          if (correspondance.deja) acts.push(["UpdateRecord", TABLE_ALIAS, correspondance.deja.rid, valeurs]);
+          if (correspondance.deja) actionsGrist.push(["UpdateRecord", TABLE_ALIAS, correspondance.deja.rid, valeurs]);
           else ajouts.push(valeurs);
         }
-        await parLots(acts, "Correspondances mises à jour");
+        await parLots(actionsGrist, "Correspondances mises à jour");
         await ajouterLignes(TABLE_ALIAS, ajouts, "Correspondances ajoutées");
-        nAlias = acts.length + ajouts.length;
+        nAlias = actionsGrist.length + ajouts.length;
       }
       // 6 bis. tables annexes (unités de l'Atlas, effectifs, liaisons, confirmations) puis colonnes formules
       let bilanAnnexes = [],
@@ -1857,9 +1885,9 @@
           const tableSites = await grist.docApi.fetchTable(tSites),
             colonneCleSite = colonneIdentifiants(tableSites, "SITE");
           if (colonneCleSite)
-            tableSites.id.forEach((rid, i) => {
+            tableSites.id.forEach((idLigne, i) => {
               const k = idDe(tableSites[colonneCleSite][i], "SITE");
-              if (k && !siteDe.has(k)) siteDe.set(k, rid);
+              if (k && !siteDe.has(k)) siteDe.set(k, idLigne);
             });
         }
         const resultat = await importerAnnexes(analyseImport, rowDe, siteDe, tSites);
@@ -1884,17 +1912,17 @@
       // liens (établissements, agents invités) et les partenaires : sans elle, ces comptes travaillaient sur l'ancienne
       // structure du référentiel (2.62.0-alpha.61)
       let acces = "",
-        accesErr = false;
+        accesEnErreur = false;
       if (window.OngletAcces && window.OngletAcces.reappliquerSiBesoin) {
         try {
           const resultat = await window.OngletAcces.reappliquerSiBesoin();
           if (resultat && ["incomplet", "refusees", "illisibles"].includes(resultat.etat)) {
             acces = ` Règles d'accès : ${resultat.texte}`;
-            accesErr = true;
+            accesEnErreur = true;
           }
         } catch (erreur) {
           acces = ` Règles d'accès non appliquées (${erreur.message || erreur}).`;
-          accesErr = true;
+          accesEnErreur = true;
         }
       }
       if (window.OngletAcces && window.OngletAcces.rafraichirCopies) {
@@ -1918,7 +1946,7 @@
         (formulesPosees.length ? ` Formules créées : ${formulesPosees.join(", ")}.` : "") +
         acces;
       enCours = false;
-      await relancer(bilan, accesErr ? "err" : "ok");
+      await relancer(bilan, accesEnErreur ? "err" : "ok");
       if (window.OngletSitesESR) window.OngletSitesESR.afficher();
     } catch (erreur) {
       enCours = false;
@@ -1938,15 +1966,15 @@
       await relancer();
       return;
     }
-    let ctx = null;
+    let contexteTables = null;
     try {
-      ctx = await contexte();
+      contexteTables = await contexte();
     } catch (erreur) {
       racine.innerHTML = `<h2>Référentiel de l'enseignement supérieur (classeur)</h2><p class="statut err">${esc(erreur.message || erreur)}</p>`;
       return;
     }
     let info = "";
-    const reglagesImport = ctx.config.valeurs.referentiel_esr;
+    const reglagesImport = contexteTables.config.valeurs.referentiel_esr;
     if (reglagesImport && reglagesImport.derniere_mise_a_jour)
       info = `Dernier import : ${Outils.dates.dateHeure(reglagesImport.derniere_mise_a_jour)}, ${reglagesImport.fichier ? `« ${reglagesImport.fichier} », ` : ""}${formaterNombre(reglagesImport.etablissements)} ligne(s) dans ${reglagesImport.table}.`;
     dessiner();

@@ -654,19 +654,19 @@
           ...nouvellesAssociations.referentiel,
         },
       };
-    for (const [cle, valeur] of Object.entries(aEcrire)) {
+    for (const [cleConfig, valeur] of Object.entries(aEcrire)) {
       const detail =
-        cle === "general"
+        cleConfig === "general"
           ? `Situation, préréglage, académies, noms des tables (référentiel : ${referentiel}).`
           : `Associations reconnues, rendues explicites : ${[...Object.entries(nouvellesAssociations.reponses), ...Object.entries(nouvellesAssociations.referentiel)].map(([role, colonne]) => `${role} → ${colonne}`).join(", ")}.`;
       plan.etapes.push({
-        id: `config-${cle}`,
+        id: `config-${cleConfig}`,
         groupe: "Réglages",
         coche: true,
-        titre: `Enregistrer la clé « ${cle} » dans Config`,
+        titre: `Enregistrer la clé « ${cleConfig} » dans Config`,
         detail,
         // l'action est calculée au moment d'appliquer, une fois la table Config créée
-        configCle: cle,
+        configCle: cleConfig,
         configValeur: valeur,
         actions: [],
       });
@@ -683,8 +683,8 @@
         if (etape.configCle) actions = [actionConfig(await lireConfig(), etape.configCle, etape.configValeur)];
         if (actions.length) await Donnees.ecrire(actions);
         resultats.push({ etape: etape, ok: true });
-      } catch (err) {
-        resultats.push({ etape: etape, ok: false, erreur: (err && err.message) || String(err) });
+      } catch (erreur) {
+        resultats.push({ etape: etape, ok: false, erreur: (erreur && erreur.message) || String(erreur) });
       }
     }
     return resultats;

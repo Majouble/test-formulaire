@@ -110,10 +110,10 @@
         webhook = workflow.nodes.find((unNoeud) => unNoeud.type === "n8n-nodes-base.webhook");
       if (!noeud || !webhook) throw new Error("workflow inattendu");
       let code = noeud.parameters.jsCode;
-      const regler = (nom, val) => {
+      const regler = (nom, valeur) => {
         const motif = new RegExp(`const ${nom} = '[^']*';`);
         if (!motif.test(code)) throw new Error(`réglage ${nom} introuvable`);
-        code = code.replace(motif, `const ${nom} = '${val.replace(/'/g, "\\'")}';`);
+        code = code.replace(motif, `const ${nom} = '${valeur.replace(/'/g, "\\'")}';`);
       };
       regler("CLE_KIT", cle);
       regler("API_GRIST", api);
@@ -150,13 +150,13 @@
 
   async function lirePagesReint() {
     try {
-      const [sec, vues] = await Promise.all([Donnees.lire("_grist_Views_section"), Donnees.lire("_grist_Views")]);
-      pagesReint = sec.id
+      const [sections, vues] = await Promise.all([Donnees.lire("_grist_Views_section"), Donnees.lire("_grist_Views")]);
+      pagesReint = sections.id
         .map((id, i) => {
-          if (sec.parentKey[i] !== "custom") return null;
+          if (sections.parentKey[i] !== "custom") return null;
           let vuePersonnalisee = {};
           try {
-            const options = JSON.parse(sec.options[i] || "{}") || {};
+            const options = JSON.parse(sections.options[i] || "{}") || {};
             vuePersonnalisee =
               typeof options.customView === "string"
                 ? JSON.parse(options.customView || "{}")
@@ -165,7 +165,7 @@
             vuePersonnalisee = {};
           }
           if (!URL_REINT.test(vuePersonnalisee.url || "")) return null;
-          const indexVue = vues.id.indexOf(sec.parentId[i]);
+          const indexVue = vues.id.indexOf(sections.parentId[i]);
           return { section: id, nom: indexVue >= 0 ? String(vues.name[indexVue] || "") : "" };
         })
         .filter(Boolean);
@@ -176,16 +176,16 @@
   async function creerPageReint() {
     const general = Socle.general(await Socle.lireConfig());
     const tables = await Donnees.lire("_grist_Tables"),
-      ref = tables.id[tables.tableId.indexOf(general.reponses)];
-    if (ref == null) throw new Error(`table ${general.reponses} introuvable`);
-    const res = await Donnees.ecrire([["CreateViewSection", ref, 0, "custom", null, null]]);
-    const valeursRetour = (res && res.retValues && res.retValues[0]) || {};
+      identifiantTable = tables.id[tables.tableId.indexOf(general.reponses)];
+    if (identifiantTable == null) throw new Error(`table ${general.reponses} introuvable`);
+    const resultat = await Donnees.ecrire([["CreateViewSection", identifiantTable, 0, "custom", null, null]]);
+    const valeursRetour = (resultat && resultat.retValues && resultat.retValues[0]) || {};
     if (!valeursRetour.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
-    const sec = await Donnees.lire("_grist_Views_section"),
-      i = sec.id.indexOf(valeursRetour.sectionRef);
+    const sections = await Donnees.lire("_grist_Views_section"),
+      i = sections.id.indexOf(valeursRetour.sectionRef);
     let options = {};
     try {
-      options = JSON.parse((i >= 0 && sec.options[i]) || "{}") || {};
+      options = JSON.parse((i >= 0 && sections.options[i]) || "{}") || {};
     } catch (_) {
       options = {};
     }

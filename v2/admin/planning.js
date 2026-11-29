@@ -34,7 +34,7 @@
     "décembre",
   ];
 
-  let config, general, ref, agents, planning, reglages, racine;
+  let config, general, referentiel, agents, planning, reglages, racine;
   let emargements = null; // null : pas de table Emargements
   let lundi = null; // premier jour de la semaine affichée (AAAA-MM-JJ)
   let edition = null; // { mode: "cellule", jour, fonction, lignes, origine } ou { mode: "jour", jour, creneaux }
@@ -67,19 +67,19 @@
     const [annee, mois, j] = iso.split("-").map(Number);
     return Date.UTC(annee, mois - 1, j) / 1000;
   };
-  const isoDeGrist = (sec) => new Date(sec * 1000).toISOString().slice(0, 10);
+  const isoDeGrist = (secondes) => new Date(secondes * 1000).toISOString().slice(0, 10);
   const instant = (iso, hhmm) => {
     const [heureSaisie, minuteSaisie] = String(hhmm || "0:0")
       .split(":")
       .map(Number);
     return Outils.dates.instant(iso, heureSaisie || 0, minuteSaisie || 0) / 1000;
   };
-  const hhmm = (sec) => {
-    const parties = Outils.dates.parties(sec);
+  const hhmm = (secondes) => {
+    const parties = Outils.dates.parties(secondes);
     return `${pad(parties.heures)}:${pad(parties.minutes)}`;
   };
-  const heure = (sec) => {
-    const parties = Outils.dates.parties(sec);
+  const heure = (secondes) => {
+    const parties = Outils.dates.parties(secondes);
     return `${parties.heures} h${parties.minutes ? ` ${pad(parties.minutes)}` : ""}`;
   };
   const plage = (creneau) =>
@@ -127,7 +127,7 @@
       Socle.lireEmargements(general),
       Socle.lireMeta(),
     ]);
-    ref = referentielLu;
+    referentiel = referentielLu;
     agents = agentsLus;
     planning = planningLu;
     emargements = emargementsLus;
@@ -158,8 +158,8 @@
   const fonctionDeSaisie = (nom) =>
     !!(reglages.fonctions.find((reglageFonction) => reglageFonction.nom === nom) || {}).saisie;
   // Périmètre d'une affectation (vide = tous les établissements)
-  const perimetreAff = (affectation) => ({
-    perimetre: repartition.perimetreObjet(ref, affectation.perimetre),
+  const perimetreAffectation = (affectation) => ({
+    perimetre: repartition.perimetreObjet(referentiel, affectation.perimetre),
     propre: false,
   });
   const resume = (perimetre) => repartition.resumePerimetre(perimetre) || "tous les établissements";
@@ -219,7 +219,7 @@
       .sort(
         (affectationA, affectationB) => parId.get(affectationB.creneau).debut - parId.get(affectationA.creneau).debut,
       );
-    return affectationsAgent.length ? repartition.perimetreObjet(ref, affectationsAgent[0].perimetre) : {};
+    return affectationsAgent.length ? repartition.perimetreObjet(referentiel, affectationsAgent[0].perimetre) : {};
   }
 
   /* ---------- Rendu ---------- */
@@ -254,17 +254,17 @@
     if (!affs.length) return ["aucun agent mobilisé"];
     const out = [];
     if (!saisie.length) out.push("aucun agent de saisie");
-    const crit = repartition.criteres(ref, config),
+    const crit = repartition.criteres(referentiel, config),
       premierCritere = crit[0];
     if (premierCritere && saisie.length) {
-      const perims = saisie.map((affectation) => perimetreAff(affectation).perimetre);
+      const perims = saisie.map((affectation) => perimetreAffectation(affectation).perimetre);
       if (!perims.some((perimetre) => !(perimetre[premierCritere] || []).length)) {
-        const sans = ref.valeurs[premierCritere]
+        const sans = referentiel.valeurs[premierCritere]
           .map((entree) => entree.v)
           .filter((valeur) => !perims.some((perimetre) => (perimetre[premierCritere] || []).includes(valeur)));
         if (sans.length)
           out.push(
-            `${repartition.libelleCritere(ref, premierCritere).toLowerCase()} sans agent de saisie : ${sans.join(", ")}`,
+            `${repartition.libelleCritere(referentiel, premierCritere).toLowerCase()} sans agent de saisie : ${sans.join(", ")}`,
           );
       }
     }
@@ -338,7 +338,7 @@
                   const titreP = mobilisations
                     .map(
                       ({ c: creneau, a: affectation }) =>
-                        `${creneau.nom} : ${texteChamps(Socle.champsDe(affectation))} · ${resume(perimetreAff(affectation).perimetre)}`,
+                        `${creneau.nom} : ${texteChamps(Socle.champsDe(affectation))} · ${resume(perimetreAffectation(affectation).perimetre)}`,
                     )
                     .join("\n");
                   const champs = [...new Set(mobilisations.flatMap((mobilisation) => Socle.champsDe(mobilisation.a)))];
@@ -359,10 +359,10 @@
     const modeles = reglages.modeles;
     const choixModele = (iso) => {
       const finDeSemaine = [0, 6].includes(dateDe(iso).getDay());
-      const def =
+      const modeleParDefaut =
         modeles.find((modele) => Socle.normaliser(modele.nom).includes(finDeSemaine ? "week" : "semaine")) ||
         (finDeSemaine ? null : modeles[0]);
-      return `<label class="pl-modele"><span>${esc(jourCourt(iso))}</span><select data-modele-jour="${iso}"><option value="">—</option>${modeles.map((modele, i) => `<option value="${i}"${def === modele && !creneauxDu(iso).length ? " selected" : ""}>${esc(modele.nom)}</option>`).join("")}</select></label>`;
+      return `<label class="pl-modele"><span>${esc(jourCourt(iso))}</span><select data-modele-jour="${iso}"><option value="">—</option>${modeles.map((modele, i) => `<option value="${i}"${modeleParDefaut === modele && !creneauxDu(iso).length ? " selected" : ""}>${esc(modele.nom)}</option>`).join("")}</select></label>`;
     };
     return `<section class="carte"><div class="pl-barre"><h2>${esc(titre)}</h2>
         <button type="button" class="secondaire petit" id="pl-prec" aria-label="Semaine précédente">◀</button>
@@ -392,13 +392,13 @@
 
   /* Édition : une case (jour × fonction) ou les créneaux d'un jour */
   function puces(perimetre, attrs) {
-    const crit = repartition.criteres(ref, config);
+    const crit = repartition.criteres(referentiel, config);
     if (!crit.length)
       return `<small class="aide">Aucun critère de répartition (réglages en bas de page) : tous les établissements.</small>`;
     return crit
       .map(
         (critere) =>
-          `<div class="pl-crit"><span class="eq-crit-lib">${esc(repartition.libelleCritere(ref, critere))}</span><span class="eq-puces">${ref.valeurs[
+          `<div class="pl-crit"><span class="eq-crit-lib">${esc(repartition.libelleCritere(referentiel, critere))}</span><span class="eq-puces">${referentiel.valeurs[
             critere
           ]
             .map((entree) => {
@@ -634,7 +634,7 @@
           .sort((affectationA, affectationB) => ordre(affectationA.fonction) - ordre(affectationB.fonction))
           .map((affectation) => {
             const agent = agentDe(affectation.agent);
-            return `<li><strong>${esc(agent ? agent.nom : "?")}</strong> · ${esc(affectation.fonction || "fonction ?")} · ${esc(texteChamps(Socle.champsDe(affectation)))} · ${esc(resume(perimetreAff(affectation).perimetre))}${agent && agent.telephone ? ` · ${esc(agent.telephone)}` : ""} ${etatEmargement(affectation.agent, creneau)}</li>`;
+            return `<li><strong>${esc(agent ? agent.nom : "?")}</strong> · ${esc(affectation.fonction || "fonction ?")} · ${esc(texteChamps(Socle.champsDe(affectation)))} · ${esc(resume(perimetreAffectation(affectation).perimetre))}${agent && agent.telephone ? ` · ${esc(agent.telephone)}` : ""} ${etatEmargement(affectation.agent, creneau)}</li>`;
           })
           .join("")}</ul>
         ${alertes.map((alerte) => `<p class="avert">${esc(alerte)}</p>`).join("")}</div>`;
@@ -714,7 +714,7 @@
             ? `<table><thead><tr><th>Jour</th><th>Créneau</th><th>Fonction</th><th>Périmètre</th><th>Prévu</th>${emargements ? "<th>Émargé</th>" : ""}</tr></thead><tbody>
           ${mobilisations
             .map(({ a: affectation, c: creneau }) => {
-              const perimetreAffecte = perimetreAff(affectation),
+              const perimetreAffecte = perimetreAffectation(affectation),
                 emargementsCouvrants = emargementsSur(agentSuivi.id, creneau);
               return `<tr${creneau.fin <= instantActuel ? "" : ` class="avenir"`}><td>${esc(jourLong(jourDuCreneau(creneau)))}</td><td>${esc(creneau.nom)} ${esc(plage(creneau))}</td><td>${esc(affectation.fonction)}</td>
             <td>${esc(resume(perimetreAffecte.perimetre))}</td><td>${duree(heures(creneau))}</td>
@@ -743,20 +743,20 @@
       <p class="aide">Les critères proposés pour le périmètre de chaque agent sur un créneau (un établissement en fait partie s'il remplit chaque critère coché).</p>
       <div class="eq-criteres">${
         repartition
-          .criteres(ref, config)
+          .criteres(referentiel, config)
           .map(
             (critere) =>
-              `<span class="crit">${esc(repartition.libelleCritere(ref, critere))}<button type="button" data-crit-retirer="${esc(critere)}" title="Retirer ce critère" aria-label="Retirer ${esc(repartition.libelleCritere(ref, critere))}">×</button></span>`,
+              `<span class="crit">${esc(repartition.libelleCritere(referentiel, critere))}<button type="button" data-crit-retirer="${esc(critere)}" title="Retirer ce critère" aria-label="Retirer ${esc(repartition.libelleCritere(referentiel, critere))}">×</button></span>`,
           )
           .join("") || `<span class="vide">aucun critère : chaque agent couvre tous les établissements</span>`
       }
         ${(() => {
-          const criteresAjoutables = repartition.criteresAjoutables(ref, config);
+          const criteresAjoutables = repartition.criteresAjoutables(referentiel, config);
           return criteresAjoutables.length
-            ? `<select id="pl-crit-ajouter" aria-label="Ajouter un critère"><option value="">+ critère…</option>${criteresAjoutables.map((critere) => `<option value="${esc(critere)}">${esc(repartition.libelleCritere(ref, critere))} (${ref.valeurs[critere].length})</option>`).join("")}</select>`
+            ? `<select id="pl-crit-ajouter" aria-label="Ajouter un critère"><option value="">+ critère…</option>${criteresAjoutables.map((critere) => `<option value="${esc(critere)}">${esc(repartition.libelleCritere(referentiel, critere))} (${referentiel.valeurs[critere].length})</option>`).join("")}</select>`
             : "";
         })()}</div>
-      ${ref.absent ? `<p class="avert">Le référentiel « ${esc(ref.table)} » est introuvable : terminez l'installation.</p>` : ""}
+      ${referentiel.absent ? `<p class="avert">Le référentiel « ${esc(referentiel.table)} » est introuvable : terminez l'installation.</p>` : ""}
       <div class="eq-lib" style="margin-top:14px">Fonctions : lignes du tableau</div>
       <p class="aide">Une ligne par fonction, dans cet ordre (↑ ↓). « Ligne affichée » : la fonction a sa ligne dans le tableau. « Saisit » : les agents de cette fonction ont une page de saisie (cochée d'office dans Équipe › Pages de saisie) et comptent pour la couverture des créneaux. Renommer une fonction met à jour le planning.</p>
       ${copieReglages.fonctions
@@ -815,7 +815,7 @@
       )
       .join("")}</span>`;
   function quitterGrille() {
-    if (!grille || !nbModifs()) return true;
+    if (!grille || !nombreModifications()) return true;
     return confirm("Des cases de la grille sont modifiées et pas enregistrées. Les abandonner ?");
   }
   function changerVue(nouvelleVue) {
@@ -828,7 +828,7 @@
   // codes des fonctions : celui des réglages, sinon l'initiale (puis deux lettres en cas de doublon)
   function codesFonctions() {
     const pris = new Set(),
-      res = new Map(),
+      codes = new Map(),
       noms = [
         ...reglages.fonctions.map((reglageFonction) => reglageFonction.nom),
         ...new Set(
@@ -843,11 +843,11 @@
     reglages.fonctions.forEach((reglageFonction) => {
       if (reglageFonction.code && !pris.has(reglageFonction.code)) {
         pris.add(reglageFonction.code);
-        res.set(reglageFonction.nom, reglageFonction.code);
+        codes.set(reglageFonction.nom, reglageFonction.code);
       }
     });
     noms.forEach((nomFonction) => {
-      if (res.has(nomFonction)) return;
+      if (codes.has(nomFonction)) return;
       // une seule lettre de préférence (initiale, puis initiale d'un autre mot, puis une autre lettre du nom), deux sinon
       const mots = Socle.normaliser(nomFonction)
           .split("_")
@@ -867,23 +867,23 @@
         "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").find((lettre) => !pris.has(lettre)) ||
         "?";
       pris.add(code);
-      res.set(nomFonction, code);
+      codes.set(nomFonction, code);
     });
-    return new Map(noms.map((nomFonction) => [nomFonction, res.get(nomFonction)]));
+    return new Map(noms.map((nomFonction) => [nomFonction, codes.get(nomFonction)]));
   }
   const cleCase = (agent, creneauId) => `${agent}|${creneauId}`;
   const HABITUELLE = {};
   const toutChamp = (champs) => !champs || !champs.length || champs.length === CHAMPS.length;
   function colonnesGrille() {
-    const cols = [];
+    const colonnesAffichees = [];
     [...Array(7)]
       .map((_, i) => plusJours(lundi, i))
       .forEach((iso) => {
         const creneauxDuJour = creneauxDu(iso);
-        if (!creneauxDuJour.length) cols.push({ iso, vide: true });
-        creneauxDuJour.forEach((creneau) => cols.push({ iso, cr: creneau }));
+        if (!creneauxDuJour.length) colonnesAffichees.push({ iso, vide: true });
+        creneauxDuJour.forEach((creneau) => colonnesAffichees.push({ iso, cr: creneau }));
       });
-    return cols;
+    return colonnesAffichees;
   }
   function preparerGrille() {
     if (grille && grille.lundi === lundi) return;
@@ -940,7 +940,7 @@
       caseA.f === caseB.f &&
       toutChamp(caseA.ch) === toutChamp(caseB.ch) &&
       (toutChamp(caseA.ch) || caseA.ch.join() === caseB.ch.join()));
-  function nbModifs() {
+  function nombreModifications() {
     if (!grille) return 0;
     const cles = new Set([...grille.cases.keys(), ...grille.orig.keys()]);
     return [...cles].filter((k) => !memeCase(grille.cases.get(k), grille.orig.get(k))).length;
@@ -983,7 +983,7 @@
   }
   function contenuGrille() {
     preparerGrille();
-    const cols = colonnesGrille(),
+    const colonnesAffichees = colonnesGrille(),
       lignes = lignesGrille(),
       codes = codesFonctions(),
       grilleActive = grille;
@@ -997,7 +997,7 @@
       dernierJour = dateDe(plusJours(lundi, 6));
     const titre = `Semaine du ${premierJour.getDate()}${premierJour.getMonth() !== dernierJour.getMonth() ? ` ${MOIS[premierJour.getMonth()]}` : ""} au ${dernierJour.getDate()} ${MOIS[dernierJour.getMonth()]} ${dernierJour.getFullYear()}`;
     const parJour = [];
-    cols.forEach((colonne) => {
+    colonnesAffichees.forEach((colonne) => {
       const groupeJour = parJour[parJour.length - 1];
       if (groupeJour && groupeJour.iso === colonne.iso) groupeJour.n++;
       else parJour.push({ iso: colonne.iso, n: 1, vide: colonne.vide });
@@ -1013,7 +1013,7 @@
           `<th colspan="${j.n}" scope="colgroup" class="pg-jour${j.iso === aujourdhui() ? " auj" : ""}">${esc(jourCourt(j.iso))}</th>`,
       )
       .join("");
-    const tete2 = cols
+    const tete2 = colonnesAffichees
       .map((colonne) =>
         colonne.vide
           ? `<th class="pg-cr"><button type="button" class="lien" data-pg-jour="${colonne.iso}">créneaux…</button></th>`
@@ -1025,7 +1025,7 @@
       const titre = groupeGrille(agent);
       if (titre === null || titre === dernier) return "";
       dernier = titre;
-      return `<tr class="pg-groupe"><th colspan="${cols.length + 2}" scope="rowgroup">${esc(titre)} <span class="aide">(${lignes.filter((agent) => groupeGrille(agent) === titre).length})</span></th></tr>`;
+      return `<tr class="pg-groupe"><th colspan="${colonnesAffichees.length + 2}" scope="rowgroup">${esc(titre)} <span class="aide">(${lignes.filter((agent) => groupeGrille(agent) === titre).length})</span></th></tr>`;
     };
     const sousTitre = (agent) =>
       [grilleActive.tri !== "equipe" && agent.equipe, grilleActive.tri !== "fonction" && agent.fonction]
@@ -1034,7 +1034,7 @@
     const corps = lignes
       .map(
         (agent, indexLigne) =>
-          `${titreGroupe(agent)}<tr><th scope="row" class="pg-nom">${esc(agent.nom)}${agent.actif ? "" : ' <small class="aide">(inactif)</small>'}${sousTitre(agent) ? `<small class="pg-sous">${esc(sousTitre(agent))}</small>` : ""}</th>${cols
+          `${titreGroupe(agent)}<tr><th scope="row" class="pg-nom">${esc(agent.nom)}${agent.actif ? "" : ' <small class="aide">(inactif)</small>'}${sousTitre(agent) ? `<small class="pg-sous">${esc(sousTitre(agent))}</small>` : ""}</th>${colonnesAffichees
             .map((colonne, indexColonne) => {
               if (colonne.vide) return `<td class="pg-sans"></td>`;
               const caseGrille = grilleActive.cases.get(cleCase(agent.id, colonne.cr.id)),
@@ -1054,10 +1054,10 @@
             })
             .join(
               "",
-            )}<td class="pg-tot">${cols.filter((colonne) => colonne.cr && grilleActive.cases.get(cleCase(agent.id, colonne.cr.id))).length || ""}</td></tr>`,
+            )}<td class="pg-tot">${colonnesAffichees.filter((colonne) => colonne.cr && grilleActive.cases.get(cleCase(agent.id, colonne.cr.id))).length || ""}</td></tr>`,
       )
       .join("");
-    const totaux = cols
+    const totaux = colonnesAffichees
       .map((colonne) => {
         if (colonne.vide) return `<td class="pg-sans"></td>`;
         const casesColonne = agents
@@ -1079,7 +1079,7 @@
         return `<td class="pg-total${!saisie ? " manque" : ""}" title="${!saisie ? "Aucun agent de saisie sur ce créneau" : `${nombre} agent(s)`}"><strong>${nombre}</strong><small>${esc(detail)}</small>${nombre ? `<small>EN ${nombreEN} · ESR ${esr}</small>` : ""}</td>`;
       })
       .join("");
-    const nombreModifs = nbModifs();
+    const nombreModifs = nombreModifications();
     return `<div class="pl-barre"><h2>${esc(titre)}</h2>
         <button type="button" class="secondaire petit" id="pl-prec" aria-label="Semaine précédente">◀</button>
         <button type="button" class="secondaire petit" id="pl-auj">Cette semaine</button>
@@ -1124,7 +1124,7 @@
       </div>
       <div class="pl-defile"><table class="pg-table" id="pg-table">
         <thead><tr><th class="pg-nom" rowspan="2">Agent</th>${tete1}<th rowspan="2" class="pg-tot">Total</th></tr><tr>${tete2}</tr></thead>
-        <tbody>${corps || `<tr><td colspan="${cols.length + 2}" class="vide">Aucun agent${grilleActive.filtre ? " ne correspond au filtre" : " actif : créez-les dans Équipe › Agents"}.</td></tr>`}</tbody>
+        <tbody>${corps || `<tr><td colspan="${colonnesAffichees.length + 2}" class="vide">Aucun agent${grilleActive.filtre ? " ne correspond au filtre" : " actif : créez-les dans Équipe › Agents"}.</td></tr>`}</tbody>
         <tfoot><tr><th class="pg-nom" scope="row">Mobilisés</th>${totaux}<td></td></tr></tfoot></table></div>
       <div class="boutons"><button class="primaire" id="pg-enregistrer"${nombreModifs ? "" : " disabled"}>Enregistrer${nombreModifs ? ` (${nombreModifs} case${nombreModifs > 1 ? "s" : ""})` : ""}</button>
         <button class="secondaire" id="pg-annuler"${nombreModifs ? "" : " disabled"}>Annuler les modifications</button>
@@ -1134,12 +1134,12 @@
         Une case nouvelle prend le champ et le périmètre du dernier créneau de l'agent ; double-clic sur une case pour régler le périmètre dans la vue « Par fonction ». Les cases modifiées sont soulignées jusqu'à l'enregistrement.</p>`;
   }
   function redessinerGrille(focus = true) {
-    const sec = $("pl-grille");
-    if (!sec) return;
-    sec.innerHTML = contenuGrille();
+    const sectionGrille = $("pl-grille");
+    if (!sectionGrille) return;
+    sectionGrille.innerHTML = contenuGrille();
     lierGrille();
     if (focus) {
-      const bouton = sec.querySelector(`.pg-c[data-r="${grille.sel.r}"][data-c="${grille.sel.c}"]`);
+      const bouton = sectionGrille.querySelector(`.pg-c[data-r="${grille.sel.r}"][data-c="${grille.sel.c}"]`);
       if (bouton) bouton.focus({ preventScroll: false });
     }
   }
@@ -1165,11 +1165,11 @@
       .forEach((bouton) => bouton.addEventListener("click", () => changerVue(bouton.dataset.vue)));
   }
   function lierGrille() {
-    const sec = $("pl-grille"),
+    const sectionGrille = $("pl-grille"),
       table = $("pg-table");
-    if (!sec || !table) return;
+    if (!sectionGrille || !table) return;
     lierNav();
-    const cols = colonnesGrille(),
+    const colonnesAffichees = colonnesGrille(),
       lignes = lignesGrille(),
       codes = codesFonctions(),
       grilleActive = grille;
@@ -1183,8 +1183,8 @@
       const bornesSelection = bornes();
       for (let numeroLigne = bornesSelection.r1; numeroLigne <= bornesSelection.r2; numeroLigne++)
         for (let numeroColonne = bornesSelection.c1; numeroColonne <= bornesSelection.c2; numeroColonne++)
-          if (lignes[numeroLigne] && cols[numeroColonne] && cols[numeroColonne].cr)
-            action(lignes[numeroLigne], cols[numeroColonne].cr);
+          if (lignes[numeroLigne] && colonnesAffichees[numeroColonne] && colonnesAffichees[numeroColonne].cr)
+            action(lignes[numeroLigne], colonnesAffichees[numeroColonne].cr);
     };
     // f : nom de fonction, null pour vider, HABITUELLE pour la fonction habituelle de chaque agent (agents sans fonction habituelle laissés tels quels)
     const poser = (fonctionPosee) => {
@@ -1214,8 +1214,8 @@
       const bornesSelection = bornes();
       if (bornesSelection.r1 === bornesSelection.r2 && bornesSelection.c1 === bornesSelection.c2 && fonctionPosee) {
         let colonneSuivante = grilleActive.sel.c + 1;
-        while (cols[colonneSuivante] && cols[colonneSuivante].vide) colonneSuivante++;
-        if (cols[colonneSuivante])
+        while (colonnesAffichees[colonneSuivante] && colonnesAffichees[colonneSuivante].vide) colonneSuivante++;
+        if (colonnesAffichees[colonneSuivante])
           grilleActive.sel = { r: grilleActive.sel.r, c: colonneSuivante, ar: grilleActive.sel.r, ac: colonneSuivante };
       }
       grilleActive.message = "";
@@ -1232,9 +1232,10 @@
     const deplacer = (decalageLigne, decalageColonne, etendre) => {
       let numeroLigne = Math.max(0, Math.min(lignes.length - 1, grilleActive.sel.r + decalageLigne)),
         numeroColonne = grilleActive.sel.c + decalageColonne;
-      while (cols[numeroColonne] && cols[numeroColonne].vide) numeroColonne += decalageColonne || 1;
-      numeroColonne = Math.max(0, Math.min(cols.length - 1, numeroColonne));
-      if (cols[numeroColonne] && cols[numeroColonne].vide) numeroColonne = grilleActive.sel.c;
+      while (colonnesAffichees[numeroColonne] && colonnesAffichees[numeroColonne].vide)
+        numeroColonne += decalageColonne || 1;
+      numeroColonne = Math.max(0, Math.min(colonnesAffichees.length - 1, numeroColonne));
+      if (colonnesAffichees[numeroColonne] && colonnesAffichees[numeroColonne].vide) numeroColonne = grilleActive.sel.c;
       grilleActive.sel = etendre
         ? { r: numeroLigne, c: numeroColonne, ar: grilleActive.sel.ar, ac: grilleActive.sel.ac }
         : { r: numeroLigne, c: numeroColonne, ar: numeroLigne, ac: numeroColonne };
@@ -1254,11 +1255,11 @@
       const bouton = evenement.target.closest(".pg-c");
       if (!bouton) return;
       const agent = lignes[+bouton.dataset.r],
-        col = cols[+bouton.dataset.c];
-      if (!agent || !col || !col.cr) return;
-      const caseGrille = grilleActive.cases.get(cleCase(agent.id, col.cr.id));
+        colonneGrille = colonnesAffichees[+bouton.dataset.c];
+      if (!agent || !colonneGrille || !colonneGrille.cr) return;
+      const caseGrille = grilleActive.cases.get(cleCase(agent.id, colonneGrille.cr.id));
       if (
-        nbModifs() &&
+        nombreModifications() &&
         !confirm(
           "Enregistrez d'abord la grille pour retrouver ces changements dans la vue « Par fonction ». Continuer sans enregistrer ?",
         )
@@ -1266,7 +1267,10 @@
         return;
       vue = "fonction";
       grille = null;
-      ouvrirCellule(col.iso, caseGrille ? caseGrille.f : (reglages.fonctions[0] || {}).nom || "(sans fonction)");
+      ouvrirCellule(
+        colonneGrille.iso,
+        caseGrille ? caseGrille.f : (reglages.fonctions[0] || {}).nom || "(sans fonction)",
+      );
     });
     table.addEventListener("keydown", (evenement) => {
       if (!evenement.target.closest(".pg-c")) return;
@@ -1333,13 +1337,13 @@
     // copier / coller : texte tabulé (Excel, LibreOffice, autre grille)
     table.addEventListener("copy", (evenement) => {
       const bornesSelection = bornes(),
-        txt = [];
+        lignesTexte = [];
       for (let numeroLigne = bornesSelection.r1; numeroLigne <= bornesSelection.r2; numeroLigne++) {
         const cellules = [];
         for (let numeroColonne = bornesSelection.c1; numeroColonne <= bornesSelection.c2; numeroColonne++) {
           const caseGrille =
-            lignes[numeroLigne] && cols[numeroColonne] && cols[numeroColonne].cr
-              ? grilleActive.cases.get(cleCase(lignes[numeroLigne].id, cols[numeroColonne].cr.id))
+            lignes[numeroLigne] && colonnesAffichees[numeroColonne] && colonnesAffichees[numeroColonne].cr
+              ? grilleActive.cases.get(cleCase(lignes[numeroLigne].id, colonnesAffichees[numeroColonne].cr.id))
               : null;
           cellules.push(
             caseGrille
@@ -1347,18 +1351,18 @@
               : "",
           );
         }
-        txt.push(cellules.join("\t"));
+        lignesTexte.push(cellules.join("\t"));
       }
-      evenement.clipboardData.setData("text/plain", txt.join("\n"));
+      evenement.clipboardData.setData("text/plain", lignesTexte.join("\n"));
       evenement.preventDefault();
       grilleActive.message = "Bloc copié.";
       $("pg-statut").textContent = grilleActive.message;
     });
     table.addEventListener("paste", (evenement) => {
-      const txt = (evenement.clipboardData && evenement.clipboardData.getData("text/plain")) || "";
-      if (!txt) return;
+      const texteColle = (evenement.clipboardData && evenement.clipboardData.getData("text/plain")) || "";
+      if (!texteColle) return;
       evenement.preventDefault();
-      const lus = txt
+      const lus = texteColle
         .replace(/\r/g, "")
         .replace(/\n$/, "")
         .split("\n")
@@ -1389,9 +1393,9 @@
       lus.forEach((ligne, i) =>
         ligne.forEach((texte, j) => {
           const agent = lignes[grilleActive.sel.r + i],
-            col = cols[grilleActive.sel.c + j];
-          if (!agent || !col || !col.cr) return;
-          const k = cleCase(agent.id, col.cr.id),
+            colonneGrille = colonnesAffichees[grilleActive.sel.c + j];
+          if (!agent || !colonneGrille || !colonneGrille.cr) return;
+          const k = cleCase(agent.id, colonneGrille.cr.id),
             lecture = lire(texte);
           if (lecture === undefined) return;
           if (!lecture) grilleActive.cases.delete(k);
@@ -1402,18 +1406,20 @@
               ch:
                 lecture.ch ||
                 (grilleActive.cases.get(k) || {}).ch ||
-                dernierChamp(agent.id, col.cr.debut || Date.now() / 1000),
+                dernierChamp(agent.id, colonneGrille.cr.debut || Date.now() / 1000),
             });
         }),
       );
       grilleActive.message = `${lus.length} ligne(s) collée(s)${inconnus ? ` ; ${inconnus} case(s) non reconnue(s), laissées telles quelles` : ""}.`;
       redessinerGrille();
     });
-    sec
+    sectionGrille
       .querySelectorAll("[data-pg-fonction]")
       .forEach((bouton) => bouton.addEventListener("click", () => poser(bouton.dataset.pgFonction)));
-    sec.querySelectorAll("[data-pg-vider]").forEach((bouton) => bouton.addEventListener("click", () => poser(null)));
-    sec
+    sectionGrille
+      .querySelectorAll("[data-pg-vider]")
+      .forEach((bouton) => bouton.addEventListener("click", () => poser(null)));
+    sectionGrille
       .querySelectorAll("[data-pg-champ]")
       .forEach((bouton) => bouton.addEventListener("click", () => champ(bouton.dataset.pgChamp)));
     [
@@ -1432,11 +1438,11 @@
     filtre.addEventListener("input", () => {
       grilleActive.filtre = filtre.value;
       grilleActive.sel = { r: 0, c: grilleActive.sel.c, ar: 0, ac: grilleActive.sel.c };
-      const pos = filtre.selectionStart;
+      const position = filtre.selectionStart;
       redessinerGrille(false);
       const champFiltre = $("pg-filtre");
       champFiltre.focus();
-      champFiltre.setSelectionRange(pos, pos);
+      champFiltre.setSelectionRange(position, position);
     });
     $("pg-annuler").addEventListener("click", () => {
       const filtreActuel = grilleActive.filtre;
@@ -1447,7 +1453,7 @@
       redessinerGrille(false);
     });
     $("pg-enregistrer").addEventListener("click", enregistrerGrille);
-    sec.querySelectorAll("[data-pg-jour]").forEach((bouton) =>
+    sectionGrille.querySelectorAll("[data-pg-jour]").forEach((bouton) =>
       bouton.addEventListener("click", () => {
         if (quitterGrille()) {
           vue = "fonction";
@@ -1460,7 +1466,7 @@
   async function enregistrerGrille() {
     const grilleActive = grille,
       cles = new Set([...grilleActive.cases.keys(), ...grilleActive.orig.keys()]),
-      acts = [],
+      actionsGrist = [],
       parId = new Map(planning.creneaux.map((creneau) => [creneau.id, creneau]));
     let ajouts = 0,
       changes = 0,
@@ -1471,18 +1477,18 @@
       if (memeCase(caseActuelle, caseOrigine)) continue;
       const [agent, creneauId] = k.split("|").map(Number);
       if (!caseActuelle) {
-        acts.push(["RemoveRecord", nomsTables().affectations, caseOrigine.id]);
+        actionsGrist.push(["RemoveRecord", nomsTables().affectations, caseOrigine.id]);
         retraits++;
         continue;
       }
       if (!caseOrigine) {
         const creneau = parId.get(creneauId),
           instantCreneau = (creneau && creneau.debut) || Date.now() / 1000;
-        acts.push([
+        actionsGrist.push([
           "AddRecord",
           nomsTables().affectations,
           null,
-          champsAff(
+          champsAffectation(
             {
               creneau: creneauId,
               agent,
@@ -1496,7 +1502,7 @@
         ajouts++;
         continue;
       }
-      acts.push([
+      actionsGrist.push([
         "UpdateRecord",
         nomsTables().affectations,
         caseOrigine.id,
@@ -1510,21 +1516,21 @@
     }
     try {
       $("pg-enregistrer").disabled = true;
-      await actions(acts);
+      await actions(actionsGrist);
       planning = await Socle.lirePlanning(general);
       emargements = await Socle.lireEmargements(general);
-      const sel = grilleActive.sel,
+      const selection = grilleActive.sel,
         filtre = grilleActive.filtre;
       grille.lundi = null;
       preparerGrille();
-      grille.sel = sel;
+      grille.sel = selection;
       grille.filtre = filtre;
-      grille.message = acts.length
+      grille.message = actionsGrist.length
         ? `Enregistré : ${ajouts} mobilisation(s) ajoutée(s), ${changes} modifiée(s), ${retraits} retirée(s).`
         : "Aucun changement.";
       dessiner();
-    } catch (err) {
-      grilleActive.message = `Enregistrement refusé par Grist (${err.message || err}).`;
+    } catch (erreur) {
+      grilleActive.message = `Enregistrement refusé par Grist (${erreur.message || erreur}).`;
       redessinerGrille(false);
     }
   }
@@ -1572,7 +1578,7 @@
         id: affectation.id,
         creneau: affectation.creneau,
         agent: affectation.agent,
-        perimetre: repartition.perimetreObjet(ref, affectation.perimetre),
+        perimetre: repartition.perimetreObjet(referentiel, affectation.perimetre),
         champ: Socle.champsDe(affectation),
         note: affectation.note,
       }));
@@ -1831,42 +1837,42 @@
     $("pl-enregistrer").addEventListener("click", enregistrerJour);
   }
   function lierCriteres() {
-    const sel = $("pl-crit-ajouter");
-    if (sel)
-      sel.addEventListener("change", async () => {
-        if (!sel.value) return;
-        await changerCriteres([...repartition.criteres(ref, config), sel.value]);
+    const listeCriteres = $("pl-crit-ajouter");
+    if (listeCriteres)
+      listeCriteres.addEventListener("change", async () => {
+        if (!listeCriteres.value) return;
+        await changerCriteres([...repartition.criteres(referentiel, config), listeCriteres.value]);
       });
     racine.querySelectorAll("[data-crit-retirer]").forEach((bouton) =>
       bouton.addEventListener("click", async () => {
         const critere = bouton.dataset.critRetirer;
         if (
           !confirm(
-            `Ne plus proposer le critère « ${repartition.libelleCritere(ref, critere)} » ? Les périmètres déjà enregistrés sur le planning restent inchangés.`,
+            `Ne plus proposer le critère « ${repartition.libelleCritere(referentiel, critere)} » ? Les périmètres déjà enregistrés sur le planning restent inchangés.`,
           )
         )
           return;
-        await changerCriteres(repartition.criteres(ref, config).filter((k) => k !== critere));
+        await changerCriteres(repartition.criteres(referentiel, config).filter((k) => k !== critere));
       }),
     );
   }
   async function changerCriteres(liste) {
     try {
       config = await repartition.enregistrerCriteres(config, liste);
-    } catch (err) {
-      dire("pl-reg-statut", `Critères non enregistrés : ${err.message || err}`, true);
+    } catch (erreur) {
+      dire("pl-reg-statut", `Critères non enregistrés : ${erreur.message || erreur}`, true);
       return;
     }
     reglagesOuverts = true;
     dessiner();
   }
   function lierReglages() {
-    const det = $("pl-reglages"),
+    const details = $("pl-reglages"),
       copieReglages = reglagesEdites;
-    det.addEventListener("toggle", () => {
-      reglagesOuverts = det.open;
+    details.addEventListener("toggle", () => {
+      reglagesOuverts = details.open;
     });
-    det.addEventListener("input", (evenement) => {
+    details.addEventListener("input", (evenement) => {
       const cible = evenement.target,
         ligneFonction = cible.closest("[data-fonction]"),
         ligneModele = cible.closest("[data-modele]"),
@@ -1892,13 +1898,13 @@
       if (ligneModele && cible.dataset.champ === "nom")
         copieReglages.modeles[+ligneModele.dataset.modele].nom = cible.value;
     });
-    det.addEventListener("change", (evenement) => {
+    details.addEventListener("change", (evenement) => {
       const cible = evenement.target,
         ligneFonction = cible.closest("[data-fonction]");
       if (ligneFonction && (cible.dataset.champ === "saisie" || cible.dataset.champ === "ligne"))
         copieReglages.fonctions[+ligneFonction.dataset.fonction][cible.dataset.champ] = cible.checked;
     });
-    det.addEventListener("click", (evenement) => {
+    details.addEventListener("click", (evenement) => {
       const bouton = evenement.target.closest("button");
       if (!bouton) return;
       const ligneModele = bouton.closest("[data-modele]");
@@ -1931,16 +1937,16 @@
       dessiner();
     });
   }
-  const dire = (id, texte, err) => {
+  const dire = (id, texte, erreur) => {
     const zone = $(id);
     if (zone) {
       zone.textContent = texte;
-      zone.className = `statut${err ? " err" : " ok"}`;
+      zone.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
   const maintenant = () => Date.now() / 1000;
-  async function actions(acts) {
-    if (acts.length) return Donnees.ecrire(acts);
+  async function actions(actionsGrist) {
+    if (actionsGrist.length) return Donnees.ecrire(actionsGrist);
   }
   async function recharger() {
     planning = await Socle.lirePlanning(general);
@@ -1949,7 +1955,7 @@
   }
 
   /* ---------- Écritures ---------- */
-  const champsAff = (ligne, fonction) => ({
+  const champsAffectation = (ligne, fonction) => ({
     Creneau: ligne.creneau,
     Agent: ligne.agent,
     Fonction: fonction,
@@ -1962,34 +1968,39 @@
     const editionCellule = edition,
       avant = new Map(editionCellule.origine.map((ligne) => [ligne.id, ligne])),
       gardes = new Set(editionCellule.lignes.filter((ligne) => ligne.id).map((ligne) => ligne.id));
-    const acts = [
+    const actionsGrist = [
       ...editionCellule.origine
         .filter((ligne) => !gardes.has(ligne.id))
         .map((ligne) => ["RemoveRecord", nomsTables().affectations, ligne.id]),
       ...editionCellule.lignes
         .filter((ligne) => !ligne.id)
-        .map((ligne) => ["AddRecord", nomsTables().affectations, null, champsAff(ligne, editionCellule.fonction)]),
+        .map((ligne) => [
+          "AddRecord",
+          nomsTables().affectations,
+          null,
+          champsAffectation(ligne, editionCellule.fonction),
+        ]),
       ...editionCellule.lignes
         .filter((ligne) => ligne.id && JSON.stringify(ligne) !== JSON.stringify(avant.get(ligne.id)))
         .map((ligne) => [
           "UpdateRecord",
           nomsTables().affectations,
           ligne.id,
-          champsAff(ligne, editionCellule.fonction),
+          champsAffectation(ligne, editionCellule.fonction),
         ]),
     ];
     try {
-      await actions(acts);
+      await actions(actionsGrist);
       edition = null;
       await recharger();
       dire(
         "pl-statut",
-        acts.length
+        actionsGrist.length
           ? `${editionCellule.fonction}, ${jourLong(editionCellule.jour)} : enregistré.`
           : "Aucun changement.",
       );
-    } catch (err) {
-      dire("pl-edition-statut", `Enregistrement refusé par Grist (${err.message || err}).`, true);
+    } catch (erreur) {
+      dire("pl-edition-statut", `Enregistrement refusé par Grist (${erreur.message || erreur}).`, true);
     }
   }
   // Service resté ouvert : clos à la fin de son créneau (ou 8 h après le début, à défaut de créneau)
@@ -2020,8 +2031,8 @@
       emargements = await Socle.lireEmargements(general);
       dessiner();
       dire("pl-statut", "Service clos.");
-    } catch (err) {
-      dire("pl-statut", `Clôture refusée par Grist (${err.message || err}).`, true);
+    } catch (erreur) {
+      dire("pl-statut", `Clôture refusée par Grist (${erreur.message || erreur}).`, true);
     }
   }
   async function enregistrerJour() {
@@ -2038,10 +2049,12 @@
       dire("pl-edition-statut", "Deux créneaux du jour portent le même nom.", true);
       return;
     }
-    const nAff = suppr.reduce((total, creneau) => total + affectationsDe(creneau.id).length, 0);
+    const nombreAffectations = suppr.reduce((total, creneau) => total + affectationsDe(creneau.id).length, 0);
     if (
       suppr.length &&
-      !confirm(`Supprimer ${suppr.length} créneau(x)${nAff ? ` et ${nAff} agent(s) mobilisé(s) dessus` : ""} ?`)
+      !confirm(
+        `Supprimer ${suppr.length} créneau(x)${nombreAffectations ? ` et ${nombreAffectations} agent(s) mobilisé(s) dessus` : ""} ?`,
+      )
     )
       return;
     const champs = (creneau) => {
@@ -2054,7 +2067,7 @@
         Note: (creneau.note || "").trim(),
       };
     };
-    const acts = [
+    const actionsGrist = [
       ...suppr.flatMap((creneau) => [
         ...affectationsDe(creneau.id).map((affectation) => ["RemoveRecord", nomsTables().affectations, affectation.id]),
         ["RemoveRecord", nomsTables().creneaux, creneau.id],
@@ -2067,25 +2080,25 @@
         .map((creneau) => ["AddRecord", nomsTables().creneaux, null, champs(creneau)]),
     ];
     try {
-      await actions(acts);
+      await actions(actionsGrist);
       edition = null;
       await recharger();
       dire("pl-statut", `Créneaux du ${jourLong(editionJour.jour)} enregistrés.`);
-    } catch (err) {
-      dire("pl-edition-statut", `Enregistrement refusé par Grist (${err.message || err}).`, true);
+    } catch (erreur) {
+      dire("pl-edition-statut", `Enregistrement refusé par Grist (${erreur.message || erreur}).`, true);
     }
   }
   async function appliquerModeles() {
-    const acts = [];
-    racine.querySelectorAll("[data-modele-jour]").forEach((sel) => {
-      if (sel.value === "") return;
-      const iso = sel.dataset.modeleJour,
-        modele = reglages.modeles[+sel.value],
+    const actionsGrist = [];
+    racine.querySelectorAll("[data-modele-jour]").forEach((selecteur) => {
+      if (selecteur.value === "") return;
+      const iso = selecteur.dataset.modeleJour,
+        modele = reglages.modeles[+selecteur.value],
         deja = new Set(creneauxDu(iso).map((creneau) => Socle.normaliser(creneau.nom)));
       for (const creneau of modele.creneaux) {
         if (!creneau.nom || deja.has(Socle.normaliser(creneau.nom))) continue;
         const [debut, fin] = bornes(iso, creneau.debut, creneau.fin);
-        acts.push([
+        actionsGrist.push([
           "AddRecord",
           nomsTables().creneaux,
           null,
@@ -2093,16 +2106,16 @@
         ]);
       }
     });
-    if (!acts.length) {
+    if (!actionsGrist.length) {
       dire("pl-statut", "Aucun créneau à créer (jours sans modèle, ou créneaux déjà présents).");
       return;
     }
     try {
-      await actions(acts);
+      await actions(actionsGrist);
       await recharger();
-      dire("pl-statut", `${acts.length} créneau(x) créé(s). Affectez maintenant les agents.`);
-    } catch (err) {
-      dire("pl-statut", `Création refusée par Grist (${err.message || err}).`, true);
+      dire("pl-statut", `${actionsGrist.length} créneau(x) créé(s). Affectez maintenant les agents.`);
+    } catch (erreur) {
+      dire("pl-statut", `Création refusée par Grist (${erreur.message || erreur}).`, true);
     }
   }
   async function copierSemaine() {
@@ -2113,7 +2126,7 @@
       return;
     }
     try {
-      const res = await actions(
+      const resultat = await actions(
         sources.map(({ c: creneau, iso }) => {
           const [debut, fin] = bornes(iso, hhmm(creneau.debut), hhmm(creneau.fin));
           return [
@@ -2124,7 +2137,7 @@
           ];
         }),
       );
-      const ids = res.retValues;
+      const ids = resultat.retValues;
       const affs = sources.flatMap(({ c: creneau }, k) =>
         affectationsDe(creneau.id)
           .filter((affectation) => {
@@ -2152,8 +2165,8 @@
         "pl-statut",
         `${sources.length} créneau(x) et ${affs.length} affectation(s) recopiés de la semaine précédente.`,
       );
-    } catch (err) {
-      dire("pl-statut", `Copie refusée par Grist (${err.message || err}).`, true);
+    } catch (erreur) {
+      dire("pl-statut", `Copie refusée par Grist (${erreur.message || erreur}).`, true);
     }
   }
   async function enregistrerReglages() {
@@ -2214,16 +2227,18 @@
     try {
       const meta = await Socle.lireMeta(),
         choix = JSON.stringify({ choices: copieReglages.fonctions.map((reglageFonction) => reglageFonction.nom) }),
-        acts = [];
+        actionsGrist = [];
       // renommage reporté sur les fiches et sur le planning
       for (const [ancien, nouveau] of renommages) {
         agents
           .filter((agent) => agent.fonction === ancien)
-          .forEach((agent) => acts.push(["UpdateRecord", nomsTables().agents, agent.id, { Fonction: nouveau }]));
+          .forEach((agent) =>
+            actionsGrist.push(["UpdateRecord", nomsTables().agents, agent.id, { Fonction: nouveau }]),
+          );
         planning.affectations
           .filter((affectation) => affectation.fonction === ancien)
           .forEach((affectation) =>
-            acts.push(["UpdateRecord", nomsTables().affectations, affectation.id, { Fonction: nouveau }]),
+            actionsGrist.push(["UpdateRecord", nomsTables().affectations, affectation.id, { Fonction: nouveau }]),
           );
       }
       for (const nomTable of [nomsTables().agents, nomsTables().affectations]) {
@@ -2235,14 +2250,14 @@
         } catch (_) {
           options = {};
         }
-        acts.push([
+        actionsGrist.push([
           "ModifyColumn",
           nomTable,
           "Fonction",
           { widgetOptions: JSON.stringify({ ...options, choices: JSON.parse(choix).choices }) },
         ]);
       }
-      await actions([Socle.actionConfig(config, "planning", copieReglages), ...acts]);
+      await actions([Socle.actionConfig(config, "planning", copieReglages), ...actionsGrist]);
       await charger();
       reglagesEdites = null;
       reglagesOuverts = true;
@@ -2251,8 +2266,8 @@
         "pl-reg-statut",
         `Réglages enregistrés.${renommages.length ? ` Renommage reporté sur l'équipe et le planning : ${renommages.map(([ancienNom, nouveauNom]) => `${ancienNom} → ${nouveauNom}`).join(", ")}.` : ""}`,
       );
-    } catch (err) {
-      dire("pl-reg-statut", `Enregistrement refusé par Grist (${err.message || err}).`, true);
+    } catch (erreur) {
+      dire("pl-reg-statut", `Enregistrement refusé par Grist (${erreur.message || erreur}).`, true);
     }
   }
   async function creerTables() {
@@ -2264,8 +2279,8 @@
         noms.some((nomTable) => etape.id === `table-${nomTable}` || etape.id === `cols-${nomTable}`) ||
         etape.id === `formule-${nomsTables().agents}`,
     );
-    const res = await Socle.appliquer(etapes),
-      echec = res.find((resultat) => !resultat.ok);
+    const resultat = await Socle.appliquer(etapes),
+      echec = resultat.find((resultat) => !resultat.ok);
     if (echec) {
       dire("pl-statut", `Création refusée par Grist (${echec.erreur}).`, true);
       return;

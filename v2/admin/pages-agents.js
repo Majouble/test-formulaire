@@ -20,7 +20,7 @@
     planning = null,
     pages = null,
     formulaires = [],
-    ref = null;
+    referentiel = null;
   const inclure = new Map(); // « agent|formulaire » → case « créer sa page »
 
   async function charger() {
@@ -41,9 +41,9 @@
       (formulaire) => formulaire.type === "etablissement" && meta[formulaire.table],
     );
     try {
-      ref = await repartition.lireReferentiel(general, config);
+      referentiel = await repartition.lireReferentiel(general, config);
     } catch (_) {
-      ref = null;
+      referentiel = null;
     }
   }
   const actifs = () => (agents || []).filter((agent) => agent.actif);
@@ -100,7 +100,7 @@
           !formulaires.some((autre) => autre.nom === page.formulaire && autre.table === page.table)),
     );
   const sansPerimetre = (page) =>
-    !Object.keys(repartition.nettoyer(repartition.perimetreObjet(ref, page.perimetre))).length;
+    !Object.keys(repartition.nettoyer(repartition.perimetreObjet(referentiel, page.perimetre))).length;
   const aJour = (page, agent, formulaire) =>
     page.page === nomPage(agent, formulaire) &&
     page.libelle === agent.nom &&
@@ -179,10 +179,10 @@
       throw new Error("indiquez l'adresse complète du widget de saisie (https://…)");
     const cibles = [];
     if (nouvelles.length) {
-      const res = await Donnees.ecrire(
+      const resultat = await Donnees.ecrire(
         nouvelles.map((combinaison) => ["CreateViewSection", meta[combinaison.f.table].ref, 0, "custom", null, null]),
       );
-      const rvs = (res && res.retValues) || [];
+      const rvs = (resultat && resultat.retValues) || [];
       nouvelles.forEach((combinaison, i) => {
         const valeursRetour = rvs[i] || {};
         if (!valeursRetour.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
@@ -195,9 +195,9 @@
         .forEach((page) => cibles.push({ c: combinaison, sec: page.sectionRef, vue: page.viewRef, url: page.url })),
     );
     const sections = await Donnees.lire("_grist_Views_section"),
-      acts = [];
-    for (const { c: combinaison, sec, vue, url: urlPage } of cibles) {
-      const i = sections.id.indexOf(sec),
+      actions = [];
+    for (const { c: combinaison, sec: identifiantSection, vue, url: urlPage } of cibles) {
+      const i = sections.id.indexOf(identifiantSection),
         nom = nomPage(combinaison.a, combinaison.f),
         { o: optionsVue, cv: vuePersonnalisee } = repartition.optionsVue(i >= 0 ? sections.options[i] : "");
       optionsVue.customView = JSON.stringify({
@@ -213,11 +213,16 @@
           agent: combinaison.a.id,
         },
       });
-      acts.push(["UpdateRecord", "_grist_Views_section", sec, { options: JSON.stringify(optionsVue), title: nom }]);
+      actions.push([
+        "UpdateRecord",
+        "_grist_Views_section",
+        identifiantSection,
+        { options: JSON.stringify(optionsVue), title: nom },
+      ]);
       const vueId = vue || (i >= 0 ? sections.parentId[i] : null);
-      if (vueId) acts.push(["UpdateRecord", "_grist_Views", vueId, { name: nom }]);
+      if (vueId) actions.push(["UpdateRecord", "_grist_Views", vueId, { name: nom }]);
     }
-    if (acts.length) await Donnees.ecrire(acts);
+    if (actions.length) await Donnees.ecrire(actions);
     pages = await repartition.lirePages();
     return { crees: nouvelles.length, maj: modifiees.length };
   }
@@ -358,13 +363,13 @@
         await charger();
         const maintenant = Date.now() / 1000,
           debut = new Date(Outils.dates.instant(Outils.dates.aujourdhui())); // minuit à Paris
-        const fin = debut.getTime() / 1000 + 86400;
+        const finJournee = debut.getTime() / 1000 + 86400;
         const parId = new Map(((planning && planning.creneaux) || []).map((creneau) => [creneau.id, creneau]));
         const duJour = new Set(
           ((planning && planning.affectations) || [])
             .filter((affectation) => {
               const creneau = parId.get(affectation.creneau);
-              return creneau && creneau.debut < fin && creneau.fin > debut.getTime() / 1000;
+              return creneau && creneau.debut < finJournee && creneau.fin > debut.getTime() / 1000;
             })
             .map((affectation) => affectation.agent),
         );
@@ -416,15 +421,15 @@
       if (sous) sousCourant = sous;
       const nav = $("eq-sous");
       nav.innerHTML = SOUS.map(
-        ([id, lib]) =>
-          `<button type="button" role="tab" data-sous="${id}" aria-selected="${id === sousCourant}">${lib}</button>`,
+        ([id, libelle]) =>
+          `<button type="button" role="tab" data-sous="${id}" aria-selected="${id === sousCourant}">${libelle}</button>`,
       ).join("");
       nav
         .querySelectorAll("[data-sous]")
         .forEach((bouton) => bouton.addEventListener("click", () => Groupe.afficher(bouton.dataset.sous)));
-      SOUS.forEach(([id, , div, aff]) => {
-        $(div).hidden = id !== sousCourant;
-        if (id === sousCourant) aff();
+      SOUS.forEach(([id, , identifiantZone, afficher]) => {
+        $(identifiantZone).hidden = id !== sousCourant;
+        if (id === sousCourant) afficher();
       });
       Groupe.resume();
     },
