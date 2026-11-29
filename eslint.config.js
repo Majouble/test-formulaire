@@ -62,6 +62,10 @@ const NOMS_SAISIE = ["fondations", "composants", "domaines", "demarrage.js"]
 const FICHIERS_FORMULAIRES = ["v2/admin/formulaires/*.js"];
 const NOMS_FORMULAIRES = fichiersSaisie(path.join(__dirname, "v2/admin/formulaires")).flatMap(nomsDePremierNiveau);
 
+// Onglet Planning de l'administration (v2/admin/planning/) : même principe.
+const FICHIERS_PLANNING = ["v2/admin/planning/*.js"];
+const NOMS_PLANNING = fichiersSaisie(path.join(__dirname, "v2/admin/planning")).flatMap(nomsDePremierNiveau);
+
 const PARTAGES = [
   // API Grist (grist-plugin-api.js) et bibliothèques tierces
   "grist",
@@ -136,6 +140,14 @@ module.exports = [
   {
     files: FICHIERS_FORMULAIRES,
     languageOptions: { globals: Object.fromEntries(NOMS_FORMULAIRES.map((n) => [n, "writable"])) },
+    rules: {
+      "no-redeclare": ["error", { builtinGlobals: false }],
+      "no-unused-vars": ["warn", { vars: "local", args: "none", caughtErrors: "none", ignoreRestSiblings: true }],
+    },
+  },
+  {
+    files: FICHIERS_PLANNING,
+    languageOptions: { globals: Object.fromEntries(NOMS_PLANNING.map((n) => [n, "writable"])) },
     rules: {
       "no-redeclare": ["error", { builtinGlobals: false }],
       "no-unused-vars": ["warn", { vars: "local", args: "none", caughtErrors: "none", ignoreRestSiblings: true }],
