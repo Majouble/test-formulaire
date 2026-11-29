@@ -33,39 +33,45 @@
   const CHAMPS_AGENT = ["Nom", "Email", "Telephone", "Actif"];
   let analyse = null; // { fichier, cles, formulaires, tables, equipe }
 
-  const statut = (t, type) => {
-    const e = $("cfg-statut");
-    e.textContent = t || "";
-    e.className = `statut ${type || ""}`;
+  const statut = (texte, type) => {
+    const element = $("cfg-statut");
+    element.textContent = texte || "";
+    element.className = `statut ${type || ""}`;
   };
-  const jolie = (v) => JSON.stringify(v);
+  const jolie = (valeur) => JSON.stringify(valeur);
 
   /* ---------- Export ---------- */
   // tables de réponses et sous-tables (tableaux) des formulaires, et table des réponses du socle
   function tablesDesFormulaires(formulaires, general, meta) {
-    const out = new Set(window.Socle.espaces(general).flatMap((e) => [e.reponses, e.referentiel]));
-    formulaires.forEach((f) => {
-      if (f.Table) out.add(f.Table);
-      for (const brut of [f.Publie, f.Brouillon]) {
-        let c = null;
+    const out = new Set(window.Socle.espaces(general).flatMap((espace) => [espace.reponses, espace.referentiel]));
+    formulaires.forEach((formulaire) => {
+      if (formulaire.Table) out.add(formulaire.Table);
+      for (const brut of [formulaire.Publie, formulaire.Brouillon]) {
+        let configuration = null;
         try {
-          c = brut ? JSON.parse(brut) : null;
+          configuration = brut ? JSON.parse(brut) : null;
         } catch (_) {
-          c = null;
+          configuration = null;
         }
-        ((c && c.blocs) || []).forEach((b) => {
-          const st = b && b.reglages && b.reglages.tableau && b.reglages.tableau.table;
-          if (st) out.add(st);
+        ((configuration && configuration.blocs) || []).forEach((bloc) => {
+          const tableBloc = bloc && bloc.reglages && bloc.reglages.tableau && bloc.reglages.tableau.table;
+          if (tableBloc) out.add(tableBloc);
         });
       }
     });
-    return [...out].filter((t) => meta[t]);
+    return [...out].filter((nomTable) => meta[nomTable]);
   }
   async function lireFormulaires(general) {
     try {
-      const t = await Donnees.lire(general.formulaires);
-      return (t.id || []).map((id, i) =>
-        Object.fromEntries([["id", id], ...CHAMPS_FORM.map((c) => [c, t[c] ? (t[c][i] ?? null) : null])]),
+      const donneesTable = await Donnees.lire(general.formulaires);
+      return (donneesTable.id || []).map((id, i) =>
+        Object.fromEntries([
+          ["id", id],
+          ...CHAMPS_FORM.map((identifiantColonne) => [
+            identifiantColonne,
+            donneesTable[identifiantColonne] ? (donneesTable[identifiantColonne][i] ?? null) : null,
+          ]),
+        ]),
       );
     } catch (_) {
       return [];
@@ -73,9 +79,14 @@
   }
   async function lireEquipe(general) {
     try {
-      const t = await Donnees.lire(general.agents);
-      return (t.id || []).map((_, i) =>
-        Object.fromEntries(CHAMPS_AGENT.filter((c) => t[c]).map((c) => [c, t[c][i] ?? null])),
+      const donneesTable = await Donnees.lire(general.agents);
+      return (donneesTable.id || []).map((_, i) =>
+        Object.fromEntries(
+          CHAMPS_AGENT.filter((identifiantColonne) => donneesTable[identifiantColonne]).map((identifiantColonne) => [
+            identifiantColonne,
+            donneesTable[identifiantColonne][i] ?? null,
+          ]),
+        ),
       );
     } catch (_) {
       return null;
@@ -92,9 +103,9 @@
       }
       const general = Socle.general(config);
       const cles = Object.fromEntries(Object.entries(config.valeurs).filter(([k]) => !CLES_EXCLUES.has(k)));
-      const formulaires = (await lireFormulaires(general)).map((f) => {
-        const { id, ...r } = f;
-        return r;
+      const formulaires = (await lireFormulaires(general)).map((formulaire) => {
+        const { id, ...sansId } = formulaire;
+        return sansId;
       });
       const tables = await Socle.instantaneSchema(tablesDesFormulaires(formulaires, general, meta));
       const fichier = {
@@ -108,8 +119,8 @@
         structure: { tables },
       };
       if ($("cfg-equipe").checked) {
-        const e = await lireEquipe(general);
-        if (e) fichier.equipe = e;
+        const equipe = await lireEquipe(general);
+        if (equipe) fichier.equipe = equipe;
       }
       const texte = JSON.stringify(fichier, null, 2);
       const nom = `configuration-${
@@ -120,35 +131,35 @@
           .replace(/^-|-$/g, "")
           .slice(0, 40) || "socle"
       }-${Outils.dates.aujourdhui()}.json`;
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([texte], { type: "application/json" }));
-      a.download = nom;
-      document.body.appendChild(a);
-      a.click();
+      const lien = document.createElement("a");
+      lien.href = URL.createObjectURL(new Blob([texte], { type: "application/json" }));
+      lien.download = nom;
+      document.body.appendChild(lien);
+      lien.click();
       setTimeout(() => {
-        URL.revokeObjectURL(a.href);
-        a.remove();
+        URL.revokeObjectURL(lien.href);
+        lien.remove();
       }, 1500);
       $("cfg-sortie").value = texte;
       statut(
         `Fichier « ${nom} » : ${Object.keys(cles).length} réglage(s), ${formulaires.length} formulaire(s), ${Object.keys(tables).length} table(s)${fichier.equipe ? `, ${fichier.equipe.length} agent(s)` : ""}. Si le téléchargement ne démarre pas : « Afficher pour copier ».`,
         "ok",
       );
-    } catch (e) {
-      statut(`Export impossible : ${e.message || e}`, "err");
+    } catch (erreur) {
+      statut(`Export impossible : ${erreur.message || erreur}`, "err");
     }
   }
 
   /* ---------- Import : analyse ---------- */
   async function analyser(texte) {
-    let f;
+    let fichier;
     try {
-      f = JSON.parse(texte);
-    } catch (e) {
-      statut(`Fichier illisible : ce n'est pas un JSON valide (${e.message}).`, "err");
+      fichier = JSON.parse(texte);
+    } catch (erreur) {
+      statut(`Fichier illisible : ce n'est pas un JSON valide (${erreur.message}).`, "err");
       return;
     }
-    if (!f || f.format !== FORMAT) {
+    if (!fichier || fichier.format !== FORMAT) {
       statut("Ce fichier n'est pas une configuration exportée par l'administration du socle.", "err");
       return;
     }
@@ -162,49 +173,61 @@
       return;
     }
     const general = Socle.general(config);
-    const cles = Object.entries(f.config || {})
+    const cles = Object.entries(fichier.config || {})
       .filter(([k]) => !CLES_EXCLUES.has(k))
-      .map(([k, v]) => {
+      .map(([k, valeur]) => {
         const actuelle = config.valeurs[k];
         return {
           cle: k,
-          valeur: v,
-          etat: actuelle === undefined ? "nouveau" : jolie(actuelle) === jolie(v) ? "identique" : "remplace",
+          valeur: valeur,
+          etat: actuelle === undefined ? "nouveau" : jolie(actuelle) === jolie(valeur) ? "identique" : "remplace",
         };
       });
     const existants = await lireFormulaires(general);
-    const formulaires = (f.formulaires || [])
-      .filter((x) => x && x.Nom)
-      .map((x) => {
-        const e = existants.find((y) => Socle.normaliser(y.Nom) === Socle.normaliser(x.Nom));
+    const formulaires = (fichier.formulaires || [])
+      .filter((formulaire) => formulaire && formulaire.Nom)
+      .map((formulaire) => {
+        const existant = existants.find((autre) => Socle.normaliser(autre.Nom) === Socle.normaliser(formulaire.Nom));
         return {
-          valeur: x,
-          id: e ? e.id : null,
-          etat: !e ? "nouveau" : CHAMPS_FORM.every((c) => (e[c] ?? null) === (x[c] ?? null)) ? "identique" : "remplace",
+          valeur: formulaire,
+          id: existant ? existant.id : null,
+          etat: !existant
+            ? "nouveau"
+            : CHAMPS_FORM.every(
+                  (identifiantColonne) =>
+                    (existant[identifiantColonne] ?? null) === (formulaire[identifiantColonne] ?? null),
+                )
+              ? "identique"
+              : "remplace",
         };
       });
-    const tables = Object.entries((f.structure && f.structure.tables) || {}).map(([t, cols]) => {
-      const m = meta[t];
-      if (!m) return { table: t, creer: true, cols, manquantes: cols, conflits: [] };
-      const manquantes = cols.filter((c) => !m.colonnes[c.colId]);
+    const tables = Object.entries((fichier.structure && fichier.structure.tables) || {}).map(([nomTable, cols]) => {
+      const metaTable = meta[nomTable];
+      if (!metaTable) return { table: nomTable, creer: true, cols, manquantes: cols, conflits: [] };
+      const manquantes = cols.filter((colonne) => !metaTable.colonnes[colonne.colId]);
       const conflits = cols
-        .filter((c) => m.colonnes[c.colId] && m.colonnes[c.colId].type !== c.type)
-        .map((c) => `${c.colId} (${m.colonnes[c.colId].type} ici, ${c.type} dans le fichier)`);
-      return { table: t, creer: false, cols, manquantes, conflits };
+        .filter(
+          (colonne) => metaTable.colonnes[colonne.colId] && metaTable.colonnes[colonne.colId].type !== colonne.type,
+        )
+        .map(
+          (colonne) =>
+            `${colonne.colId} (${metaTable.colonnes[colonne.colId].type} ici, ${colonne.type} dans le fichier)`,
+        );
+      return { table: nomTable, creer: false, cols, manquantes, conflits };
     });
     let equipe = null;
-    if (Array.isArray(f.equipe)) {
+    if (Array.isArray(fichier.equipe)) {
       const actuels = (await lireEquipe(general)) || [],
-        adresses = new Set(actuels.map((a) => Socle.normaliser(a.Email || "")).filter(Boolean)),
-        noms = new Set(actuels.map((a) => Socle.normaliser(a.Nom || "")));
-      equipe = f.equipe
-        .filter((a) => a && a.Nom)
-        .map((a) => ({
-          valeur: a,
-          nouveau: !(a.Email ? adresses.has(Socle.normaliser(a.Email)) : noms.has(Socle.normaliser(a.Nom))),
+        adresses = new Set(actuels.map((agent) => Socle.normaliser(agent.Email || "")).filter(Boolean)),
+        noms = new Set(actuels.map((agent) => Socle.normaliser(agent.Nom || "")));
+      equipe = fichier.equipe
+        .filter((agent) => agent && agent.Nom)
+        .map((agent) => ({
+          valeur: agent,
+          nouveau: !(agent.Email ? adresses.has(Socle.normaliser(agent.Email)) : noms.has(Socle.normaliser(agent.Nom))),
         }));
     }
-    analyse = { fichier: f, general, cles, formulaires, tables, equipe, agentsAbsents: !meta[general.agents] };
+    analyse = { fichier: fichier, general, cles, formulaires, tables, equipe, agentsAbsents: !meta[general.agents] };
     dessinerAnalyse();
   }
   const pastille = (etat) =>
@@ -214,45 +237,45 @@
         ? `<span class="pastille reco">remplace l'actuel</span>`
         : `<span class="pastille">identique</span>`;
   function dessinerAnalyse() {
-    const a = analyse,
-      f = a.fichier,
-      z = $("cfg-analyse");
+    const bilan = analyse,
+      fichier = bilan.fichier,
+      zone = $("cfg-analyse");
     const ligne = (id, coche, titre, detail) =>
       `<label class="etape"><input type="checkbox" data-cfg="${esc(id)}"${coche ? " checked" : ""}><span><strong>${titre}</strong>${detail ? `<br><span class="detail">${detail}</span>` : ""}</span></label>`;
-    const tablesUtiles = a.tables.filter((t) => t.manquantes.length || t.conflits.length);
-    z.innerHTML = `<p class="aide">Fichier exporté le ${esc(Outils.dates.dateHeure(f.exporte_le))} (socle ${esc(f.socle || "?")})${f.situation ? `, situation « ${esc(f.situation)} »` : ""}. Cochez ce qu'il faut reprendre ; rien n'est supprimé.</p>
+    const tablesUtiles = bilan.tables.filter((table) => table.manquantes.length || table.conflits.length);
+    zone.innerHTML = `<p class="aide">Fichier exporté le ${esc(Outils.dates.dateHeure(fichier.exporte_le))} (socle ${esc(fichier.socle || "?")})${fichier.situation ? `, situation « ${esc(fichier.situation)} »` : ""}. Cochez ce qu'il faut reprendre ; rien n'est supprimé.</p>
       ${
-        tablesUtiles.length || a.tables.length
-          ? `<div class="groupe">Structure</div>${a.tables
-              .map((t) =>
-                t.creer
+        tablesUtiles.length || bilan.tables.length
+          ? `<div class="groupe">Structure</div>${bilan.tables
+              .map((table) =>
+                table.creer
                   ? ligne(
-                      `t:${t.table}`,
+                      `t:${table.table}`,
                       true,
-                      `Créer la table ${esc(t.table)}`,
-                      `${t.cols.length} colonne(s) : ${t.cols.map((c) => esc(c.colId)).join(", ")}`,
+                      `Créer la table ${esc(table.table)}`,
+                      `${table.cols.length} colonne(s) : ${table.cols.map((colonne) => esc(colonne.colId)).join(", ")}`,
                     )
-                  : t.manquantes.length
+                  : table.manquantes.length
                     ? ligne(
-                        `t:${t.table}`,
+                        `t:${table.table}`,
                         true,
-                        `Compléter la table ${esc(t.table)}`,
-                        `Colonnes ajoutées : ${t.manquantes.map((c) => esc(c.colId)).join(", ")}${t.conflits.length ? `<br>Types différents, laissés tels quels : ${t.conflits.map(esc).join(", ")}` : ""}`,
+                        `Compléter la table ${esc(table.table)}`,
+                        `Colonnes ajoutées : ${table.manquantes.map((colonne) => esc(colonne.colId)).join(", ")}${table.conflits.length ? `<br>Types différents, laissés tels quels : ${table.conflits.map(esc).join(", ")}` : ""}`,
                       )
-                    : `<div class="etape"><span class="pastille">identique</span><span>Table ${esc(t.table)} : toutes les colonnes existent${t.conflits.length ? ` (types différents, laissés tels quels : ${t.conflits.map(esc).join(", ")})` : ""}.</span></div>`,
+                    : `<div class="etape"><span class="pastille">identique</span><span>Table ${esc(table.table)} : toutes les colonnes existent${table.conflits.length ? ` (types différents, laissés tels quels : ${table.conflits.map(esc).join(", ")})` : ""}.</span></div>`,
               )
               .join("")}`
           : ""
       }
       ${
-        a.cles.length
-          ? `<div class="groupe">Réglages (table Config)</div>${a.cles
-              .map((c) =>
+        bilan.cles.length
+          ? `<div class="groupe">Réglages (table Config)</div>${bilan.cles
+              .map((reglage) =>
                 ligne(
-                  `c:${c.cle}`,
-                  c.etat !== "identique",
-                  `${esc(NOMS_CLES[c.cle] || c.cle)} ${pastille(c.etat)}`,
-                  c.cle === "general" && c.etat === "remplace"
+                  `c:${reglage.cle}`,
+                  reglage.etat !== "identique",
+                  `${esc(NOMS_CLES[reglage.cle] || reglage.cle)} ${pastille(reglage.etat)}`,
+                  reglage.cle === "general" && reglage.etat === "remplace"
                     ? "Attention : remplace aussi la liste des académies et les noms des tables de ce document."
                     : "",
                 ),
@@ -261,120 +284,134 @@
           : ""
       }
       ${
-        a.formulaires.length
-          ? `<div class="groupe">Formulaires</div>${a.formulaires
-              .map((x, i) =>
+        bilan.formulaires.length
+          ? `<div class="groupe">Formulaires</div>${bilan.formulaires
+              .map((formulaire, i) =>
                 ligne(
                   `f:${i}`,
-                  x.etat !== "identique",
-                  `« ${esc(x.valeur.Nom)} » (table ${esc(x.valeur.Table)}) ${pastille(x.etat)}`,
-                  x.valeur.Publie ? "Brouillon et version publiée." : "Brouillon seulement (jamais publié).",
+                  formulaire.etat !== "identique",
+                  `« ${esc(formulaire.valeur.Nom)} » (table ${esc(formulaire.valeur.Table)}) ${pastille(formulaire.etat)}`,
+                  formulaire.valeur.Publie ? "Brouillon et version publiée." : "Brouillon seulement (jamais publié).",
                 ),
               )
               .join("")}`
           : ""
       }
       ${
-        a.equipe
+        bilan.equipe
           ? `<div class="groupe">Équipe</div>${
-              a.agentsAbsents
+              bilan.agentsAbsents
                 ? `<p class="avert">La table de l'équipe n'existe pas encore : appliquez d'abord l'installation.</p>`
                 : ligne(
                     "e",
-                    a.equipe.some((x) => x.nouveau),
-                    `Ajouter ${a.equipe.filter((x) => x.nouveau).length} agent(s) absent(s) de l'équipe`,
-                    `${a.equipe.length} dans le fichier ; ceux déjà présents (même adresse) ne sont pas modifiés.`,
+                    bilan.equipe.some((agent) => agent.nouveau),
+                    `Ajouter ${bilan.equipe.filter((agent) => agent.nouveau).length} agent(s) absent(s) de l'équipe`,
+                    `${bilan.equipe.length} dans le fichier ; ceux déjà présents (même adresse) ne sont pas modifiés.`,
                   )
             }`
           : ""
       }
       <div class="boutons"><button class="primaire" id="cfg-appliquer">Importer la sélection</button><button class="secondaire" id="cfg-annuler">Annuler</button></div>`;
-    z.hidden = false;
+    zone.hidden = false;
     $("cfg-appliquer").addEventListener("click", appliquer);
     $("cfg-annuler").addEventListener("click", () => {
       analyse = null;
-      z.hidden = true;
-      z.innerHTML = "";
+      zone.hidden = true;
+      zone.innerHTML = "";
       statut("");
     });
   }
 
   /* ---------- Import : application ---------- */
   const coche = (id) => {
-    const c = document.querySelector(`#cfg-analyse [data-cfg="${CSS.escape(id)}"]`);
-    return !!(c && c.checked);
+    const caseACocher = document.querySelector(`#cfg-analyse [data-cfg="${CSS.escape(id)}"]`);
+    return !!(caseACocher && caseACocher.checked);
   };
-  const estRef = (c) => /^Ref(List)?:/.test(c.type || "");
-  const infoCol = (c) => {
-    const o = {
-      type: c.type || "Any",
-      isFormula: !!c.isFormula,
-      formula: c.formula || "",
-      label: c.label || c.colId,
+  const estRef = (colonne) => /^Ref(List)?:/.test(colonne.type || "");
+  const infoCol = (colonne) => {
+    const options = {
+      type: colonne.type || "Any",
+      isFormula: !!colonne.isFormula,
+      formula: colonne.formula || "",
+      label: colonne.label || colonne.colId,
       untieColIdFromLabel: true,
     };
-    if (c.widgetOptions) o.widgetOptions = c.widgetOptions;
-    if (c.description) o.description = c.description;
-    return o;
+    if (colonne.widgetOptions) options.widgetOptions = colonne.widgetOptions;
+    if (colonne.description) options.description = colonne.description;
+    return options;
   };
   async function appliquer() {
-    const a = analyse,
+    const bilan = analyse,
       journal = [],
       erreurs = [];
     $("cfg-appliquer").disabled = true;
     statut("Import en cours…");
-    const essayer = async (libelle, fn) => {
+    const essayer = async (libelle, fonction) => {
       try {
-        await fn();
+        await fonction();
         journal.push(libelle);
-      } catch (e) {
-        erreurs.push(`${libelle} : ${e.message || e}`);
+      } catch (erreur) {
+        erreurs.push(`${libelle} : ${erreur.message || erreur}`);
       }
     };
     // 1. structure : tables d'abord (colonnes simples), puis références et formules (les tables visées doivent exister)
-    const tables = a.tables.filter((t) => t.manquantes.length && coche(`t:${t.table}`));
-    for (const t of tables.filter((x) => x.creer)) {
-      const simples = t.cols.filter((c) => !estRef(c) && !c.isFormula);
-      await essayer(`table ${t.table} créée`, () =>
+    const tables = bilan.tables.filter((table) => table.manquantes.length && coche(`t:${table.table}`));
+    for (const table of tables.filter((autreTable) => autreTable.creer)) {
+      const simples = table.cols.filter((colonne) => !estRef(colonne) && !colonne.isFormula);
+      await essayer(`table ${table.table} créée`, () =>
         Donnees.ecrire([
           [
             "AddTable",
-            t.table,
-            (simples.length ? simples : [{ colId: "A", type: "Text" }]).map((c) => ({ id: c.colId, ...infoCol(c) })),
+            table.table,
+            (simples.length ? simples : [{ colId: "A", type: "Text" }]).map((colonne) => ({
+              id: colonne.colId,
+              ...infoCol(colonne),
+            })),
           ],
         ]),
       );
     }
-    for (const t of tables) {
-      const reste = t.creer ? t.cols.filter((c) => estRef(c) || c.isFormula) : t.manquantes;
+    for (const table of tables) {
+      const reste = table.creer
+        ? table.cols.filter((colonne) => estRef(colonne) || colonne.isFormula)
+        : table.manquantes;
       // colonnes simples d'abord, formules ensuite (elles peuvent lire les premières)
-      const ordre = [...reste.filter((c) => !c.isFormula), ...reste.filter((c) => c.isFormula)];
-      for (const c of ordre)
-        await essayer(`${t.table}.${c.colId}`, () => Donnees.ecrire([["AddColumn", t.table, c.colId, infoCol(c)]]));
+      const ordre = [...reste.filter((colonne) => !colonne.isFormula), ...reste.filter((colonne) => colonne.isFormula)];
+      for (const colonne of ordre)
+        await essayer(`${table.table}.${colonne.colId}`, () =>
+          Donnees.ecrire([["AddColumn", table.table, colonne.colId, infoCol(colonne)]]),
+        );
     }
     // colonne affichée des références (ex. le nom de l'établissement plutôt que son numéro de ligne)
     try {
-      const refs = tables.flatMap((t) =>
-        t.cols
-          .filter((c) => estRef(c) && c.visibleCol && (t.creer || t.manquantes.includes(c)))
-          .map((c) => ({ t: t.table, c })),
+      const refs = tables.flatMap((table) =>
+        table.cols
+          .filter(
+            (colonne) => estRef(colonne) && colonne.visibleCol && (table.creer || table.manquantes.includes(colonne)),
+          )
+          .map((colonne) => ({ t: table.table, c: colonne })),
       );
       if (refs.length) {
-        const [T, C] = await Promise.all([Donnees.lire("_grist_Tables"), Donnees.lire("_grist_Tables_column")]);
+        const [tablesGrist, colonnesGrist] = await Promise.all([
+          Donnees.lire("_grist_Tables"),
+          Donnees.lire("_grist_Tables_column"),
+        ]);
         const idCol = (tid, col) => {
-          const r = T.id[T.tableId.indexOf(tid)];
-          const i = C.id.findIndex((_, k) => C.parentId[k] === r && C.colId[k] === col);
-          return i >= 0 ? C.id[i] : null;
+          const refTable = tablesGrist.id[tablesGrist.tableId.indexOf(tid)];
+          const i = colonnesGrist.id.findIndex(
+            (_, k) => colonnesGrist.parentId[k] === refTable && colonnesGrist.colId[k] === col,
+          );
+          return i >= 0 ? colonnesGrist.id[i] : null;
         };
-        for (const { t, c } of refs) {
-          const cible = c.type.replace(/^Ref(List)?:/, ""),
-            ref = idCol(t, c.colId),
-            vis = idCol(cible, c.visibleCol);
+        for (const { t: table, c: colonne } of refs) {
+          const cible = colonne.type.replace(/^Ref(List)?:/, ""),
+            ref = idCol(table, colonne.colId),
+            vis = idCol(cible, colonne.visibleCol);
           if (ref && vis)
-            await essayer(`affichage de ${t}.${c.colId}`, () =>
+            await essayer(`affichage de ${table}.${colonne.colId}`, () =>
               Donnees.ecrire([
-                ["SetDisplayFormula", t, null, ref, `$${c.colId}.${c.visibleCol}`],
-                ["ModifyColumn", t, c.colId, { visibleCol: vis }],
+                ["SetDisplayFormula", table, null, ref, `$${colonne.colId}.${colonne.visibleCol}`],
+                ["ModifyColumn", table, colonne.colId, { visibleCol: vis }],
               ]),
             );
         }
@@ -383,29 +420,40 @@
       /* affichage des références : facultatif */
     }
     // 2. réglages (Config)
-    for (const c of a.cles)
-      if (coche(`c:${c.cle}`))
-        await essayer(`réglage « ${NOMS_CLES[c.cle] || c.cle} »`, () => Socle.ecrireConfig(c.cle, c.valeur));
+    for (const reglage of bilan.cles)
+      if (coche(`c:${reglage.cle}`))
+        await essayer(`réglage « ${NOMS_CLES[reglage.cle] || reglage.cle} »`, () =>
+          Socle.ecrireConfig(reglage.cle, reglage.valeur),
+        );
     // 3. formulaires
-    const tF = a.general.formulaires;
-    for (const [i, x] of a.formulaires.entries()) {
+    const tableFormulaires = bilan.general.formulaires;
+    for (const [i, formulaire] of bilan.formulaires.entries()) {
       if (!coche(`f:${i}`)) continue;
       const champs = Object.fromEntries(
-        CHAMPS_FORM.filter((k) => x.valeur[k] !== undefined).map((k) => [k, x.valeur[k]]),
+        CHAMPS_FORM.filter((k) => formulaire.valeur[k] !== undefined).map((k) => [k, formulaire.valeur[k]]),
       );
       champs.Modifie_le = Date.now() / 1000;
       if (champs.Publie) champs.Publie_le = Date.now() / 1000;
-      await essayer(`formulaire « ${x.valeur.Nom} »`, () =>
-        Donnees.ecrire([x.id ? ["UpdateRecord", tF, x.id, champs] : ["AddRecord", tF, null, champs]]),
+      await essayer(`formulaire « ${formulaire.valeur.Nom} »`, () =>
+        Donnees.ecrire([
+          formulaire.id
+            ? ["UpdateRecord", tableFormulaires, formulaire.id, champs]
+            : ["AddRecord", tableFormulaires, null, champs],
+        ]),
       );
     }
     // 4. équipe
-    if (a.equipe && !a.agentsAbsents && coche("e")) {
-      const nouveaux = a.equipe.filter((x) => x.nouveau).map((x) => x.valeur);
+    if (bilan.equipe && !bilan.agentsAbsents && coche("e")) {
+      const nouveaux = bilan.equipe.filter((agent) => agent.nouveau).map((agent) => agent.valeur);
       if (nouveaux.length)
         await essayer(`${nouveaux.length} agent(s)`, () =>
           Donnees.ecrire(
-            nouveaux.map((v) => ["AddRecord", a.general.agents, null, { ...v, Actif: v.Actif !== false }]),
+            nouveaux.map((agent) => [
+              "AddRecord",
+              bilan.general.agents,
+              null,
+              { ...agent, Actif: agent.Actif !== false },
+            ]),
           ),
         );
     }
@@ -414,7 +462,7 @@
     $("cfg-analyse").innerHTML = "";
     $("cfg-suite").hidden = false;
     $("cfg-suite").innerHTML =
-      `<div class="groupe">Résultat</div><ul class="journal">${journal.map((t) => `<li>${esc(t)}</li>`).join("")}${erreurs.map((t) => `<li class="err">${esc(t)}</li>`).join("")}</ul>
+      `<div class="groupe">Résultat</div><ul class="journal">${journal.map((texte) => `<li>${esc(texte)}</li>`).join("")}${erreurs.map((texte) => `<li class="err">${esc(texte)}</li>`).join("")}</ul>
       <div class="groupe">Ensuite</div><ol class="cfg-ensuite">
         <li>Ici, « Relire le document » : l'installation propose ce qui manque encore au socle.</li>
         <li>Référentiel : importer l'annuaire (ou le référentiel ESR).</li>
@@ -432,9 +480,9 @@
 
   /* ---------- Carte ---------- */
   function monter() {
-    const z = $("carte-configuration");
-    if (!z) return;
-    z.innerHTML = `<h2>Sauvegarder ou reprendre une configuration</h2>
+    const zone = $("carte-configuration");
+    if (!zone) return;
+    zone.innerHTML = `<h2>Sauvegarder ou reprendre une configuration</h2>
       <p class="aide">Un fichier réunit le paramétrage du document, sans les signalements : réglages (Config), formulaires, structure des tables de réponses et, en option, l'équipe.
         Il sert de sauvegarde avant une modification importante, et à monter une nouvelle cellule : installer le socle dans un document vierge, puis importer le fichier.</p>
       <div class="boutons">
@@ -455,19 +503,19 @@
     $("cfg-exporter").addEventListener("click", exporter);
     $("cfg-voir").addEventListener("click", async () => {
       if (!$("cfg-sortie").value) await exporter();
-      const o = $("cfg-sortie");
-      o.hidden = false;
-      o.select();
+      const sortie = $("cfg-sortie");
+      sortie.hidden = false;
+      sortie.select();
     });
     $("cfg-importer").addEventListener("click", () => {
       $("cfg-fichier").value = "";
       $("cfg-fichier").click();
     });
-    $("cfg-fichier").addEventListener("change", async (e) => {
-      const f = e.target.files && e.target.files[0];
-      if (!f) return;
+    $("cfg-fichier").addEventListener("change", async (evenement) => {
+      const fichier = evenement.target.files && evenement.target.files[0];
+      if (!fichier) return;
       $("cfg-suite").hidden = true;
-      await analyser(await f.text());
+      await analyser(await fichier.text());
     });
     $("cfg-coller-btn").addEventListener("click", () => {
       $("cfg-coller").hidden = !$("cfg-coller").hidden;
