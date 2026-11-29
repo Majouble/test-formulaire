@@ -90,12 +90,12 @@
   async function majPagesInvites() {
     if (!agents || !agents.some((agent) => agent.cle)) return;
     // page supprimée dans Grist : le lien revient à la page d'accueil plutôt que de viser une page qui n'existe plus
-    const acts = agents
+    const actions = agents
       .filter((agent) => agent.cle && (pageDeAgent(agent) || null) !== (agent.pageSaisie || null))
       .map((agent) => ["UpdateRecord", table(), agent.id, { [Socle.INVITE.page]: pageDeAgent(agent) || null }]);
-    if (!acts.length) return;
+    if (!actions.length) return;
     try {
-      await Donnees.ecrire(acts);
+      await Donnees.ecrire(actions);
       agents = await repartition.lireAgents(general);
     } catch (_) {
       /* droits insuffisants : lien vers la page d'accueil */
@@ -145,15 +145,15 @@
       equipeA.localeCompare(equipeB, "fr", { numeric: true }),
     );
   const SANS = "\u0000"; // valeur du filtre « sans équipe » / « sans fonction »
-  const optionsFiltre = (vals, valeurChoisie, tous, sans) =>
-    `<option value="">${tous}</option>${vals.map((valeur) => `<option${valeur === valeurChoisie ? " selected" : ""}>${esc(valeur)}</option>`).join("")}<option value="${SANS}"${valeurChoisie === SANS ? " selected" : ""}>${sans}</option>`;
+  const optionsFiltre = (valeurs, valeurChoisie, tous, sans) =>
+    `<option value="">${tous}</option>${valeurs.map((valeur) => `<option${valeur === valeurChoisie ? " selected" : ""}>${esc(valeur)}</option>`).join("")}<option value="${SANS}"${valeurChoisie === SANS ? " selected" : ""}>${sans}</option>`;
   function agentsFiltres() {
     const mots = String(liste.q || "")
       .split(/\s+/)
       .map((mot) => Socle.normaliser(mot))
       .filter(Boolean);
     const vise = (valeur, filtre) => !filtre || (filtre === SANS ? !valeur : valeur === filtre);
-    const cle =
+    const cleDeTri =
       { nom: (agent) => agent.nom, equipe: (agent) => agent.equipe, fonction: (agent) => agent.fonction }[liste.tri] ||
       ((agent) => agent.nom);
     return agents
@@ -167,8 +167,8 @@
           ),
       )
       .sort((agentA, agentB) => {
-        const valeurA = cle(agentA),
-          valeurB = cle(agentB);
+        const valeurA = cleDeTri(agentA),
+          valeurB = cleDeTri(agentB);
         if (!valeurA !== !valeurB) return valeurA ? -1 : 1; // vides en dernier, quel que soit le sens
         return (
           liste.sens * String(valeurA).localeCompare(String(valeurB), "fr", { numeric: true }) ||
@@ -203,9 +203,9 @@
   };
   function lignesEquipe() {
     const { pageDe } = pagesParAgent(),
-      fns = fonctionsConnues(),
+      fonctions = fonctionsConnues(),
       agentsAffiches = agentsFiltres();
-    const nbCol = 4 + avecEquipe() + avecFonction();
+    const nombreColonnes = 4 + avecEquipe() + avecFonction();
     // tri par équipe ou par fonction : une ligne de titre par groupe
     const groupe =
       liste.tri === "equipe"
@@ -222,7 +222,7 @@
           if (groupe && groupe(agent) !== dernier) {
             dernier = groupe(agent);
             const effectifGroupe = agentsAffiches.filter((agent) => groupe(agent) === dernier).length;
-            titre = `<tr class="eq-groupe"><td colspan="${nbCol}">${esc(dernier)} <span class="aide">(${effectifGroupe})</span></td></tr>`;
+            titre = `<tr class="eq-groupe"><td colspan="${nombreColonnes}">${esc(dernier)} <span class="aide">(${effectifGroupe})</span></td></tr>`;
           }
           return `${titre}<tr data-id="${agent.id}" class="eq-ligne${agent.actif ? "" : " inactif"}" tabindex="0">
         <td><strong>${esc(agent.nom) || "<em>sans nom</em>"}</strong>${agent.actif ? "" : ` <span class="pastille">inactif</span>`} ${etatSaisie(agent)}${
@@ -232,12 +232,12 @@
             : ""
         }</td>
         ${avecEquipe() ? `<td class="eq-modif"><input type="text" data-equipe="${agent.id}" value="${esc(agent.equipe)}" list="eq-equipes" placeholder="—" aria-label="Équipe de ${esc(agent.nom)}" autocomplete="off"></td>` : ""}
-        ${avecFonction() ? `<td class="eq-modif"><select data-fonction="${agent.id}" aria-label="Fonction habituelle de ${esc(agent.nom)}"><option value="">—</option>${fns.map((fonction) => `<option${fonction === agent.fonction ? " selected" : ""}>${esc(fonction)}</option>`).join("")}</select></td>` : ""}
+        ${avecFonction() ? `<td class="eq-modif"><select data-fonction="${agent.id}" aria-label="Fonction habituelle de ${esc(agent.nom)}"><option value="">—</option>${fonctions.map((fonction) => `<option${fonction === agent.fonction ? " selected" : ""}>${esc(fonction)}</option>`).join("")}</select></td>` : ""}
         <td>${agent.email ? esc(agent.email) : agent.cle ? `<span class="vide">accès par lien</span>` : `<span class="pastille manque">adresse manquante</span>`}</td>
         <td>${agent.telephone ? esc(agent.telephone) : `<span class="vide">—</span>`}</td>
         <td>${pagesAgent.length ? pagesAgent.map((page) => esc(page.page)).join("<br>") : `<span class="vide">—</span>`}</td></tr>`;
         })
-        .join("") || `<tr><td colspan="${nbCol}" class="vide">Aucun agent ne correspond.</td></tr>`
+        .join("") || `<tr><td colspan="${nombreColonnes}" class="vide">Aucun agent ne correspond.</td></tr>`
     );
   }
   // corps de la liste seul (recherche, filtres, tri, modification en ligne) : la saisie garde le focus
@@ -328,7 +328,7 @@
   function carteEquipe() {
     const actifs = agents.filter((agent) => agent.actif),
       eqs = equipesConnues(),
-      fns = fonctionsConnues();
+      fonctions = fonctionsConnues();
     const enTete = (cle, titre) =>
       `<th aria-sort="${liste.tri === cle ? (liste.sens > 0 ? "ascending" : "descending") : "none"}"><button type="button" class="eq-tri" data-tri="${cle}">${titre}${liste.tri === cle ? (liste.sens > 0 ? " ▲" : " ▼") : ""}</button></th>`;
     const options = optionsFiltre;
@@ -339,7 +339,7 @@
           ? `<div class="eq-outils">
           <input type="search" id="eq-cherche" placeholder="Rechercher (nom, adresse, équipe…)" value="${esc(liste.q)}" aria-label="Rechercher un agent">
           ${avecEquipe() ? `<label>Équipe <select id="eq-f-equipe">${options(eqs, liste.equipe, "toutes", "sans équipe")}</select></label>` : ""}
-          ${avecFonction() ? `<label>Fonction <select id="eq-f-fonction">${options(fns, liste.fonction, "toutes", "sans fonction")}</select></label>` : ""}
+          ${avecFonction() ? `<label>Fonction <select id="eq-f-fonction">${options(fonctions, liste.fonction, "toutes", "sans fonction")}</select></label>` : ""}
           <label class="eq-case"><input type="checkbox" id="eq-f-inactifs"${liste.inactifs ? " checked" : ""}> inactifs</label>
         </div>
         <datalist id="eq-equipes">${eqs.map((nomEquipe) => `<option value="${esc(nomEquipe)}">`).join("")}</datalist>
@@ -541,8 +541,8 @@
             duree: evenement.target.value,
           });
           config = await Socle.lireConfig();
-        } catch (err) {
-          dire("eq-statut", `Réglage refusé (${err.message || err}).`, true);
+        } catch (erreur) {
+          dire("eq-statut", `Réglage refusé (${erreur.message || erreur}).`, true);
           return;
         }
         dire(
@@ -666,11 +666,11 @@
       }
     });
   }
-  const dire = (id, texte, err) => {
+  const dire = (id, texte, erreur) => {
     const zone = $(id);
     if (zone) {
       zone.textContent = texte;
-      zone.className = `statut${err ? " err" : " ok"}`;
+      zone.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
 
@@ -743,9 +743,9 @@
   async function auteurPourInvites() {
     try {
       const meta = await Socle.lireMeta(),
-        cfg = await Socle.lireConfig(),
-        reglagesGeneraux = Socle.general(cfg),
-        acts = [];
+        configuration = await Socle.lireConfig(),
+        reglagesGeneraux = Socle.general(configuration),
+        actions = [];
       const cibles = Socle.espaces(reglagesGeneraux)
         .filter((espace) => meta[espace.reponses])
         .map((espace) => {
@@ -753,7 +753,7 @@
             "reponses",
             meta[espace.reponses],
             { reponses: espace.reponses, referentiel: espace.referentiel },
-            espace.reponses === reglagesGeneraux.reponses ? (cfg.valeurs.roles || {}).reponses || {} : {},
+            espace.reponses === reglagesGeneraux.reponses ? (configuration.valeurs.roles || {}).reponses || {} : {},
             {},
           );
           return [
@@ -774,13 +774,13 @@
           meta[identifiantTable] &&
           Socle.auteurAMettreAJour(meta[identifiantTable].colonnes[identifiantColonne])
         )
-          acts.push([
+          actions.push([
             "ModifyColumn",
             identifiantTable,
             identifiantColonne,
             { formula: Socle.formuleAuteur(reglagesGeneraux, colonneEtablissement) },
           ]);
-      if (acts.length) await Donnees.ecrire(acts);
+      if (actions.length) await Donnees.ecrire(actions);
     } catch (_) {
       /* facultatif : l'auteur d'un invité resterait vide */
     }
@@ -939,9 +939,9 @@
       );
       // « nom ; adresse ; téléphone ; équipe ; fonction » (les dernières facultatives) ;
       // ancienne forme « nom ; adresse ; fonction ; téléphone » reconnue quand la 3e colonne est une fonction
-      const fns = fonctionsConnues(),
+      const fonctions = fonctionsConnues(),
         fonctionDe = (texte) =>
-          fns.find((nomFonction) => Socle.normaliser(nomFonction) === Socle.normaliser(texte)) || "";
+          fonctions.find((nomFonction) => Socle.normaliser(nomFonction) === Socle.normaliser(texte)) || "";
       let [nom, email = "", telephone = "", equipe = "", fonction = ""] =
         morceaux.length === 4 && fonctionDe(morceaux[2]) && !/\d/.test(morceaux[2])
           ? [morceaux[0], morceaux[1], morceaux[3], "", morceaux[2]]
@@ -958,7 +958,7 @@
         return;
       }
       if (fonction && !fonctionDe(fonction)) {
-        erreurs.push(`ligne ${i + 1} : fonction « ${fonction} » inconnue (fonctions : ${fns.join(", ")})`);
+        erreurs.push(`ligne ${i + 1} : fonction « ${fonction} » inconnue (fonctions : ${fonctions.join(", ")})`);
         return;
       }
       lus.push({ nom, email, telephone, equipe: equipe.trim(), fonction: fonctionDe(fonction) });
@@ -978,11 +978,11 @@
     if (doublons.length) erreurs.push(`noms en double dans la liste : ${[...new Set(doublons)].join(", ")}`);
     $("eq-import-bilan").innerHTML = `<ul class="journal">
       <li>${ajouts.length} agent(s) à ajouter${ajouts.length ? ` : ${ajouts.map((ligneLue) => esc(ligneLue.nom)).join(", ")}` : ""}</li>
-      <li>${majs.length} agent(s) déjà présent(s), mis à jour${majs.length ? ` : ${majs.map((maj) => esc(maj.a.nom)).join(", ")}` : ""}</li>
+      <li>${majs.length} agent(s) déjà présent(s), mis à jour${majs.length ? ` : ${majs.map((miseAJour) => esc(miseAJour.a.nom)).join(", ")}` : ""}</li>
       ${erreurs.map((erreur) => `<li class="err">${esc(erreur)}</li>`).join("")}</ul>`;
     $("eq-importer").disabled = !!erreurs.length || !(ajouts.length + majs.length);
     if (!importer || erreurs.length) return;
-    const acts = [
+    const actions = [
       ...ajouts.map((ligneLue) => ["AddRecord", table(), null, champs({ ...ligneLue, actif: true })]),
       ...majs.map(({ a: agent, x: ligneLue }) => [
         "UpdateRecord",
@@ -999,7 +999,7 @@
       ]),
     ];
     try {
-      await Donnees.ecrire(acts);
+      await Donnees.ecrire(actions);
       await charger();
       dessiner();
       dire(
