@@ -11,10 +11,10 @@
    ===================================================================== */
 (function () {
   "use strict";
-  const R = window.Repartition;
+  const repartition = window.Repartition;
   const { esc, $ } = Outils;
-  const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
-  const pc = (a, b) => (b ? `${Math.round((100 * a) / b)} %` : "—");
+  const formaterNombre = (nombre) => Number(nombre || 0).toLocaleString("fr-FR");
+  const pourcentage = (partie, total) => (total ? `${Math.round((100 * partie) / total)} %` : "—");
   const MAX_LISTE = 200;
   const RELANCE_DEFAUT = {
     objet: "Relance — {campagne} : {nom}",
@@ -34,98 +34,104 @@
     config = await Socle.lireConfig();
     general = Socle.general(config);
     meta = await Socle.lireMeta();
-    formulaires = await R.lireFormulairesPublies(general);
-    groupes = R.groupesLiens(meta, config, general, formulaires);
+    formulaires = await repartition.lireFormulairesPublies(general);
+    groupes = repartition.groupesLiens(meta, config, general, formulaires);
     cacheRef.clear();
     cacheRep = null;
   }
   async function referentiel(table) {
     if (cacheRef.has(table)) return cacheRef.get(table);
-    const t = await Donnees.lire(table);
-    const ref = await R.lireReferentiel({ ...general, referentiel: table }, config).catch(() => ({ roles: {} }));
+    const donneesTable = await Donnees.lire(table);
+    const ref = await repartition
+      .lireReferentiel({ ...general, referentiel: table }, config)
+      .catch(() => ({ roles: {} }));
     const roles = (ref && ref.roles) || {},
-      c = (role, d) => roles[role] || (t[d] ? d : null);
-    const x = {
-      t,
+      colonneDuRole = (role, identifiantParDefaut) =>
+        roles[role] || (donneesTable[identifiantParDefaut] ? identifiantParDefaut : null);
+    const lecture = {
+      t: donneesTable,
       cols: {
-        nom: c("Nom", "Nom"),
-        uai: c("UAI", "UAI"),
-        commune: c("Commune", "Commune"),
-        mail: c("Mail", "Mail"),
-        aca: c("Academie", "Academie"),
-        dep: c("Departement", "Departement"),
+        nom: colonneDuRole("Nom", "Nom"),
+        uai: colonneDuRole("UAI", "UAI"),
+        commune: colonneDuRole("Commune", "Commune"),
+        mail: colonneDuRole("Mail", "Mail"),
+        aca: colonneDuRole("Academie", "Academie"),
+        dep: colonneDuRole("Departement", "Departement"),
       },
     };
-    cacheRef.set(table, x);
-    return x;
+    cacheRef.set(table, lecture);
+    return lecture;
   }
   // Saisies (date de saisie, à défaut date des faits) de chaque établissement, toutes tables de réponses du référentiel
   async function reponses(table) {
     cacheRep = cacheRep || new Map();
     if (cacheRep.has(table)) return cacheRep.get(table);
-    const m = new Map(),
-      g = groupes.find((x) => x.table === table),
+    const datesParEtablissement = new Map(),
+      groupe = groupes.find((candidat) => candidat.table === table),
       lues = new Set();
-    for (const f of g ? g.formulaires : []) {
-      if (lues.has(f.table)) continue; // plusieurs formulaires sur une même table : lue une fois
-      lues.add(f.table);
-      let t;
+    for (const formulaire of groupe ? groupe.formulaires : []) {
+      if (lues.has(formulaire.table)) continue; // plusieurs formulaires sur une même table : lue une fois
+      lues.add(formulaire.table);
+      let donneesTable;
       try {
-        t = await Donnees.lire(f.table);
+        donneesTable = await Donnees.lire(formulaire.table);
       } catch (_) {
         continue;
       }
       const assoc =
-        f.table === general.reponses ? (config && config.valeurs.roles && config.valeurs.roles.reponses) || {} : {};
-      const rr = Socle.associerColonnes(
+        formulaire.table === general.reponses
+          ? (config && config.valeurs.roles && config.valeurs.roles.reponses) || {}
+          : {};
+      const colonnesAssociees = Socle.associerColonnes(
         "reponses",
-        meta[f.table],
-        { reponses: f.table, referentiel: table },
+        meta[formulaire.table],
+        { reponses: formulaire.table, referentiel: table },
         assoc,
         {},
       );
-      const cree = rr.Cree_le && rr.Cree_le.col,
-        faits = rr.Date_faits && rr.Date_faits.col,
-        ce = f.colEtab;
-      if (!ce || !t[ce]) continue;
-      t.id.forEach((_, i) => {
-        const e = t[ce][i],
-          s = (cree && t[cree][i]) || (faits && t[faits][i]);
-        if (!e || s == null || s === "") return;
-        if (!m.has(e)) m.set(e, []);
-        m.get(e).push(Number(s));
+      const cree = colonnesAssociees.Cree_le && colonnesAssociees.Cree_le.col,
+        faits = colonnesAssociees.Date_faits && colonnesAssociees.Date_faits.col,
+        colonneEtablissement = formulaire.colEtab;
+      if (!colonneEtablissement || !donneesTable[colonneEtablissement]) continue;
+      donneesTable.id.forEach((_, i) => {
+        const etablissementId = donneesTable[colonneEtablissement][i],
+          dateSaisie = (cree && donneesTable[cree][i]) || (faits && donneesTable[faits][i]);
+        if (!etablissementId || dateSaisie == null || dateSaisie === "") return;
+        if (!datesParEtablissement.has(etablissementId)) datesParEtablissement.set(etablissementId, []);
+        datesParEtablissement.get(etablissementId).push(Number(dateSaisie));
       });
     }
-    cacheRep.set(table, m);
-    return m;
+    cacheRep.set(table, datesParEtablissement);
+    return datesParEtablissement;
   }
-  const lisible = (v) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && v[0] === "C");
+  const lisible = (valeur) =>
+    valeur !== null && valeur !== undefined && valeur !== "" && !(Array.isArray(valeur) && valeur[0] === "C");
 
   // Établissements visés et état de réponse : { vises: [{ i, id, repondu, derniere }], ref }
-  async function etat(c, jour) {
-    const ref = await referentiel(c.referentiel),
-      rep = await reponses(c.referentiel),
-      { t, cols } = ref;
+  async function etat(campagne, jour) {
+    const ref = await referentiel(campagne.referentiel),
+      rep = await reponses(campagne.referentiel),
+      { t: donneesTable, cols } = ref;
     const besoin = [
-      ...new Set([...Object.keys(c.crit || {}), cols.nom, cols.uai, cols.commune, cols.mail].filter(Boolean)),
+      ...new Set([...Object.keys(campagne.crit || {}), cols.nom, cols.uai, cols.commune, cols.mail].filter(Boolean)),
     ];
     const vises = [];
-    t.id.forEach((id, i) => {
+    donneesTable.id.forEach((id, i) => {
       const ligne = {};
       besoin.forEach((k) => {
-        ligne[k] = t[k] ? t[k][i] : null;
+        ligne[k] = donneesTable[k] ? donneesTable[k][i] : null;
       });
-      if (!Socle.campagneVise(c, ligne, cols)) return;
-      const saisies = (rep.get(id) || []).filter((s) => Socle.reponseCompte(c, s, jour));
+      if (!Socle.campagneVise(campagne, ligne, cols)) return;
+      const saisies = (rep.get(id) || []).filter((saisie) => Socle.reponseCompte(campagne, saisie, jour));
       vises.push({ i, id, repondu: saisies.length > 0, derniere: saisies.length ? Math.max(...saisies) : null });
     });
     return { vises, ref };
   }
 
   /* ---------- Rendu ---------- */
-  const dateFr = (s) =>
-    s
-      ? Outils.dates.dateHeure(s, {
+  const dateFr = (secondes) =>
+    secondes
+      ? Outils.dates.dateHeure(secondes, {
           day: "2-digit",
           month: "2-digit",
           year: "numeric",
@@ -134,19 +140,19 @@
         })
       : "";
   const jourFr = (j) => (j ? j.split("-").reverse().join("/") : "");
-  const critTexte = (c) => {
-    const l = Object.entries(c.crit || {})
-      .filter(([, v]) => v && v.length)
-      .map(([k, v]) => `${(c.libelles && c.libelles[k]) || k} : ${v.join(", ")}`);
-    if (c.recherche) l.push(`recherche « ${c.recherche} »`);
-    if (c.avecMail) l.push("avec une adresse");
-    return l.length ? l.join(" · ") : "tous les établissements du référentiel";
+  const critTexte = (campagne) => {
+    const morceaux = Object.entries(campagne.crit || {})
+      .filter(([, valeurs]) => valeurs && valeurs.length)
+      .map(([k, valeurs]) => `${(campagne.libelles && campagne.libelles[k]) || k} : ${valeurs.join(", ")}`);
+    if (campagne.recherche) morceaux.push(`recherche « ${campagne.recherche} »`);
+    if (campagne.avecMail) morceaux.push("avec une adresse");
+    return morceaux.length ? morceaux.join(" · ") : "tous les établissements du référentiel";
   };
-  function joursCampagne(c) {
+  function joursCampagne(campagne) {
     const out = [],
-      fin = c.close && c.fin ? c.fin : Date.now() / 1000;
-    for (let s = c.debut || fin; s <= fin + 1; s += 86400) {
-      const j = Socle.jourParis(s);
+      fin = campagne.close && campagne.fin ? campagne.fin : Date.now() / 1000;
+    for (let instant = campagne.debut || fin; instant <= fin + 1; instant += 86400) {
+      const j = Socle.jourParis(instant);
       if (!out.includes(j)) out.push(j);
     }
     const auj = Socle.jourParis(fin);
@@ -162,12 +168,12 @@
     }
     const liste = Socle.campagnes(config);
     const blocs = [];
-    for (const c of liste) {
+    for (const campagne of liste) {
       try {
-        blocs.push(await carteCampagne(c));
-      } catch (e) {
+        blocs.push(await carteCampagne(campagne));
+      } catch (erreur) {
         blocs.push(
-          `<div class="cp-campagne"><h3>${esc(c.nom)}</h3><p class="avert">Suivi impossible : ${esc(e.message || e)}</p></div>`,
+          `<div class="cp-campagne"><h3>${esc(campagne.nom)}</h3><p class="avert">Suivi impossible : ${esc(erreur.message || erreur)}</p></div>`,
         );
       }
     }
@@ -181,93 +187,100 @@
   }
 
   function formulaireProjet() {
-    const p = projet;
+    const nouvelleCampagne = projet;
     return `<div class="cp-campagne" id="cp-projet"><h3>Nouvelle campagne</h3>
-      <p class="aide"><strong>${nf(p.n)}</strong> établissement(s) de ${esc(p.referentiel)} : ${esc(critTexte(p))}.</p>
+      <p class="aide"><strong>${formaterNombre(nouvelleCampagne.n)}</strong> établissement(s) de ${esc(nouvelleCampagne.referentiel)} : ${esc(critTexte(nouvelleCampagne))}.</p>
       <div class="grille">
-        <label class="champ"><span>Nom de la campagne</span><input type="text" id="cp-nom" value="${esc(p.nom)}"></label>
+        <label class="champ"><span>Nom de la campagne</span><input type="text" id="cp-nom" value="${esc(nouvelleCampagne.nom)}"></label>
         <label class="champ"><span>Réponse attendue</span><select id="cp-mode">${Object.entries(Socle.MODES_CAMPAGNE)
-          .map(([k, v]) => `<option value="${k}"${k === p.mode ? " selected" : ""}>${esc(v)}</option>`)
+          .map(
+            ([k, libelle]) =>
+              `<option value="${k}"${k === nouvelleCampagne.mode ? " selected" : ""}>${esc(libelle)}</option>`,
+          )
           .join("")}</select>
           <small>« Chaque jour » : le suivi repart de zéro chaque matin (un dossier par jour).</small></label>
-        <label class="champ"><span>Fin (facultatif)</span><input type="date" id="cp-fin" value="${esc(p.fin || "")}"><small>Sans date : jusqu'à la clôture.</small></label>
+        <label class="champ"><span>Fin (facultatif)</span><input type="date" id="cp-fin" value="${esc(nouvelleCampagne.fin || "")}"><small>Sans date : jusqu'à la clôture.</small></label>
       </div>
       <details><summary><strong>Message de relance</strong> <small>(repères : {nom}, {uai}, {commune}, {lien}, {campagne}, {situation})</small></summary>
-        <label class="champ"><span>Objet</span><input type="text" id="cp-objet" value="${esc(p.message.objet)}"></label>
-        <label class="champ"><span>Texte</span><textarea id="cp-corps" rows="8">${esc(p.message.corps)}</textarea></label></details>
+        <label class="champ"><span>Objet</span><input type="text" id="cp-objet" value="${esc(nouvelleCampagne.message.objet)}"></label>
+        <label class="champ"><span>Texte</span><textarea id="cp-corps" rows="8">${esc(nouvelleCampagne.message.corps)}</textarea></label></details>
       <div class="boutons"><button class="primaire" data-cp="lancer">Lancer la campagne</button><button class="secondaire" data-cp="annuler">Annuler</button></div></div>`;
   }
 
-  async function carteCampagne(c) {
-    const quot = c.mode === "quotidienne",
-      js = quot ? joursCampagne(c) : [],
-      jour = quot ? (jours[c.id] && js.includes(jours[c.id]) ? jours[c.id] : js[0]) : null;
-    const { vises, ref } = await etat(c, jour),
-      { t, cols } = ref;
-    const n = vises.length,
-      ok = vises.filter((v) => v.repondu).length,
-      sans = vises.filter((v) => !v.repondu);
-    const avecLien = sans.filter((v) => lisible((t[R.LIEN.lien] || [])[v.i])).length;
-    const enCours = Socle.campagneEnCours(c);
+  async function carteCampagne(campagne) {
+    const quot = campagne.mode === "quotidienne",
+      joursSuivis = quot ? joursCampagne(campagne) : [],
+      jour = quot
+        ? jours[campagne.id] && joursSuivis.includes(jours[campagne.id])
+          ? jours[campagne.id]
+          : joursSuivis[0]
+        : null;
+    const { vises, ref } = await etat(campagne, jour),
+      { t: donneesTable, cols } = ref;
+    const nombreVises = vises.length,
+      nombreRepondus = vises.filter((vise) => vise.repondu).length,
+      sans = vises.filter((vise) => !vise.repondu);
+    const avecLien = sans.filter((vise) => lisible((donneesTable[repartition.LIEN.lien] || [])[vise.i])).length;
+    const enCours = Socle.campagneEnCours(campagne);
     // ventilation par académie ou par département
-    const dep = !!parDep[c.id] && cols.dep,
+    const dep = !!parDep[campagne.id] && cols.dep,
       cle = dep ? cols.dep : cols.aca,
       groupesV = new Map();
-    vises.forEach((v) => {
-      const k = (cle && t[cle][v.i]) || "(non renseigné)";
-      const g = groupesV.get(k) || { n: 0, ok: 0 };
-      g.n++;
-      if (v.repondu) g.ok++;
-      groupesV.set(k, g);
+    vises.forEach((vise) => {
+      const k = (cle && donneesTable[cle][vise.i]) || "(non renseigné)";
+      const groupe = groupesV.get(k) || { n: 0, ok: 0 };
+      groupe.n++;
+      if (vise.repondu) groupe.ok++;
+      groupesV.set(k, groupe);
     });
     const ligneG = ([
       k,
-      g,
-    ]) => `<tr><td>${esc(k)}</td><td class="va-n">${nf(g.n)}</td><td class="va-n">${nf(g.ok)}</td><td class="va-n">${nf(g.n - g.ok)}</td>
-      <td style="min-width:120px"><div class="cp-barre" title="${pc(g.ok, g.n)}"><span style="width:${g.n ? Math.round((100 * g.ok) / g.n) : 0}%"></span></div></td><td class="va-n">${pc(g.ok, g.n)}</td></tr>`;
-    const val = (k, i) => (k && t[k] ? String(t[k][i] ?? "") : "");
-    return `<div class="cp-campagne" data-id="${esc(c.id)}">
-      <div class="cp-tete"><h3>${esc(c.nom)}</h3><span class="pastille ${enCours ? "ok" : ""}">${enCours ? "en cours" : c.close ? "close" : "terminée"}</span>
-        <span class="pastille reco">${esc(Socle.MODES_CAMPAGNE[c.mode] || c.mode)}</span>
-        <span class="aide">lancée le ${dateFr(c.debut)}${c.fin ? ` · fin le ${jourFr(Socle.jourParis(c.fin))}` : ""}</span></div>
-      <p class="aide">${esc(c.referentiel)} : ${esc(critTexte(c))}.</p>
-      ${quot ? `<label class="champ" style="max-width:260px"><span>Jour suivi</span><select data-jour="${esc(c.id)}">${js.map((j) => `<option value="${j}"${j === jour ? " selected" : ""}>${jourFr(j)}${j === Socle.jourParis(Date.now() / 1000) ? " (aujourd'hui)" : ""}</option>`).join("")}</select></label>` : ""}
-      <p><strong>${nf(ok)}</strong> réponse(s) sur <strong>${nf(n)}</strong> établissement(s) visé(s) — ${pc(ok, n)}${quot ? ` le ${jourFr(jour)}` : ""}.</p>
-      <div class="cp-barre" style="max-width:420px"><span style="width:${n ? Math.round((100 * ok) / n) : 0}%"></span></div>
-      <table class="va-table"><thead><tr><th>${dep ? "Département" : "Académie"} <button type="button" class="lien-btn" data-dep="${esc(c.id)}">${dep ? "par académie" : cols.dep ? "par département" : ""}</button></th>
+      groupe,
+    ]) => `<tr><td>${esc(k)}</td><td class="va-n">${formaterNombre(groupe.n)}</td><td class="va-n">${formaterNombre(groupe.ok)}</td><td class="va-n">${formaterNombre(groupe.n - groupe.ok)}</td>
+      <td style="min-width:120px"><div class="cp-barre" title="${pourcentage(groupe.ok, groupe.n)}"><span style="width:${groupe.n ? Math.round((100 * groupe.ok) / groupe.n) : 0}%"></span></div></td><td class="va-n">${pourcentage(groupe.ok, groupe.n)}</td></tr>`;
+    const val = (k, i) => (k && donneesTable[k] ? String(donneesTable[k][i] ?? "") : "");
+    return `<div class="cp-campagne" data-id="${esc(campagne.id)}">
+      <div class="cp-tete"><h3>${esc(campagne.nom)}</h3><span class="pastille ${enCours ? "ok" : ""}">${enCours ? "en cours" : campagne.close ? "close" : "terminée"}</span>
+        <span class="pastille reco">${esc(Socle.MODES_CAMPAGNE[campagne.mode] || campagne.mode)}</span>
+        <span class="aide">lancée le ${dateFr(campagne.debut)}${campagne.fin ? ` · fin le ${jourFr(Socle.jourParis(campagne.fin))}` : ""}</span></div>
+      <p class="aide">${esc(campagne.referentiel)} : ${esc(critTexte(campagne))}.</p>
+      ${quot ? `<label class="champ" style="max-width:260px"><span>Jour suivi</span><select data-jour="${esc(campagne.id)}">${joursSuivis.map((j) => `<option value="${j}"${j === jour ? " selected" : ""}>${jourFr(j)}${j === Socle.jourParis(Date.now() / 1000) ? " (aujourd'hui)" : ""}</option>`).join("")}</select></label>` : ""}
+      <p><strong>${formaterNombre(nombreRepondus)}</strong> réponse(s) sur <strong>${formaterNombre(nombreVises)}</strong> établissement(s) visé(s) — ${pourcentage(nombreRepondus, nombreVises)}${quot ? ` le ${jourFr(jour)}` : ""}.</p>
+      <div class="cp-barre" style="max-width:420px"><span style="width:${nombreVises ? Math.round((100 * nombreRepondus) / nombreVises) : 0}%"></span></div>
+      <table class="va-table"><thead><tr><th>${dep ? "Département" : "Académie"} <button type="button" class="lien-btn" data-dep="${esc(campagne.id)}">${dep ? "par académie" : cols.dep ? "par département" : ""}</button></th>
         <th class="va-n">Visés</th><th class="va-n">Répondu</th><th class="va-n">Sans réponse</th><th></th><th class="va-n">Taux</th></tr></thead>
         <tbody>${[...groupesV.entries()]
-          .sort((a, b) => a[0].localeCompare(b[0], "fr"))
+          .sort((entreeA, entreeB) => entreeA[0].localeCompare(entreeB[0], "fr"))
           .map(ligneG)
           .join("")}</tbody></table>
-      <details${sans.length && sans.length <= 30 ? " open" : ""}><summary><strong>Sans réponse (${nf(sans.length)})</strong></summary>
+      <details${sans.length && sans.length <= 30 ? " open" : ""}><summary><strong>Sans réponse (${formaterNombre(sans.length)})</strong></summary>
         ${
           sans.length
             ? `<table class="va-table"><thead><tr><th>Établissement</th><th>UAI</th><th>Commune</th><th>Adresse</th></tr></thead><tbody>
           ${sans
             .slice(0, MAX_LISTE)
             .map(
-              (v) =>
-                `<tr><td>${esc(val(cols.nom, v.i))}</td><td>${esc(val(cols.uai, v.i))}</td><td>${esc(val(cols.commune, v.i))}</td><td>${val(cols.mail, v.i) ? esc(val(cols.mail, v.i)) : `<span class="pastille manque">sans adresse</span>`}</td></tr>`,
+              (vise) =>
+                `<tr><td>${esc(val(cols.nom, vise.i))}</td><td>${esc(val(cols.uai, vise.i))}</td><td>${esc(val(cols.commune, vise.i))}</td><td>${val(cols.mail, vise.i) ? esc(val(cols.mail, vise.i)) : `<span class="pastille manque">sans adresse</span>`}</td></tr>`,
             )
             .join("")}</tbody></table>
-          ${sans.length > MAX_LISTE ? `<p class="aide">${MAX_LISTE} premiers affichés ; le fichier de relance contient les ${nf(avecLien)} qui ont un lien.</p>` : ""}`
+          ${sans.length > MAX_LISTE ? `<p class="aide">${MAX_LISTE} premiers affichés ; le fichier de relance contient les ${formaterNombre(avecLien)} qui ont un lien.</p>` : ""}`
             : `<p class="vide">Tous les établissements visés ont répondu.</p>`
         }</details>
       <div class="boutons">
-        <button class="primaire" data-cp="relance" data-id="${esc(c.id)}"${avecLien ? "" : " disabled"}>Fichier CSV de relance (${nf(avecLien)})</button>
-        <button class="secondaire" data-cp="${c.close ? "rouvrir" : "clore"}" data-id="${esc(c.id)}">${c.close ? "Rouvrir" : "Clore la campagne"}</button>
-        <button class="secondaire" data-cp="supprimer" data-id="${esc(c.id)}">Supprimer</button>
-        ${sans.length - avecLien > 0 ? `<span class="aide">${nf(sans.length - avecLien)} sans lien (clé manquante) : ils ne sont pas dans le fichier.</span>` : ""}
+        <button class="primaire" data-cp="relance" data-id="${esc(campagne.id)}"${avecLien ? "" : " disabled"}>Fichier CSV de relance (${formaterNombre(avecLien)})</button>
+        <button class="secondaire" data-cp="${campagne.close ? "rouvrir" : "clore"}" data-id="${esc(campagne.id)}">${campagne.close ? "Rouvrir" : "Clore la campagne"}</button>
+        <button class="secondaire" data-cp="supprimer" data-id="${esc(campagne.id)}">Supprimer</button>
+        ${sans.length - avecLien > 0 ? `<span class="aide">${formaterNombre(sans.length - avecLien)} sans lien (clé manquante) : ils ne sont pas dans le fichier.</span>` : ""}
       </div></div>`;
   }
 
   /* ---------- Écritures ---------- */
-  const dire = (t, err) => {
-    const st = $("cp-statut");
-    if (st) {
-      st.textContent = t;
-      st.className = `statut${err ? " err" : " ok"}`;
+  const dire = (texte, err) => {
+    const zone = $("cp-statut");
+    if (zone) {
+      zone.textContent = texte;
+      zone.className = `statut${err ? " err" : " ok"}`;
     }
   };
   async function ecrire(liste) {
@@ -275,19 +288,21 @@
     config = await Socle.lireConfig();
   }
   function preparer(sel) {
-    const d = new Date();
+    const maintenant = new Date();
     projet = {
       ...sel,
-      nom: sel.nom || `Sollicitation du ${Outils.dates.date(d)}${general.situation ? ` — ${general.situation}` : ""}`,
+      nom:
+        sel.nom ||
+        `Sollicitation du ${Outils.dates.date(maintenant)}${general.situation ? ` — ${general.situation}` : ""}`,
       mode: sel.mode || "une",
       fin: sel.fin || "",
       message: { ...RELANCE_DEFAUT },
     };
     dessiner().then(() => {
-      const p = $("cp-projet");
-      if (p) p.scrollIntoView({ block: "start", behavior: "smooth" });
-      const n = $("cp-nom");
-      if (n) n.focus({ preventScroll: true });
+      const bloc = $("cp-projet");
+      if (bloc) bloc.scrollIntoView({ block: "start", behavior: "smooth" });
+      const champNom = $("cp-nom");
+      if (champNom) champNom.focus({ preventScroll: true });
     });
   }
   async function lancer() {
@@ -297,7 +312,7 @@
       return;
     }
     const fin = $("cp-fin").value ? Date.parse(`${$("cp-fin").value}T23:59:59`) / 1000 : null;
-    const c = {
+    const campagne = {
       id: `c${Date.now().toString(36)}`,
       nom,
       referentiel: projet.referentiel,
@@ -312,113 +327,115 @@
       message: { objet: $("cp-objet").value, corps: $("cp-corps").value },
     };
     try {
-      await ecrire([c, ...Socle.campagnes(config)]);
+      await ecrire([campagne, ...Socle.campagnes(config)]);
       projet = null;
       await dessiner();
       dire(`Campagne « ${nom} » lancée. Envoyez le message aux établissements depuis le publipostage.`);
-    } catch (e) {
-      dire(`Échec : ${e.message || e}`, true);
+    } catch (erreur) {
+      dire(`Échec : ${erreur.message || erreur}`, true);
     }
   }
-  async function modifier(id, fn) {
+  async function modifier(id, transformation) {
     const liste = Socle.campagnes(config)
-      .map((c) => (c.id === id ? fn({ ...c }) : c))
+      .map((campagne) => (campagne.id === id ? transformation({ ...campagne }) : campagne))
       .filter(Boolean);
     try {
       await ecrire(liste);
       await dessiner();
-    } catch (e) {
-      dire(`Échec : ${e.message || e}`, true);
+    } catch (erreur) {
+      dire(`Échec : ${erreur.message || erreur}`, true);
     }
   }
   async function relance(id) {
-    const c = Socle.campagnes(config).find((x) => x.id === id);
-    if (!c) return;
-    const quot = c.mode === "quotidienne",
-      jour = quot ? jours[c.id] || joursCampagne(c)[0] : null;
-    const { vises, ref } = await etat(c, jour),
-      { t, cols } = ref;
-    const val = (k, i) => (k && t[k] ? String(t[k][i] ?? "") : ""),
-      lien = (i) => (lisible((t[R.LIEN.lien] || [])[i]) ? String(t[R.LIEN.lien][i]) : "");
-    const remplir = (m, i) =>
-      String(m || "").replace(/\{(nom|uai|commune|lien|situation|campagne)\}/g, (_, k) =>
+    const campagne = Socle.campagnes(config).find((candidate) => candidate.id === id);
+    if (!campagne) return;
+    const quot = campagne.mode === "quotidienne",
+      jour = quot ? jours[campagne.id] || joursCampagne(campagne)[0] : null;
+    const { vises, ref } = await etat(campagne, jour),
+      { t: donneesTable, cols } = ref;
+    const val = (k, i) => (k && donneesTable[k] ? String(donneesTable[k][i] ?? "") : ""),
+      lien = (i) =>
+        lisible((donneesTable[repartition.LIEN.lien] || [])[i]) ? String(donneesTable[repartition.LIEN.lien][i]) : "";
+    const remplir = (modele, i) =>
+      String(modele || "").replace(/\{(nom|uai|commune|lien|situation|campagne)\}/g, (_, k) =>
         k === "lien"
           ? lien(i)
           : k === "situation"
             ? general.situation || ""
             : k === "campagne"
-              ? c.nom
+              ? campagne.nom
               : val(cols[k], i),
       );
-    const q = (v) => {
-      const s = String(v ?? "");
-      return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    const echapper = (valeur) => {
+      const chaine = String(valeur ?? "");
+      return /[";\n\r]/.test(chaine) ? `"${chaine.replace(/"/g, '""')}"` : chaine;
     };
-    const msg = c.message || RELANCE_DEFAUT,
-      lignes = vises.filter((v) => !v.repondu && lien(v.i));
+    const msg = campagne.message || RELANCE_DEFAUT,
+      lignes = vises.filter((vise) => !vise.repondu && lien(vise.i));
     const texte =
       "﻿" +
       [
         ["UAI", "Nom", "Commune", "Mail", "Lien", "Objet", "Message"].join(";"),
-        ...lignes.map((v) =>
+        ...lignes.map((vise) =>
           [
-            val(cols.uai, v.i),
-            val(cols.nom, v.i),
-            val(cols.commune, v.i),
-            val(cols.mail, v.i),
-            lien(v.i),
-            remplir(msg.objet, v.i),
-            remplir(msg.corps, v.i),
+            val(cols.uai, vise.i),
+            val(cols.nom, vise.i),
+            val(cols.commune, vise.i),
+            val(cols.mail, vise.i),
+            lien(vise.i),
+            remplir(msg.objet, vise.i),
+            remplir(msg.corps, vise.i),
           ]
-            .map(q)
+            .map(echapper)
             .join(";"),
         ),
       ].join("\r\n") +
       "\r\n";
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([texte], { type: "text/csv;charset=utf-8" }));
-    a.download = `relance-${Socle.normaliser(c.nom).slice(0, 40)}-${quot ? jour : Socle.jourParis(Date.now() / 1000)}.csv`;
-    document.body.appendChild(a);
-    a.click();
+    const ancre = document.createElement("a");
+    ancre.href = URL.createObjectURL(new Blob([texte], { type: "text/csv;charset=utf-8" }));
+    ancre.download = `relance-${Socle.normaliser(campagne.nom).slice(0, 40)}-${quot ? jour : Socle.jourParis(Date.now() / 1000)}.csv`;
+    document.body.appendChild(ancre);
+    ancre.click();
     setTimeout(() => {
-      URL.revokeObjectURL(a.href);
-      a.remove();
+      URL.revokeObjectURL(ancre.href);
+      ancre.remove();
     }, 1500);
-    dire(`${nf(lignes.length)} établissement(s) dans le fichier de relance.`);
+    dire(`${formaterNombre(lignes.length)} établissement(s) dans le fichier de relance.`);
   }
 
   function lier() {
-    racine.querySelectorAll("[data-cp]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const a = b.dataset.cp,
-          id = b.dataset.id;
-        if (a === "lancer") lancer();
-        else if (a === "annuler") {
+    racine.querySelectorAll("[data-cp]").forEach((bouton) =>
+      bouton.addEventListener("click", () => {
+        const action = bouton.dataset.cp,
+          id = bouton.dataset.id;
+        if (action === "lancer") lancer();
+        else if (action === "annuler") {
           projet = null;
           dessiner();
-        } else if (a === "relance") relance(id).catch((e) => dire(`Échec : ${e.message || e}`, true));
-        else if (a === "clore")
-          modifier(id, (c) => ({
-            ...c,
+        } else if (action === "relance")
+          relance(id).catch((erreur) => dire(`Échec : ${erreur.message || erreur}`, true));
+        else if (action === "clore")
+          modifier(id, (campagne) => ({
+            ...campagne,
             close: true,
-            fin: c.fin && c.fin < Date.now() / 1000 ? c.fin : Math.floor(Date.now() / 1000),
+            fin: campagne.fin && campagne.fin < Date.now() / 1000 ? campagne.fin : Math.floor(Date.now() / 1000),
           }));
-        else if (a === "rouvrir") modifier(id, (c) => ({ ...c, close: false, fin: null }));
-        else if (a === "supprimer") {
+        else if (action === "rouvrir") modifier(id, (campagne) => ({ ...campagne, close: false, fin: null }));
+        else if (action === "supprimer") {
           if (confirm("Supprimer cette campagne ? Les signalements reçus ne sont pas touchés."))
             modifier(id, () => null);
         }
       }),
     );
-    racine.querySelectorAll("[data-jour]").forEach((s) =>
-      s.addEventListener("change", () => {
-        jours[s.dataset.jour] = s.value;
+    racine.querySelectorAll("[data-jour]").forEach((menu) =>
+      menu.addEventListener("change", () => {
+        jours[menu.dataset.jour] = menu.value;
         dessiner();
       }),
     );
-    racine.querySelectorAll("[data-dep]").forEach((b) =>
-      b.addEventListener("click", () => {
-        parDep[b.dataset.dep] = !parDep[b.dataset.dep];
+    racine.querySelectorAll("[data-dep]").forEach((bouton) =>
+      bouton.addEventListener("click", () => {
+        parDep[bouton.dataset.dep] = !parDep[bouton.dataset.dep];
         dessiner();
       }),
     );
@@ -430,14 +447,14 @@
     try {
       await charger();
       await dessiner();
-    } catch (e) {
-      racine.innerHTML = `<section class="carte"><h2>Campagnes</h2><p class="avert">Lecture impossible : ${esc(e.message || e)}</p></section>`;
+    } catch (erreur) {
+      racine.innerHTML = `<section class="carte"><h2>Campagnes</h2><p class="avert">Lecture impossible : ${esc(erreur.message || erreur)}</p></section>`;
     }
   }
   // Depuis un autre onglet (Veille) : ouvre l'onglet Établissements et prépare la campagne sur la sélection donnée
   async function preparerDepuis(sel) {
-    const b = document.querySelector('nav button[data-onglet="liens"]');
-    if (b) b.click();
+    const boutonLiens = document.querySelector('nav button[data-onglet="liens"]');
+    if (boutonLiens) boutonLiens.click();
     await afficher();
     preparer(sel);
   }
