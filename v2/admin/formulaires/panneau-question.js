@@ -7,12 +7,13 @@
    demarrage.js branche les événements et publie l'onglet. */
 /* Définit, Utilise : calculés d'après le code (outils de relecture), à refaire après une modification.
    Définit : formulePiecesJointes, majCopieLiens, adapterPiecesJointes, dessinerPanneau, brancherEvenementsPanneau,
-     dessinerPanneauBase, optionsParties, ajouterPartie, panneauPartie, panneauCommun, panneauDecor, majBloc,
+     dessinerPanneauBase, optionsParties, ajouterPartie, ajouterPartieReservee,
+     panneauPartieReservee, panneauPartie, panneauCommun, panneauDecor, majBloc,
      compterReponses, dessinerChoix, texteSur, modifierOptions, renommerChoix, changerTypeNombre, dessinerCondition,
      dessinerCouleur, reglagesSousColonne, descriptionSousColonne, dessinerSousColonnes, supprimerColonne,
      panneauFormule.
    Utilise :
-     fondations : $, COULEURS, PARTIES_DEFAUT, ROLES, copie, esc, estVideValeur, etatFormulaires, identifiant,
+     fondations : $, COULEURS, ECHELONS_RESERVES, PARTIES_DEFAUT, PARTIE_RESERVEE, ROLES, copie, esc, estVideValeur, etatFormulaires, identifiant,
        lisible, message, normaliser, typeBase.
      donnees : actions, ajouterColonne, colonnesDe, creerColonne, ecrireStructure, lireMeta, lireValeursColonne,
        modifierColonne, modifierLigneFormulaire, renommerLibelleColonne, retirerColonneDeTable.
@@ -362,7 +363,7 @@ const optionsParties = (partieChoisie) =>
   parties()
     .map(
       (partie) =>
-        `<option value="${esc(partie.id)}"${(partieChoisie || "q") === partie.id ? " selected" : ""}>${esc(partie.nom)}${partie.role === "q" ? "" : " (visa)"}</option>`,
+        `<option value="${esc(partie.id)}"${(partieChoisie || "q") === partie.id ? " selected" : ""}>${esc(partie.nom)}${partie.role === "q" ? "" : partie.role === "r" ? " (réservé)" : " (visa)"}</option>`,
     )
     .join("");
 function ajouterPartie() {
@@ -378,7 +379,57 @@ function ajouterPartie() {
   dessinerApercu();
   dessinerPanneau();
 }
+// Partie réservée aux services : une seule par formulaire, placée après les visas
+function ajouterPartieReservee() {
+  const listeParties =
+    etatFormulaires.courant.conf.parties || (etatFormulaires.courant.conf.parties = copie(PARTIES_DEFAUT));
+  if (listeParties.some((partie) => partie.role === "r")) return;
+  listeParties.push(copie(PARTIE_RESERVEE));
+  etatFormulaires.choisi = "partie:r";
+  sauver();
+  dessinerApercu();
+  dessinerPanneau();
+}
+function panneauPartieReservee(partie) {
+  const panneau = $("panneau"),
+    nombreBlocs = blocs().filter((bloc) => (bloc.section || "q") === partie.id).length,
+    echelons = Array.isArray(partie.echelons) ? partie.echelons : [];
+  panneau.innerHTML = `<h2>Partie : ${esc(partie.nom)}</h2><p class="sous">${esc(ROLES.r)} · ${nombreBlocs} bloc${nombreBlocs > 1 ? "s" : ""}</p>
+  <label class="l" for="pp-nom">Nom</label><input type="text" id="pp-nom" value="${esc(partie.nom)}">
+  <p class="note">Questions que seuls les services renseignent, dans l'onglet « Compléments » du widget de saisie. L'établissement ne les voit jamais, ni dans son formulaire ni dans Grist (règles d'accès).
+    Les réponses portent sur la dernière version du dossier et sont reprises dans les versions suivantes, y compris quand l'établissement publie un suivi.</p>
+  <div class="groupe"><div class="t">Qui les renseigne</div>
+    ${ECHELONS_RESERVES.map(([cle, libelle]) => `<label class="interrupteur">${esc(libelle)} <input type="checkbox" data-echelon="${cle}"${echelons.includes(cle) ? " checked" : ""}></label>`).join("")}
+    <p class="note" style="margin:6px 0 0">Échelon et périmètre des agents : onglet Validation (viseurs). Les propriétaires et les agents mobilisés au planning peuvent toujours les renseigner.</p></div>
+  <div class="pied-panneau">${nombreBlocs ? `<span class="note">Pour supprimer la partie, retirez d'abord ses questions (ou déplacez-les).</span>` : `<button type="button" class="danger" id="pp-suppr">Supprimer la partie</button>`}</div>`;
+  $("pp-nom").addEventListener("input", (evenement) => {
+    partie.nom = evenement.target.value;
+    panneau.querySelector("h2").textContent = `Partie : ${partie.nom}`;
+    const entete = document.querySelector(`[data-partie="${partie.id}"]`);
+    if (entete) entete.firstChild.textContent = partie.nom + " ";
+    sauver();
+  });
+  panneau.querySelectorAll("[data-echelon]").forEach((caseEchelon) =>
+    caseEchelon.addEventListener("change", () => {
+      partie.echelons = ECHELONS_RESERVES.map(([cle]) => cle).filter(
+        (cle) => panneau.querySelector(`[data-echelon="${cle}"]`).checked,
+      );
+      sauver();
+    }),
+  );
+  if ($("pp-suppr"))
+    $("pp-suppr").addEventListener("click", () => {
+      etatFormulaires.courant.conf.parties = etatFormulaires.courant.conf.parties.filter(
+        (autrePartie) => autrePartie !== partie,
+      );
+      etatFormulaires.choisi = null;
+      sauver();
+      dessinerApercu();
+      dessinerPanneau();
+    });
+}
 function panneauPartie(partie) {
+  if (partie.role === "r") return panneauPartieReservee(partie);
   const panneau = $("panneau"),
     partiesQuestions = parties().filter((autrePartie) => autrePartie.role === "q"),
     k = partiesQuestions.indexOf(partie);

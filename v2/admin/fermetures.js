@@ -236,7 +236,7 @@
     const ids = [];
     for (let k = 0; k < liste.length; k += LOT) {
       const lot = liste.slice(k, k + LOT);
-      const r = await grist.docApi.applyUserActions([["BulkAddRecord", table, lot.map(() => null), enColonnes(lot)]]);
+      const r = await Donnees.ecrire([["BulkAddRecord", table, lot.map(() => null), enColonnes(lot)]]);
       const rv = r && r.retValues ? r.retValues[0] : null;
       if (!Array.isArray(rv) || rv.length !== lot.length) throw new Error("Grist n'a pas rendu les numéros des lignes créées.");
       ids.push(...rv);
@@ -262,7 +262,7 @@
       const ids = await ajouter(table, plan.creations.map(x => champs(x, S.NATURES[0], null)));
       for (let k = 0; k < ids.length; k += LOT) {
         const lot = ids.slice(k, k + LOT);
-        await grist.docApi.applyUserActions([["BulkUpdateRecord", table, lot, { [ctx.cols.dossier]: lot }]]);
+        await Donnees.ecrire([["BulkUpdateRecord", table, lot, { [ctx.cols.dossier]: lot }]]);
       }
       await ajouter(table, plan.versions.map(x => champs(x, S.NATURES[1], x.dossier)));
       const trace = { le: new Date().toISOString(), table, fichier: fichier.nom, lignes: plan.lignes, crees: plan.creations.length, versions: plan.versions.length,
@@ -284,7 +284,7 @@
     const pos = choix.findIndex(q => retour.has(S.normaliser(q)));   // avant les qualifications de retour à la normale
     const nouveaux = valeurs.filter(v => !choix.some(q => S.normaliser(q) === S.normaliser(v)));
     choix.splice(pos < 0 ? choix.length : pos, 0, ...nouveaux);
-    await grist.docApi.applyUserActions([["ModifyColumn", espace.reponses, cols.qualif, { widgetOptions: JSON.stringify({ ...qualif.opts, choices: choix }) }]]);
+    await Donnees.ecrire([["ModifyColumn", espace.reponses, cols.qualif, { widgetOptions: JSON.stringify({ ...qualif.opts, choices: choix }) }]]);
     if (window.Repartition && window.Repartition.majSchemaPublic) {   // copie des colonnes lue par les liens d'établissement
       try { const g = S.general(await S.lireConfig()); await window.Repartition.majSchemaPublic(await S.lireMeta(), await S.lireConfig(), g, await window.Repartition.lireFormulairesPublies(g)); } catch (_) { /* rafraîchie à l'ouverture de l'onglet */ }
     }
@@ -298,7 +298,7 @@
       graves.forEach(q => { if (qualif.opts.choiceOptions && qualif.opts.choiceOptions[q]) o[q] = qualif.opts.choiceOptions[q]; });
       modif.widgetOptions = JSON.stringify({ choices: graves, choiceOptions: o });
     }
-    await grist.docApi.applyUserActions([["ModifyColumn", espace.reponses, cols.grave, modif]]);
+    await Donnees.ecrire([["ModifyColumn", espace.reponses, cols.grave, modif]]);
   }
 
   /* ---------- Affichage ---------- */

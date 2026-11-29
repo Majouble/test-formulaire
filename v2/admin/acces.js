@@ -1331,7 +1331,7 @@
   const estAttributSocle = (r) => {
     try {
       const n = JSON.parse(r.userAttributes).name;
-      return n === ATTRIBUT || n === Socle.INVITE.attribut || /^Etab(_|$)/.test(n);
+      return n === ATTRIBUT || n === Socle.INVITE.attribut || n === Socle.PARTENAIRES.attribut || /^Etab(_|$)/.test(n);
     } catch (_) {
       return false;
     }
@@ -1494,7 +1494,7 @@
 
   function carteRegles(propose, remplacees, ok, sansFormule) {
     return `<section class="carte"><h2>Règles proposées</h2>
-      <p class="aide">Attribut utilisateur « ${ATTRIBUT} » : la ligne de la table ${esc(general.agents)} dont l'adresse (colonne Email) est celle du compte Grist connecté.${avecInvites ? ` Attribut « ${INVITE} » : la ligne de ${esc(general.agents)} dont la clé (${esc(Socle.INVITE.cle)}) est celle du lien d'un agent invité (paramètre ${INVITE}_) ; l'invité a les droits d'un agent.` : ""}${(groupes || []).map((g) => ` Attribut « ${esc(g.attribut)} » : la ligne de ${esc(g.table)} dont la clé (${esc(R.LIEN.cle)}) est celle du lien (paramètre ${esc(g.attribut)}_).`).join("")}</p>
+      <p class="aide">Attribut utilisateur « ${ATTRIBUT} » : la ligne de la table ${esc(general.agents)} dont l'adresse (colonne Email) est celle du compte Grist connecté.${avecInvites ? ` Attribut « ${INVITE} » : la ligne de ${esc(general.agents)} dont la clé (${esc(Socle.INVITE.cle)}) est celle du lien d'un agent invité (paramètre ${INVITE}_) ; l'invité a les droits d'un agent.` : ""}${(groupes || []).map((g) => ` Attribut « ${esc(g.attribut)} » : la ligne de ${esc(g.table)} dont la clé (${esc(R.LIEN.cle)}) est celle du lien (paramètre ${esc(g.attribut)}_).`).join("")}${avecPartenaires() ? ` Attribut « ${PART.attribut} » : la ligne de la table ${esc(PART.table)} dont la clé (colonne ${PART.cle}) est celle du lien du partenaire.` : ""}</p>
       ${propose
         .map(
           (
@@ -1603,6 +1603,10 @@
             indentation: Number((p.indentation || [])[i]) || 0,
             nom: String(v.name[v.id.indexOf(viewRef)] || ""),
             cellule: secs.some((k) => s.tableRef[k] === tref(Socle.TABLE_CELLULE)),
+            partenaires: secs.some((k) => {
+              const cv = optionsDe(k);
+              return !!(cv.widgetOptions && cv.widgetOptions.partenaires);
+            }),
             lien:
               secs.some((k) => {
                 const cv = optionsDe(k);
@@ -1811,7 +1815,7 @@
   async function afficherNomsAcademies() {
     const a = await affichageAcademies();
     if (a && a.colRef && a.vis)
-      await grist.docApi.applyUserActions([
+      await Donnees.ecrire([
         ["SetDisplayFormula", PART.table, null, a.colRef, `$${PART.academies}.${a.visId}`],
         ["ModifyColumn", PART.table, PART.academies, { visibleCol: a.vis }],
       ]);
@@ -1848,7 +1852,7 @@
           .filter(Boolean);
         return [id, ids];
       });
-      await grist.docApi.applyUserActions([
+      await Donnees.ecrire([
         ["ModifyColumn", PART.table, PART.academies, { type: `RefList:${a.cible}`, widgetOptions: "" }],
       ]);
       const maj = valeurs.map(([id, ids]) => [
@@ -1857,7 +1861,7 @@
         id,
         { [PART.academies]: ids.length ? ["L", ...ids] : null },
       ]);
-      if (maj.length) await grist.docApi.applyUserActions(maj);
+      if (maj.length) await Donnees.ecrire(maj);
       await charger();
       await afficherNomsAcademies();
       await charger();
@@ -1897,7 +1901,7 @@
   };
   async function creerTablePartenaires() {
     try {
-      await grist.docApi.applyUserActions([
+      await Donnees.ecrire([
         [
           "AddTable",
           PART.table,
@@ -1928,7 +1932,7 @@
   }
   async function lierLiensPartenaires() {
     try {
-      await grist.docApi.applyUserActions([
+      await Donnees.ecrire([
         ["ModifyColumn", PART.table, PART.lien, { formula: formuleLienPartenaire(pagePartenaires()) }],
       ]);
       await charger();
@@ -1978,7 +1982,7 @@
         try {
           const manquent = colonnesManquantes(),
             spec = manquent.includes(PART.academies) ? await specAcademies() : null;
-          await grist.docApi.applyUserActions(
+          await Donnees.ecrire(
             manquent.map((c) => [
               "AddColumn",
               PART.table,

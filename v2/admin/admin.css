@@ -1871,6 +1871,85 @@ main#planning {
 #veille .sous-onglets {
   margin-bottom: 12px;
 }
+/* carte « Partenaires : DSDEN, rectorats… » de l'onglet Accès (2.62.0-alpha.37) */
+#ac-partenaires .pa-reglages {
+  margin: 10px 0;
+}
+#ac-partenaires .pa-defile {
+  overflow-x: auto;
+  max-height: 480px;
+  overflow-y: auto;
+  margin: 8px 0;
+}
+#ac-partenaires .pa-table td {
+  vertical-align: top;
+}
+#ac-partenaires .pa-creation {
+  margin: 12px 0 4px;
+  display: grid;
+  gap: 4px;
+}
+#ac-partenaires .bandeau .boutons {
+  margin-top: 6px;
+}
+/* carte « Données demandées aux services » de l'onglet Référentiel (2.62.0-alpha.34) */
+#ref-structurel h3 {
+  font-size: 14px;
+  margin: 10px 0 4px;
+}
+#ref-structurel .st-ref + .st-ref {
+  border-top: 1px solid var(--trait);
+  margin-top: 14px;
+  padding-top: 10px;
+}
+#ref-structurel .st-defile {
+  overflow-x: auto;
+  max-height: 420px;
+  overflow-y: auto;
+}
+#ref-structurel .st-table select {
+  width: auto;
+}
+#ref-structurel .st-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+#ref-structurel .st-table th,
+#ref-structurel .st-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--trait);
+  text-align: left;
+}
+#ref-structurel .st-table .va-n {
+  text-align: right;
+}
+#ref-structurel .st-table code {
+  font-size: 11px;
+  color: var(--doux);
+}
+#ref-structurel .st-annuaire td {
+  color: var(--doux);
+}
+#ref-structurel .va-case {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 4px 0;
+  font-weight: normal;
+}
+#ref-structurel .va-titre {
+  display: block;
+  font-weight: 600;
+  margin: 10px 0 3px;
+}
+#ref-structurel .champ small {
+  display: block;
+  color: var(--doux);
+}
+#ref-structurel .st-ajout {
+  margin: 10px 0;
+}
 /* carte Effectifs de l'onglet Référentiel (2.42) */
 #ref-effectifs .ef-champ + .ef-champ {
   border-top: 1px solid var(--trait);
@@ -2724,6 +2803,42 @@ main#onglet-actions {
 }
 #liens .avert {
   color: var(--alerte);
+}
+/* carte « Import de la base des fermetures » de l'onglet Établissements (2.62.0-alpha.62) */
+#fermetures select {
+  width: auto;
+  max-width: 360px;
+}
+#fermetures .ok {
+  color: var(--ok);
+}
+#fermetures .note {
+  color: var(--doux);
+  font-size: 12.5px;
+}
+#fermetures details {
+  margin: 8px 0;
+}
+#fermetures details summary {
+  cursor: pointer;
+}
+#fermetures .fm-detail {
+  max-height: 340px;
+  overflow: auto;
+  font-size: 12.5px;
+}
+#fermetures .fm-compte {
+  width: auto;
+  margin: 8px 0;
+}
+#fermetures .fm-compte td.n {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-weight: 600;
+}
+#fermetures progress {
+  width: 260px;
+  vertical-align: middle;
 }
 #equipe .eq-invites-reglage {
   display: flex;

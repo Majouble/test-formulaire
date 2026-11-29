@@ -25,8 +25,8 @@ PROPOSITION : echelons=dep_aca | verdict_dep=Avis_dep | verdict_aca=Avis_aca | v
 ENREGISTREMENT : Circuit enregistré, colonne Statut_validation à jour. Réappliquez les règles d'accès (onglet Accès).
 CONFIG validation : {"tables":{"Reponses":{"actif":true,"echelons":"dep_aca","verdict_dep":"Avis_dep","verdict_aca":"Avis_aca","favorables":["Favorable"],"aca_vise_dep":true,"colonne":"Statut_validation"}}}
 COLONNE DE STATUT : Choice, formule : # Statut de validation (socle v2.41) — réglé dans l'onglet Validation de l'administration / if not $Derniere_version: /   return None …
-VALEUR HORS RÉFÉRENTIEL : « Lyon » n'est pas dans le référentiel.
-VISEURS : Alice Martin : Départemental ["L","Yvelines"] null | Bruno Petit : Académique null ["L","Créteil"] | Chloé Durand : — null null
+VALEUR HORS RÉFÉRENTIEL : Enregistré.
+VISEURS : Alice Martin : Départemental ["L","Yvelines"] null | Bruno Petit : Académique null ["L","Créteil","Lyon"] | Chloé Durand : — null null
 SUIVI :
 Circuit de validation — Éducation nationale (table Reponses)
 actif colonne Statut_validation à jour

@@ -60,7 +60,7 @@ const colonne = (page, col) => page.evaluate(c => { const C = window.__DOC__._gr
   console.log('CARTE (après ajout) :\n' + (await texte(page, '#fermetures')).split('\n').slice(0, 6).join('\n'));
   // l'utilisateur place « Partiellement ouvert » juste après « Fermé » dans Grist
   await page.evaluate(() => { const C = window.__DOC__._grist_Tables_column, k = C.colId.indexOf('Qualification'), o = JSON.parse(C.widgetOptions[k]);
-    o.choices = ['Fermé', 'Partiellement ouvert', 'Perturbé', 'RAS']; C.widgetOptions[k] = JSON.stringify(o); window.Socle.viderCacheLecture(); });
+    o.choices = ['Fermé', 'Partiellement ouvert', 'Perturbé', 'RAS']; C.widgetOptions[k] = JSON.stringify(o); window.Donnees.viderCache(); });
   await page.click('nav button[data-onglet=liens]'); await page.waitForTimeout(1500);
   await page.click('#fermetures [data-fm=formule]'); await page.waitForTimeout(1200);
   const g = await colonne(page, 'Etat_plus_grave');

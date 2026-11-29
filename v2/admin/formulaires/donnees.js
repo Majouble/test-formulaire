@@ -43,6 +43,9 @@ function colonnesDe(table) {
       description: (colonnesGrist.description && colonnesGrist.description[i]) || "",
       formule: !!(colonnesGrist.isFormula && colonnesGrist.isFormula[i] && colonnesGrist.formula[i]),
       texteFormule: (colonnesGrist.isFormula && colonnesGrist.isFormula[i] && colonnesGrist.formula[i]) || "",
+      formuleInit:
+        (colonnesGrist.isFormula && !colonnesGrist.isFormula[i] && colonnesGrist.formula && colonnesGrist.formula[i]) ||
+        "",
       pos: colonnesGrist.parentPos ? colonnesGrist.parentPos[i] : i,
       ref: colonnesGrist.id[i],
     };

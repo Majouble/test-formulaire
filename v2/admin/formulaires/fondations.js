@@ -6,8 +6,8 @@
    fichiers partagent leurs noms (scripts classiques, sans import) : au chargement, un fichier ne fait que définir ;
    demarrage.js branche les événements et publie l'onglet. */
 /* Définit, Utilise : calculés d'après le code (outils de relecture), à refaire après une modification.
-   Définit : COLONNES_TABLE_FORMULAIRES, TABLES_EXCLUES, PARTIES_DEFAUT, ROLES, TYPES_QUESTIONNAIRE,
-     COLONNES_COMMUNES, COLONNES_SERVICE_QUESTIONNAIRE, RESERVES_TABLEAU, actionsHistoriqueTableau, COULEURS,
+   Définit : COLONNES_TABLE_FORMULAIRES, TABLES_EXCLUES, PARTIES_DEFAUT, ROLES, PARTIE_RESERVEE,
+     ECHELONS_RESERVES, TYPES_QUESTIONNAIRE, COLONNES_COMMUNES, COLONNES_SERVICE_QUESTIONNAIRE, RESERVES_TABLEAU, actionsHistoriqueTableau, COULEURS,
      TYPES_QUESTIONS, esc, $, normaliser, typeBase, nouvelId, copie, maintenant, identifiant, lisible,
      estVideValeur, etatFormulaires, message.
    Utilise :
@@ -19,7 +19,7 @@
   Brouillon (JSON, enregistré à chaque modification), Publie (JSON lu par le widget de saisie),
   Publie_le, Modifie_le. Les colonnes des questions sont créées dans la table des réponses dès
   l'ajout d'une question ; elles n'apparaissent dans les formulaires qu'à la publication.
-  Format d'un bloc : { id, genre: "question" | "titre" | "info", section: "q" | "vd" | "va",
+  Format d'un bloc : { id, genre: "question" | "titre" | "info", section: "q" | "vd" | "va" | "r",
     colonne, texte, reglages: { libelle, aide, obligatoire, condition: { ref, op, valeurs }, affichage,
     court, min, max, couleur ("choix" | [{ cle, couleur }]), confidentiel, format, tableau: { table, lignes } } } */
 const COLONNES_TABLE_FORMULAIRES = [
@@ -32,13 +32,24 @@ const COLONNES_TABLE_FORMULAIRES = [
 ];
 const TABLES_EXCLUES =
   /^(Formulaires|Config|Parametres|Utilisateurs|Config_.*|Colonnes_point|Sections_point|Tri_point|Points_situation|GristDoc.*|_grist.*)$/;
-// Parties du formulaire : rôle q (formulaire de signalement, plusieurs parties possibles), vd / va (onglet Visas)
+// Parties du formulaire : rôle q (formulaire de signalement, plusieurs parties possibles), vd / va (onglet Visas),
+// r (éléments réservés aux services, onglet Compléments : une partie au plus, ajoutée à la demande)
 const PARTIES_DEFAUT = [
   { id: "q", nom: "Signalement", role: "q" },
   { id: "vd", nom: "Visa départemental", role: "vd" },
   { id: "va", nom: "Visa académique", role: "va" },
 ];
-const ROLES = { q: "formulaire", vd: "onglet Visas, échelon départemental", va: "onglet Visas, échelon académique" };
+const ROLES = {
+  q: "formulaire",
+  vd: "onglet Visas, échelon départemental",
+  va: "onglet Visas, échelon académique",
+  r: "onglet Compléments, réservé aux services",
+};
+const PARTIE_RESERVEE = { id: "r", nom: "Éléments réservés", role: "r", echelons: ["dep", "aca"] };
+const ECHELONS_RESERVES = [
+  ["dep", "Département, dans son périmètre"],
+  ["aca", "Académie, dans son périmètre"],
+];
 const TYPES_QUESTIONNAIRE = { etablissement: "Questionnaire établissement" };
 const COLONNES_COMMUNES = ["Etablissement", "Site", "Date_faits", "Qualification", "Description"];
 // Colonnes de service d'un questionnaire établissement (contrôlées dans le panneau « Formulaire »)
