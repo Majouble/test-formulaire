@@ -550,14 +550,12 @@
     // couche 3 : détail des lignes
     const limite = Math.max(1, Number(tuile.limite) || 15);
     const detail = tuile.detail.length
-      ? lignes
-          .slice(0, limite)
-          .map((ligne) => ({
-            cellules: tuile.detail.map((identifiantColonne) =>
-              lecteur.texte(tab, identifiantColonne, ligne[identifiantColonne]),
-            ),
-            nouveau: estNouvelle(ligne),
-          }))
+      ? lignes.slice(0, limite).map((ligne) => ({
+          cellules: tuile.detail.map((identifiantColonne) =>
+            lecteur.texte(tab, identifiantColonne, ligne[identifiantColonne]),
+          ),
+          nouveau: estNouvelle(ligne),
+        }))
       : [];
 
     // couche 4 : date de mise à jour (la plus récente des saisies, sinon des dates)
