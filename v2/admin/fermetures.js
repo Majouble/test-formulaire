@@ -267,16 +267,14 @@
     rep.id.forEach((id, i) => {
       const d = refId(rep[cols.dossier] && rep[cols.dossier][i]) || id;
       if (!dossiers.has(d)) dossiers.set(d, { id: d, versions: [] });
-      dossiers
-        .get(d)
-        .versions.push({
-          id,
-          i,
-          jour: jourVersion(i),
-          cree: cols.cree && rep[cols.cree] ? rep[cols.cree][i] || 0 : 0,
-          importee: importee(i),
-          etab: refId(rep[cols.etab][i]),
-        });
+      dossiers.get(d).versions.push({
+        id,
+        i,
+        jour: jourVersion(i),
+        cree: cols.cree && rep[cols.cree] ? rep[cols.cree][i] || 0 : 0,
+        importee: importee(i),
+        etab: refId(rep[cols.etab][i]),
+      });
     });
     const parCle = new Map(); // établissement|jour → dossiers qui ont une version ce jour-là
     for (const d of dossiers.values()) {
