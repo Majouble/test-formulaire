@@ -42,10 +42,10 @@
   // pour une référence (table des académies…), sa colonne d'aide « <colonne>_nom » (formule $<colonne>.<colonne affichée>,
   // ajoutée par « Préparer le document », onglet Validation), les règles ne suivant pas les références ; sans elle, la
   // référence est comparée telle quelle et ne correspond à aucun nom (aucune ligne : fermé plutôt qu'ouvert)
-  const colonneTexte = (cols, identifiantColonne) =>
-    !identifiantColonne || !cols[identifiantColonne]
+  const colonneTexte = (colonnes, identifiantColonne) =>
+    !identifiantColonne || !colonnes[identifiantColonne]
       ? null
-      : /^Ref(List)?:/.test(cols[identifiantColonne].type) && cols[`${identifiantColonne}_nom`]
+      : /^Ref(List)?:/.test(colonnes[identifiantColonne].type) && colonnes[`${identifiantColonne}_nom`]
         ? `${identifiantColonne}_nom`
         : identifiantColonne;
   // Périmètre de visa d'une règle de colonne : liste vide = tout le document
@@ -67,7 +67,7 @@
   // Lignes du périmètre d'un partenaire (r : "rec" ou "newRec") ; echelons : ceux qui comptent (« dep », « aca », « nat »)
   function perimPart(identifiantTable, enregistrement, echelons = ["dep", "aca", "nat"]) {
     const utilisateur = `user.${PART.attribut}`,
-      cols = meta[identifiantTable] ? meta[identifiantTable].colonnes : {},
+      colonnes = meta[identifiantTable] ? meta[identifiantTable].colonnes : {},
       conditions = [];
     const rolesReferentiel = Socle.associerColonnes(
       "referentiel",
@@ -76,24 +76,24 @@
       {},
       {},
     );
-    const col = (role) =>
-      (rolesReferentiel[role] && rolesReferentiel[role].col && cols[rolesReferentiel[role].col]
+    const colonneDuRole = (role) =>
+      (rolesReferentiel[role] && rolesReferentiel[role].col && colonnes[rolesReferentiel[role].col]
         ? rolesReferentiel[role].col
-        : null) || (cols[role] ? role : null);
-    const dep = colonneTexte(cols, col("Departement"));
+        : null) || (colonnes[role] ? role : null);
+    const departement = colonneTexte(colonnes, colonneDuRole("Departement"));
     // académies : liste de références (après conversion, carte Partenaires) face à une référence, sinon des noms
     const listeAca = meta[PART.table].colonnes[PART.academies],
-      aRef = col("Academie");
+      colonneAcademie = colonneDuRole("Academie");
     const aca =
       listeAca && /^RefList:/.test(listeAca.type)
-        ? aRef && cols[aRef].type === `Ref:${listeAca.type.slice(8)}`
-          ? aRef
+        ? colonneAcademie && colonnes[colonneAcademie].type === `Ref:${listeAca.type.slice(8)}`
+          ? colonneAcademie
           : null
-        : colonneTexte(cols, aRef);
+        : colonneTexte(colonnes, colonneAcademie);
     if (echelons.includes("nat")) conditions.push(`${utilisateur}.${PART.echelon} == "National"`);
-    if (echelons.includes("dep") && dep)
+    if (echelons.includes("dep") && departement)
       conditions.push(
-        `(${utilisateur}.${PART.echelon} == "Départemental" and ${utilisateur}.${PART.departements} and ${enregistrement}.${dep} in ${utilisateur}.${PART.departements})`,
+        `(${utilisateur}.${PART.echelon} == "Départemental" and ${utilisateur}.${PART.departements} and ${enregistrement}.${departement} in ${utilisateur}.${PART.departements})`,
       );
     if (echelons.includes("aca") && aca)
       conditions.push(
@@ -141,9 +141,15 @@
   // null si les règles ne sont pas lisibles (non propriétaire)
   async function lireAcl() {
     try {
-      const [res, regles] = await Promise.all([Donnees.lire("_grist_ACLResources"), Donnees.lire("_grist_ACLRules")]);
+      const [tableRessources, regles] = await Promise.all([
+        Donnees.lire("_grist_ACLResources"),
+        Donnees.lire("_grist_ACLRules"),
+      ]);
       const ressources = new Map(
-        (res.id || []).map((id, i) => [id, { id, tableId: res.tableId[i], colIds: res.colIds[i] }]),
+        (tableRessources.id || []).map((id, i) => [
+          id,
+          { id, tableId: tableRessources.tableId[i], colIds: tableRessources.colIds[i] },
+        ]),
       );
       const valeur = (k, i) => (regles[k] || [])[i];
       return {
@@ -197,8 +203,8 @@
           if (saisie.has(sousTable)) saisie.get(sousTable).sousTable = true;
         }
       });
-      const cols = meta[formulaire.table] ? Object.values(meta[formulaire.table].colonnes) : [];
-      cols.forEach((colonne) => {
+      const colonnes = meta[formulaire.table] ? Object.values(meta[formulaire.table].colonnes) : [];
+      colonnes.forEach((colonne) => {
         const cible = Socle.cibleRef(colonne.type);
         if (cible && cible !== formulaire.table && /etab|site|referentiel/i.test(`${colonne.colId} ${cible}`))
           referentiels.add(cible);
@@ -444,7 +450,7 @@
   ];
   function visasDeTable(table) {
     const out = { vd: new Set(), va: new Set() },
-      cols = meta[table] ? meta[table].colonnes : {};
+      colonnes = meta[table] ? meta[table].colonnes : {};
     for (const formulaire of formulaires.filter((candidat) => candidat.table === table)) {
       const parties =
         Array.isArray(formulaire.conf.parties) && formulaire.conf.parties.length
@@ -452,7 +458,7 @@
           : PARTIES_VISA;
       (formulaire.conf.blocs || []).forEach((bloc) => {
         const partie = parties.find((candidate) => candidate.id === (bloc.section || "q"));
-        if (partie && (partie.role === "vd" || partie.role === "va") && bloc.colonne && cols[bloc.colonne])
+        if (partie && (partie.role === "vd" || partie.role === "va") && bloc.colonne && colonnes[bloc.colonne])
           out[partie.role].add(bloc.colonne);
       });
     }
@@ -468,10 +474,10 @@
       const reglages = circuit(identifiantTable);
       if (!reglages) continue;
       const visas = visasDeTable(identifiantTable),
-        cols = meta[identifiantTable].colonnes;
+        colonnes = meta[identifiantTable].colonnes;
       const perim = (utilisateur, liste, identifiantColonne) =>
-        perimVisa(utilisateur, liste, colonneTexte(cols, identifiantColonne));
-      const dep = (utilisateur) =>
+        perimVisa(utilisateur, liste, colonneTexte(colonnes, identifiantColonne));
+      const conditionDepartementale = (utilisateur) =>
         `${utilisateur}.Actif and ${utilisateur}.Echelon_visa == "Départemental"${perim(utilisateur, "Visa_departements", "Departement")}`;
       const aca = (utilisateur) =>
         `${utilisateur}.Actif and ${utilisateur}.Echelon_visa == "Académique"${perim(utilisateur, "Visa_academies", "Academie")}`;
@@ -501,7 +507,9 @@
         ajouter(
           visas.vd,
           (utilisateur) =>
-            reglages.aca_vise_dep ? `((${dep(utilisateur)}) or (${aca(utilisateur)}))` : `(${dep(utilisateur)})`,
+            reglages.aca_vise_dep
+              ? `((${conditionDepartementale(utilisateur)}) or (${aca(utilisateur)}))`
+              : `(${conditionDepartementale(utilisateur)})`,
           "départemental",
           `Viseurs départementaux (onglet Validation), sur les établissements de leurs départements${reglages.aca_vise_dep ? " ; viseurs académiques, sur ceux de leurs académies" : ""} : modification.`,
         );
@@ -520,7 +528,7 @@
      formule d'initialisation qui les reprend dans chaque nouvelle version doit s'écrire quand l'établissement publie un
      suivi (comme l'auteur). Les partenaires ne les lisent pas. */
   function reservesDeTable(table) {
-    const cols = meta[table] ? meta[table].colonnes : {},
+    const colonnesTable = meta[table] ? meta[table].colonnes : {},
       colonnes = new Set(),
       echelons = new Set();
     for (const formulaire of formulaires.filter((candidat) => candidat.table === table)) {
@@ -531,7 +539,11 @@
         (Array.isArray(partie.echelons) ? partie.echelons : []).forEach((echelon) => echelons.add(echelon)),
       );
       (formulaire.conf.blocs || []).forEach((bloc) => {
-        if (parties.some((partie) => partie.id === (bloc.section || "q")) && bloc.colonne && cols[bloc.colonne])
+        if (
+          parties.some((partie) => partie.id === (bloc.section || "q")) &&
+          bloc.colonne &&
+          colonnesTable[bloc.colonne]
+        )
           colonnes.add(bloc.colonne);
       });
     }
@@ -541,10 +553,10 @@
     for (const identifiantTable of [...new Set(formulaires.map((formulaire) => formulaire.table))]) {
       const reserves = reservesDeTable(identifiantTable);
       if (!reserves.colonnes.length) continue;
-      const cols = meta[identifiantTable].colonnes,
+      const colonnes = meta[identifiantTable].colonnes,
         avecViseurs = !!(meta[general.agents] && meta[general.agents].colonnes.Echelon_visa);
       const perim = (utilisateur, liste, identifiantColonne) =>
-        perimVisa(utilisateur, liste, colonneTexte(cols, identifiantColonne));
+        perimVisa(utilisateur, liste, colonneTexte(colonnes, identifiantColonne));
       const conds = [];
       if (avecViseurs && reserves.echelons.includes("dep"))
         conds.push(
@@ -616,7 +628,7 @@
         out.some((ensemble) => ensemble.tableId === identifiantTable && ensemble.structurel)
       )
         continue;
-      const cols = meta[identifiantTable].colonnes,
+      const colonnes = meta[identifiantTable].colonnes,
         rolesReferentiel = Socle.associerColonnes(
           "referentiel",
           meta[identifiantTable],
@@ -624,30 +636,33 @@
           {},
           {},
         );
-      const col = (role) => (rolesReferentiel[role] && rolesReferentiel[role].col) || (cols[role] ? role : null);
+      const colonneDuRole = (role) =>
+        (rolesReferentiel[role] && rolesReferentiel[role].col) || (colonnes[role] ? role : null);
       const perim = (utilisateur, liste, identifiantColonne) =>
-        perimVisa(utilisateur, liste, colonneTexte(cols, identifiantColonne));
+        perimVisa(utilisateur, liste, colonneTexte(colonnes, identifiantColonne));
       const avecViseurs = !!(meta[general.agents] && meta[general.agents].colonnes.Echelon_visa),
         conds = [];
       if (avecViseurs && reglages.echelons.includes("dep"))
         conds.push(
           (utilisateur) =>
-            `(${utilisateur}.Actif and ${utilisateur}.Echelon_visa == "Départemental"${perim(utilisateur, "Visa_departements", col("Departement"))})`,
+            `(${utilisateur}.Actif and ${utilisateur}.Echelon_visa == "Départemental"${perim(utilisateur, "Visa_departements", colonneDuRole("Departement"))})`,
         );
       if (avecViseurs && reglages.echelons.includes("aca"))
         conds.push(
           (utilisateur) =>
-            `(${utilisateur}.Actif and ${utilisateur}.Echelon_visa == "Académique"${perim(utilisateur, "Visa_academies", col("Academie"))})`,
+            `(${utilisateur}.Actif and ${utilisateur}.Echelon_visa == "Académique"${perim(utilisateur, "Visa_academies", colonneDuRole("Academie"))})`,
         );
       const qui = reglages.echelons
         .map((echelon) => (echelon === "dep" ? "départementaux" : "académiques"))
         .join(" et ");
       const parDroit = { masquee: [], lecture: [], modification: [] };
       Object.entries(reglages.colonnes).forEach(([identifiantColonne, droit]) => {
-        if (cols[identifiantColonne] && !cols[identifiantColonne].isFormula && parDroit[droit])
+        if (colonnes[identifiantColonne] && !colonnes[identifiantColonne].isFormula && parDroit[droit])
           parDroit[droit].push(identifiantColonne);
       });
-      const maj = [Socle.STRUCTUREL.le, Socle.STRUCTUREL.par].filter((identifiantColonne) => cols[identifiantColonne]);
+      const colonnesMiseAJour = [Socle.STRUCTUREL.le, Socle.STRUCTUREL.par].filter(
+        (identifiantColonne) => colonnes[identifiantColonne],
+      );
       const ETAB = {
         masquee: "ni lecture ni modification",
         lecture: "lecture de sa ligne",
@@ -657,7 +672,7 @@
         ["masquee", parDroit.masquee],
         ["lecture", parDroit.lecture],
         ["modification", parDroit.modification],
-        ["maj", maj],
+        ["maj", colonnesMiseAJour],
       ]) {
         if (!liste.length) continue;
         const regles = [
@@ -766,7 +781,7 @@
           lignes,
           titre:
             droit === "maj"
-              ? `${identifiantTable} — date et auteur des données demandées (${maj.join(", ")})`
+              ? `${identifiantTable} — date et auteur des données demandées (${colonnesMiseAJour.join(", ")})`
               : `${identifiantTable} — données demandées aux services, établissement : ${ETAB[droit]} (${[...liste].sort().join(", ")})`,
         });
       }
@@ -786,11 +801,11 @@
   function colonnesMasquees(formulaire) {
     const parties =
         Array.isArray(formulaire.conf.parties) && formulaire.conf.parties.length ? formulaire.conf.parties : PARTIES,
-      cols = meta[formulaire.table].colonnes,
+      colonnes = meta[formulaire.table].colonnes,
       visas = new Set();
     (formulaire.conf.blocs || []).forEach((bloc) => {
       const partie = parties.find((candidate) => candidate.id === (bloc.section || "q"));
-      if (partie && partie.role !== "q" && bloc.colonne && cols[bloc.colonne]) visas.add(bloc.colonne);
+      if (partie && partie.role !== "q" && bloc.colonne && colonnes[bloc.colonne]) visas.add(bloc.colonne);
     });
     const rolesReponses = Socle.associerColonnes(
       "reponses",
@@ -860,12 +875,12 @@
   }
   function reglesEtablissements(out) {
     if (!groupes || !groupes.length) return;
-    const entree = (identifiantTable, colIds) =>
-      out.find((ensemble) => ensemble.tableId === identifiantTable && ensemble.colIds === colIds);
-    const ajouterEn = (identifiantTable, colIds, titre, regles, lignes, avant) => {
-      let ensemble = entree(identifiantTable, colIds);
+    const entree = (identifiantTable, identifiantsColonnes) =>
+      out.find((ensemble) => ensemble.tableId === identifiantTable && ensemble.colIds === identifiantsColonnes);
+    const ajouterEn = (identifiantTable, identifiantsColonnes, titre, regles, lignes, avant) => {
+      let ensemble = entree(identifiantTable, identifiantsColonnes);
       if (!ensemble) {
-        ensemble = { tableId: identifiantTable, colIds, titre, regles: [], lignes: [] };
+        ensemble = { tableId: identifiantTable, colIds: identifiantsColonnes, titre, regles: [], lignes: [] };
         out.push(ensemble);
       }
       if (avant) {
@@ -881,14 +896,14 @@
     for (const groupe of groupes) {
       const conditionEtablissement = condEtab(groupe),
         qui = `établissement (lien ${groupe.attribut}_)`;
-      const signalements = (identifiantTable, col, supprimer = false) => [
+      const signalements = (identifiantTable, identifiantColonne, supprimer = false) => [
         {
-          aclFormula: `${conditionEtablissement} and rec.${col} != user.${groupe.attribut}.id`,
+          aclFormula: `${conditionEtablissement} and rec.${identifiantColonne} != user.${groupe.attribut}.id`,
           permissionsText: "-CRUD",
           memo: `${MEMO} — ${qui} : signalements des autres établissements invisibles`,
         },
         {
-          aclFormula: `${conditionEtablissement} and newRec.${col} != user.${groupe.attribut}.id`,
+          aclFormula: `${conditionEtablissement} and newRec.${identifiantColonne} != user.${groupe.attribut}.id`,
           permissionsText: "-CU",
           memo: `${MEMO} — ${qui} : saisie pour son seul établissement`,
         },
@@ -1069,10 +1084,12 @@
     if (!avecPartenaires()) return;
     const conditionPartenaire = condPart(),
       qui = `partenaire (lien ${PART.attribut}_)`;
-    const ajouterEn = (identifiantTable, colIds, titre, regles, lignes) => {
-      let ensemble = out.find((candidat) => candidat.tableId === identifiantTable && candidat.colIds === colIds);
+    const ajouterEn = (identifiantTable, identifiantsColonnes, titre, regles, lignes) => {
+      let ensemble = out.find(
+        (candidat) => candidat.tableId === identifiantTable && candidat.colIds === identifiantsColonnes,
+      );
       if (!ensemble) {
-        ensemble = { tableId: identifiantTable, colIds, titre, regles: [], lignes: [] };
+        ensemble = { tableId: identifiantTable, colIds: identifiantsColonnes, titre, regles: [], lignes: [] };
         out.push(ensemble);
       }
       ensemble.regles.push(...regles);
@@ -1173,9 +1190,9 @@
       ],
     );
     for (const identifiantTable of tablesPartenaires()) {
-      const cols = meta[identifiantTable].colonnes;
+      const colonnes = meta[identifiantTable].colonnes;
       for (const identifiantColonne of [repartition.LIEN.cle, repartition.LIEN.lien])
-        if (cols[identifiantColonne])
+        if (colonnes[identifiantColonne])
           ajouterEn(
             identifiantTable,
             identifiantColonne,
@@ -1262,7 +1279,7 @@
           ],
           ["Partenaire ouvert par son lien : lecture seule de la table (ouverte dans la carte « Partenaires »)."],
         );
-      else if (cols[PART.colAcademie])
+      else if (colonnes[PART.colAcademie])
         ajouterEn(
           identifiantTable,
           "*",
@@ -1336,7 +1353,7 @@
       (identifiantTable) => meta[identifiantTable] && !tablesFermees().has(identifiantTable),
     );
     for (const identifiantTable of lues) {
-      const cols = meta[identifiantTable].colonnes;
+      const colonnes = meta[identifiantTable].colonnes;
       ajouterEn(
         identifiantTable,
         "*",
@@ -1354,11 +1371,11 @@
           },
         ],
         [
-          `Partenaire ouvert par son lien : lecture seule des lignes de son périmètre (échelon : département, académie, ou national).${colonneTexte(cols, "Departement") || colonneTexte(cols, "Academie") ? "" : " Ni colonne Departement ni colonne Academie : seuls les partenaires nationaux la lisent."}`,
+          `Partenaire ouvert par son lien : lecture seule des lignes de son périmètre (échelon : département, académie, ou national).${colonneTexte(colonnes, "Departement") || colonneTexte(colonnes, "Academie") ? "" : " Ni colonne Departement ni colonne Academie : seuls les partenaires nationaux la lisent."}`,
         ],
       );
       for (const identifiantColonne of [repartition.LIEN.cle, repartition.LIEN.lien])
-        if (cols[identifiantColonne])
+        if (colonnes[identifiantColonne])
           ajouterEn(
             identifiantTable,
             identifiantColonne,
@@ -1485,12 +1502,12 @@
       propose.filter((ensemble) => ensemble.tableId === "*SPECIAL").map((ensemble) => ensemble.colIds),
     );
     return acl.regles.filter((regle) => {
-      const res = acl.ressources.get(regle.resource);
-      if (!res) return false;
+      const ressource = acl.ressources.get(regle.resource);
+      if (!ressource) return false;
       if (regle.userAttributes) return estAttributSocle(regle);
       if (regle.memo.startsWith(MEMO)) return true; // règle du socle, où qu'elle soit (ex. *SPECIAL:SchemaEdit de la 2.0.1)
-      if (res.tableId === "*SPECIAL") return speciales.has(res.colIds);
-      return tables.has(res.tableId);
+      if (ressource.tableId === "*SPECIAL") return speciales.has(ressource.colIds);
+      return tables.has(ressource.tableId);
     });
   }
   // Les règles du document correspondent-elles exactement à la proposition ?
@@ -1529,11 +1546,11 @@
     )
       return false;
     return propose.every((ensemble) => {
-      const res = [...acl.ressources.values()].filter(
+      const ressourcesEnsemble = [...acl.ressources.values()].filter(
         (ressource) => ressource.tableId === ensemble.tableId && ressource.colIds === ensemble.colIds,
       );
       const regles = acl.regles.filter(
-        (regle) => !regle.userAttributes && res.some((ressource) => ressource.id === regle.resource),
+        (regle) => !regle.userAttributes && ressourcesEnsemble.some((ressource) => ressource.id === regle.resource),
       );
       return (
         regles.length === ensemble.regles.length &&
@@ -1563,23 +1580,23 @@
   };
   function problemesGrist() {
     if (!acl) return [];
-    const parRes = new Map();
+    const reglesParRessource = new Map();
     acl.regles.forEach((regle) => {
       if (regle.userAttributes) return;
-      const res = acl.ressources.get(regle.resource);
-      if (!res || !res.tableId) return;
-      if (!parRes.has(res.id)) parRes.set(res.id, { res, l: [] });
-      parRes.get(res.id).l.push(regle);
+      const ressource = acl.ressources.get(regle.resource);
+      if (!ressource || !ressource.tableId) return;
+      if (!reglesParRessource.has(ressource.id)) reglesParRessource.set(ressource.id, { res: ressource, l: [] });
+      reglesParRessource.get(ressource.id).l.push(regle);
     });
     const out = [];
-    for (const { res, l: regles } of parRes.values()) {
+    for (const { res: ressource, l: regles } of reglesParRessource.values()) {
       const nom =
-        res.tableId === "*"
+        ressource.tableId === "*"
           ? "Règles par défaut"
-          : res.tableId === "*SPECIAL"
-            ? `Règle spéciale ${res.colIds}`
-            : `${res.tableId}${res.colIds !== "*" ? ` (colonnes ${res.colIds})` : ""}`;
-      if (res.tableId === "*" && res.colIds === "*") {
+          : ressource.tableId === "*SPECIAL"
+            ? `Règle spéciale ${ressource.colIds}`
+            : `${ressource.tableId}${ressource.colIds !== "*" ? ` (colonnes ${ressource.colIds})` : ""}`;
+      if (ressource.tableId === "*" && ressource.colIds === "*") {
         // deux ensembles, chacun suivi des règles intégrées de Grist : toute condition vide y est refusée
         regles.forEach((regle) => {
           if (regle.aclFormula.trim()) return;
@@ -1589,13 +1606,13 @@
           if (droits.plus.includes("S") || droits.moins.includes("S"))
             out.push({ nom, r: regle, ou: "modification de la structure" });
         });
-      } else if (!(res.tableId === "*SPECIAL" && res.colIds === "SchemaEdit")) {
+      } else if (!(ressource.tableId === "*SPECIAL" && ressource.colIds === "SchemaEdit")) {
         regles.forEach((regle, i) => {
           if (!regle.aclFormula.trim() && i < regles.length - 1 && regle.permissionsText.trim())
             out.push({ nom, r: regle, ou: "" });
         });
       }
-      if (res.tableId === "*SPECIAL" && res.colIds === "SchemaEdit")
+      if (ressource.tableId === "*SPECIAL" && ressource.colIds === "SchemaEdit")
         regles.forEach((regle) => out.push({ nom, r: regle, ou: "ressource inconnue du serveur Grist" }));
     }
     return out;
@@ -1676,23 +1693,23 @@
   function carteActuelles(remplacees) {
     if (!acl) return "";
     const ids = new Set(remplacees.map((regle) => regle.id)),
-      parRes = new Map();
+      reglesParRessource = new Map();
     // (la ressource sans table est l'ancienne règle par défaut de Grist, ignorée par Grist lui-même)
     acl.regles.forEach((regle) => {
-      const res = acl.ressources.get(regle.resource);
-      if (!res || !res.tableId) return;
-      if (!parRes.has(regle.resource)) parRes.set(regle.resource, []);
-      parRes.get(regle.resource).push(regle);
+      const ressource = acl.ressources.get(regle.resource);
+      if (!ressource || !ressource.tableId) return;
+      if (!reglesParRessource.has(regle.resource)) reglesParRessource.set(regle.resource, []);
+      reglesParRessource.get(regle.resource).push(regle);
     });
-    const blocs = [...parRes.entries()]
-      .map(([rid, regles]) => {
-        const res = acl.ressources.get(rid) || { tableId: "?", colIds: "?" };
+    const blocs = [...reglesParRessource.entries()]
+      .map(([identifiantRessource, regles]) => {
+        const ressource = acl.ressources.get(identifiantRessource) || { tableId: "?", colIds: "?" };
         const nom =
-          res.tableId === "*"
+          ressource.tableId === "*"
             ? "Règle par défaut"
-            : res.tableId === "*SPECIAL"
-              ? `Règle spéciale ${res.colIds}`
-              : `${res.tableId}${res.colIds !== "*" ? ` (colonnes ${res.colIds})` : ""}`;
+            : ressource.tableId === "*SPECIAL"
+              ? `Règle spéciale ${ressource.colIds}`
+              : `${ressource.tableId}${ressource.colIds !== "*" ? ` (colonnes ${ressource.colIds})` : ""}`;
         return `<div class="ac-table"><strong>${esc(nom)}</strong><table class="ac-formules"><tbody>${regles
           .map(
             (regle) => `<tr class="${ids.has(regle.id) ? "remplacee" : ""}">
@@ -1702,7 +1719,7 @@
           .join("")}</tbody></table></div>`;
       })
       .join("");
-    return `<section class="carte"><details${acl.regles.length && !remplacees.length ? "" : " open"}><summary><strong>Règles actuellement en place (${[...parRes.values()].reduce((total, regles) => total + regles.length, 0)})</strong></summary>
+    return `<section class="carte"><details${acl.regles.length && !remplacees.length ? "" : " open"}><summary><strong>Règles actuellement en place (${[...reglesParRessource.values()].reduce((total, regles) => total + regles.length, 0)})</strong></summary>
       ${blocs || `<p class="vide">Aucune règle : tous les collaborateurs du document ont les droits que leur donne le partage (propriétaire, éditeur, lecteur).</p>`}</details></section>`;
   }
 
@@ -1726,11 +1743,11 @@
   }
 
   /* ---------- Événements et écritures ---------- */
-  const dire = (texte, err) => {
+  const dire = (texte, erreur) => {
     const statut = $("ac-statut");
     if (statut) {
       statut.textContent = texte;
-      statut.className = `statut${err ? " err" : " ok"}`;
+      statut.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
   /* ---------- Pages visibles par les liens ----------
@@ -1834,10 +1851,10 @@
         meta = await Socle.lireMeta();
       }
       if (!pagesDoc.some((page) => page.cellule)) {
-        const res = await Donnees.ecrire([
+        const resultat = await Donnees.ecrire([
           ["CreateViewSection", meta[Socle.TABLE_CELLULE].ref, 0, "record", null, null],
         ]);
-        const vueCreee = (res && res.retValues && res.retValues[0]) || {};
+        const vueCreee = (resultat && resultat.retValues && resultat.retValues[0]) || {};
         if (vueCreee.viewRef)
           await Donnees.ecrire([
             ["UpdateRecord", "_grist_Views", vueCreee.viewRef, { name: "Cellule" }],
@@ -1854,15 +1871,15 @@
           ]);
       }
       pagesDoc = await lirePagesDoc();
-      const cel = pagesDoc.find((page) => page.cellule),
+      const pageCellule = pagesDoc.find((page) => page.cellule),
         liens = pagesDoc.filter((page) => page.lien),
-        autres = pagesDoc.filter((page) => page !== cel && !page.lien);
-      const ordre = [...liens.map((page) => ({ x: page, ind: 0 })), { x: cel, ind: 0 }];
-      let prec = 0;
+        autres = pagesDoc.filter((page) => page !== pageCellule && !page.lien);
+      const ordre = [...liens.map((page) => ({ x: page, ind: 0 })), { x: pageCellule, ind: 0 }];
+      let indentationPrecedente = 0;
       for (const page of autres) {
-        const ind = Math.max(1, Math.min(page.indentation + 1, prec + 1));
+        const ind = Math.max(1, Math.min(page.indentation + 1, indentationPrecedente + 1));
         ordre.push({ x: page, ind });
-        prec = ind;
+        indentationPrecedente = ind;
       }
       await Donnees.ecrire([
         [
@@ -1895,8 +1912,8 @@
     const candidates = Object.keys(meta)
       .filter((identifiantTable) => !fermees.has(identifiantTable))
       .sort((tableA, tableB) => tableA.localeCompare(tableB, "fr"));
-    const colLien = avecPartenaires() && meta[PART.table].colonnes[PART.lien];
-    const lienAJour = !colLien || !page || colLien.formula === formuleLienPartenaire(page);
+    const colonneLien = avecPartenaires() && meta[PART.table].colonnes[PART.lien];
+    const lienAJour = !colonneLien || !page || colonneLien.formula === formuleLienPartenaire(page);
     return `<section class="carte"><h2>Partenaires : consultation des fiches établissement par lien</h2>
       <p class="aide">Un partenaire (préfecture, rectorat…) ouvre la page des partenaires par son lien personnel. Il lit les seules tables cochées ci-dessous
         et règle sa propre fiche (réglages, filtres, modèles), enregistrée dans sa ligne de la table ${esc(PART.table)}. Il ne voit ni les autres pages, ni l'équipe, ni les réglages du document.</p>
@@ -1923,16 +1940,16 @@
               : "";
           })()}
           ${(() => {
-            const col = meta[PART.table].colonnes[PART.academies],
+            const colonne = meta[PART.table].colonnes[PART.academies],
               cible = cibleAcademie();
-            if (!col) return "";
-            if (cible && !/^RefList:/.test(col.type))
+            if (!colonne) return "";
+            if (cible && !/^RefList:/.test(colonne.type))
               return `<p class="avert">La colonne « ${esc(PART.colAcademie)} » des tables ouvertes est une référence vers ${esc(cible)} : le périmètre
               doit en être une liste (références vers ${esc(cible)}), sinon le partenaire ne voit aucune ligne.</p>
               <div class="boutons"><button class="secondaire" id="ac-part-convertir">Convertir « ${esc(PART.academies)} » en liste de références vers ${esc(cible)}</button></div>`;
             const mal = academiesIncompatibles();
             return mal.length
-              ? `<p class="avert">Colonne « ${esc(PART.colAcademie)} » d'un autre type que le périmètre (${esc(col.type)}), qui ne s'y compare pas : ${mal.map(esc).join(", ")}.
+              ? `<p class="avert">Colonne « ${esc(PART.colAcademie)} » d'un autre type que le périmètre (${esc(colonne.type)}), qui ne s'y compare pas : ${mal.map(esc).join(", ")}.
               Ces tables n'afficheront rien aux partenaires limités : donnez-leur une colonne « ${esc(PART.colAcademie)} » du même type.</p>`
               : "";
           })()}
@@ -1967,9 +1984,9 @@
     );
   }
   function academiesIncompatibles() {
-    const col = meta[PART.table].colonnes[PART.academies];
-    if (!col) return [];
-    const liste = /^RefList:/.test(col.type) ? `Ref:${col.type.slice(8)}` : null;
+    const colonne = meta[PART.table].colonnes[PART.academies];
+    if (!colonne) return [];
+    const liste = /^RefList:/.test(colonne.type) ? `Ref:${colonne.type.slice(8)}` : null;
     return tablesPartenaires()
       .filter((identifiantTable) => meta[identifiantTable] && meta[identifiantTable].colonnes[PART.colAcademie])
       .filter((identifiantTable) => {
@@ -1997,12 +2014,12 @@
         colonnesGrist.colId[k] === PART.academies,
     );
     if (i < 0) return { cible, colRef: j >= 0 ? colonnesGrist.id[j] : null, vis: 0, visId: null };
-    const vis = colonnesGrist.visibleCol[i];
+    const colonneAffichee = colonnesGrist.visibleCol[i];
     return {
       cible,
       colRef: j >= 0 ? colonnesGrist.id[j] : null,
-      vis,
-      visId: colonnesGrist.colId[colonnesGrist.id.indexOf(vis)],
+      vis: colonneAffichee,
+      visId: colonnesGrist.colId[colonnesGrist.id.indexOf(colonneAffichee)],
     };
   }
   async function afficherNomsAcademies() {
@@ -2028,7 +2045,7 @@
         grist.docApi.fetchTable(PART.table),
         grist.docApi.fetchTable(affichage.cible),
       ]);
-      const cleN = (valeur) =>
+      const cleNormalisee = (valeur) =>
         String(valeur ?? "")
           .normalize("NFD")
           .replace(/[\u0300-\u036f]/g, "")
@@ -2036,7 +2053,7 @@
           .replace(/\s+/g, " ")
           .trim();
       const parNom = new Map(
-          donneesCible.id.map((id, k) => [cleN(affichage.visId ? donneesCible[affichage.visId][k] : id), id]),
+          donneesCible.id.map((id, k) => [cleNormalisee(affichage.visId ? donneesCible[affichage.visId][k] : id), id]),
         ),
         perdus = [];
       const valeurs = donneesPartenaires.id.map((id, k) => {
@@ -2045,7 +2062,7 @@
           : [];
         const ids = academies
           .map((academie) => {
-            const numero = parNom.get(cleN(academie));
+            const numero = parNom.get(cleNormalisee(academie));
             if (!numero) perdus.push(academie);
             return numero;
           })
@@ -2055,13 +2072,13 @@
       await Donnees.ecrire([
         ["ModifyColumn", PART.table, PART.academies, { type: `RefList:${affichage.cible}`, widgetOptions: "" }],
       ]);
-      const maj = valeurs.map(([id, ids]) => [
+      const actionsMiseAJour = valeurs.map(([id, ids]) => [
         "UpdateRecord",
         PART.table,
         id,
         { [PART.academies]: ids.length ? ["L", ...ids] : null },
       ]);
-      if (maj.length) await Donnees.ecrire(maj);
+      if (actionsMiseAJour.length) await Donnees.ecrire(actionsMiseAJour);
       await charger();
       await afficherNomsAcademies();
       await charger();
@@ -2099,11 +2116,11 @@
     }
     return [];
   }
-  const direPart = (texte, err) => {
+  const direPart = (texte, erreur) => {
     const zone = $("ac-part-statut");
     if (zone) {
       zone.textContent = texte;
-      zone.className = `statut${err ? " err" : " ok"}`;
+      zone.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
   async function creerTablePartenaires() {
@@ -2344,7 +2361,7 @@
       acl = await lireAcl();
       // 2. règles : suppression des anciennes, ajout des nouvelles (attribut utilisateur en tête)
       const ids = aRemplacer(propose).map((regle) => regle.id);
-      let pos =
+      let position =
         Math.max(
           0,
           ...acl.regles
@@ -2360,25 +2377,25 @@
         {
           resource: defaut.id,
           userAttributes: JSON.stringify(attribut),
-          rulePos: pos++,
+          rulePos: position++,
           aclFormula: "",
           permissionsText: "",
           memo: "",
         },
       ]);
       for (const ensemble of propose) {
-        const res = trouver(ensemble.tableId, ensemble.colIds);
+        const ressource = trouver(ensemble.tableId, ensemble.colIds);
         ensemble.regles.forEach((regle) =>
           ajouts.push([
             "AddRecord",
             "_grist_ACLRules",
             null,
             {
-              resource: res.id,
+              resource: ressource.id,
               aclFormula: regle.aclFormula,
               permissionsText: regle.permissionsText,
               memo: regle.memo,
-              rulePos: pos++,
+              rulePos: position++,
             },
           ]),
         );

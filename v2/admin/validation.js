@@ -22,7 +22,7 @@
     { id: "va", role: "va" },
   ];
 
-  let config, general, meta, formulaires, agentsT, ref, espaces, racine;
+  let config, general, meta, formulaires, agentsT, referentiel, espaces, racine;
   const brouillons = {}; // réglage en cours de modification, par table
 
   /* ---------- Lecture ---------- */
@@ -32,7 +32,7 @@
     meta = await Socle.lireMeta();
     formulaires = await repartition.lireFormulairesPublies(general);
     agentsT = await Donnees.lireSiPresente(general.agents);
-    ref = await repartition.lireReferentiel(general, config).catch(() => null);
+    referentiel = await repartition.lireReferentiel(general, config).catch(() => null);
     espaces = [];
     for (const espace of Socle.espaces(general)) {
       if (!meta[espace.reponses]) continue;
@@ -47,20 +47,20 @@
         assoc,
         {},
       );
-      const cols = Object.fromEntries(
+      const colonnesParRole = Object.fromEntries(
         Object.entries(roles)
           .filter(([, role]) => role.col)
           .map(([k, role]) => [k, role.col]),
       );
       let donneesTable = null;
       donneesTable = await Donnees.lireSiPresente(espace.reponses);
-      espaces.push({ ...espace, cols, t: donneesTable, candidats: candidatsAvis(espace.reponses) });
+      espaces.push({ ...espace, cols: colonnesParRole, t: donneesTable, candidats: candidatsAvis(espace.reponses) });
     }
   }
   // Questions à choix des parties de visa des formulaires publiés sur la table : { vd: [colId], va: [colId] }
   function candidatsAvis(table) {
     const out = { vd: new Set(), va: new Set() },
-      cols = meta[table].colonnes;
+      colonnes = meta[table].colonnes;
     for (const formulaire of formulaires.filter((publie) => publie.table === table)) {
       const parties =
         Array.isArray(formulaire.conf.parties) && formulaire.conf.parties.length
@@ -68,7 +68,7 @@
           : PARTIES_DEFAUT;
       (formulaire.conf.blocs || []).forEach((bloc) => {
         const partie = parties.find((candidate) => candidate.id === (bloc.section || "q")),
-          colonne = bloc.colonne && cols[bloc.colonne];
+          colonne = bloc.colonne && colonnes[bloc.colonne];
         if (
           partie &&
           (partie.role === "vd" || partie.role === "va") &&
@@ -81,8 +81,8 @@
     }
     return { vd: [...out.vd], va: [...out.va] };
   }
-  const choixDe = (table, colId) => {
-    const colonne = meta[table] && meta[table].colonnes[colId];
+  const choixDe = (table, identifiantColonne) => {
+    const colonne = meta[table] && meta[table].colonnes[identifiantColonne];
     let options = {};
     try {
       options = colonne && colonne.widgetOptions ? JSON.parse(colonne.widgetOptions) : {};
@@ -91,9 +91,9 @@
     }
     return Array.isArray(options.choices) ? options.choices.map(String) : [];
   };
-  const libelle = (table, colId) => {
-    const colonne = meta[table] && meta[table].colonnes[colId];
-    return (colonne && colonne.label) || colId;
+  const libelle = (table, identifiantColonne) => {
+    const colonne = meta[table] && meta[table].colonnes[identifiantColonne];
+    return (colonne && colonne.label) || identifiantColonne;
   };
 
   // Réglage enregistré (ou proposé) d'une table
@@ -143,10 +143,10 @@
   }
   const colonnesViseursManquantes = () =>
     !meta[general.agents] ? [] : Socle.COLONNES_VISEURS.filter((colonne) => !meta[general.agents].colonnes[colonne.id]);
-  const valeursRef = (role) => {
-    const colonneRole = ref && ref.roles && ref.roles[role];
-    return colonneRole && ref.valeurs && ref.valeurs[colonneRole]
-      ? ref.valeurs[colonneRole].map((entree) => entree.v)
+  const valeursReferentiel = (role) => {
+    const colonneRole = referentiel && referentiel.roles && referentiel.roles[role];
+    return colonneRole && referentiel.valeurs && referentiel.valeurs[colonneRole]
+      ? referentiel.valeurs[colonneRole].map((entree) => entree.v)
       : [];
   };
 
@@ -154,14 +154,14 @@
   function dossiers(espace, reglages) {
     const donneesTable = espace.t;
     if (!donneesTable) return [];
-    const colStatut = reglages.colonne,
+    const colonneStatut = reglages.colonne,
       colonneDerniereVersion = espace.cols.Derniere_version;
-    if (!donneesTable[colStatut]) return [];
+    if (!donneesTable[colonneStatut]) return [];
     return donneesTable.id
       .map((_, i) => i)
       .filter((i) => !colonneDerniereVersion || donneesTable[colonneDerniereVersion][i] === true)
       .map((i) => ({
-        statut: String(donneesTable[colStatut][i] || ""),
+        statut: String(donneesTable[colonneStatut][i] || ""),
         dep: String((donneesTable.Departement || [])[i] || ""),
         aca: String((donneesTable.Academie || [])[i] || ""),
       }))
@@ -186,7 +186,7 @@
   function carteCircuit(espace, k) {
     const reglages = reglage(espace),
       tableReponses = espace.reponses,
-      cand = espace.candidats;
+      candidats = espace.candidats;
     const optionsAvis = (liste, choisi) =>
       (liste.length ? "" : `<option value="">— aucune question de visa —</option>`) +
       liste
@@ -201,32 +201,33 @@
         ...choixDe(tableReponses, reglages.verdict_aca),
       ]),
     ];
-    const colOk = meta[tableReponses].colonnes[reglages.colonne],
+    const colonneStatut = meta[tableReponses].colonnes[reglages.colonne],
       enr =
         config.valeurs.validation &&
         config.valeurs.validation.tables &&
         config.valeurs.validation.tables[tableReponses];
     const formuleAttendue = Socle.formuleStatutValidation(reglages, espace.cols);
-    const aJour = colOk && colOk.isFormula && String(colOk.formula).trim() === formuleAttendue.trim();
-    const sansQuestion = !cand.va.length || (reglages.echelons === "dep_aca" && !cand.vd.length);
-    const sansColEtab = !meta[tableReponses].colonnes.Departement || !meta[tableReponses].colonnes.Academie;
+    const aJour =
+      colonneStatut && colonneStatut.isFormula && String(colonneStatut.formula).trim() === formuleAttendue.trim();
+    const sansQuestion = !candidats.va.length || (reglages.echelons === "dep_aca" && !candidats.vd.length);
+    const sansColonnesEtab = !meta[tableReponses].colonnes.Departement || !meta[tableReponses].colonnes.Academie;
     const etat =
       !enr || !enr.actif
         ? `<span class="pastille">inactif</span>`
         : aJour
           ? `<span class="pastille ok">actif</span> colonne <code>${esc(reglages.colonne)}</code> à jour`
-          : `<span class="pastille manque">à enregistrer</span> la colonne <code>${esc(reglages.colonne)}</code> ${colOk ? "ne suit pas le réglage" : "n'existe pas encore"}`;
+          : `<span class="pastille manque">à enregistrer</span> la colonne <code>${esc(reglages.colonne)}</code> ${colonneStatut ? "ne suit pas le réglage" : "n'existe pas encore"}`;
     return `<section class="carte" data-table="${esc(tableReponses)}"><h2>Circuit de validation — ${esc(espace.libelle)} <small>(table ${esc(tableReponses)})</small></h2>
       <p class="aide">${etat}</p>
-      ${sansQuestion ? `<p class="avert">Il manque une question d'avis${!cand.va.length ? " dans la partie « Visa académique »" : ""}${reglages.echelons === "dep_aca" && !cand.vd.length ? `${!cand.va.length ? " et" : ""} dans la partie « Visa départemental »` : ""} du formulaire : ajoutez une question à choix (Favorable, À revoir…) dans l'onglet Formulaires, puis publiez.</p>` : ""}
+      ${sansQuestion ? `<p class="avert">Il manque une question d'avis${!candidats.va.length ? " dans la partie « Visa académique »" : ""}${reglages.echelons === "dep_aca" && !candidats.vd.length ? `${!candidats.va.length ? " et" : ""} dans la partie « Visa départemental »` : ""} du formulaire : ajoutez une question à choix (Favorable, À revoir…) dans l'onglet Formulaires, puis publiez.</p>` : ""}
       <label class="va-case"><input type="checkbox" data-v="actif"${reglages.actif ? " checked" : ""}> Activer le circuit de validation pour cette table</label>
       <div class="grille">
         <label class="champ"><span>Échelons</span><select data-v="echelons">
           <option value="dep_aca"${reglages.echelons === "dep_aca" ? " selected" : ""}>Département, puis académie</option>
           <option value="aca"${reglages.echelons === "aca" ? " selected" : ""}>Académie seulement</option></select></label>
-        <label class="champ"${reglages.echelons === "aca" ? " hidden" : ""}><span>Avis départemental</span><select data-v="verdict_dep">${optionsAvis(cand.vd, reglages.verdict_dep)}</select>
+        <label class="champ"${reglages.echelons === "aca" ? " hidden" : ""}><span>Avis départemental</span><select data-v="verdict_dep">${optionsAvis(candidats.vd, reglages.verdict_dep)}</select>
           <small>Question à choix de la partie « Visa départemental ».</small></label>
-        <label class="champ"><span>Avis académique</span><select data-v="verdict_aca">${optionsAvis(cand.va, reglages.verdict_aca)}</select>
+        <label class="champ"><span>Avis académique</span><select data-v="verdict_aca">${optionsAvis(candidats.va, reglages.verdict_aca)}</select>
           <small>Question à choix de la partie « Visa académique ».</small></label>
         <div class="champ"><span class="va-titre">Réponses qui valident</span>
           ${
@@ -242,10 +243,10 @@
           <small>Toute autre réponse renvoie le dossier en « À revoir ».</small></div>
       </div>
       ${reglages.echelons === "dep_aca" ? `<label class="va-case"><input type="checkbox" data-v="aca_vise_dep"${reglages.aca_vise_dep ? " checked" : ""}> Un viseur académique peut aussi poser l'avis départemental (département sans viseur, absence…)</label>` : ""}
-      ${sansColEtab ? `<p class="avert">Colonnes Departement et Academie absentes de ${esc(tableReponses)} : le périmètre des viseurs ne pourra pas être contrôlé. Onglet Installation, « Ajouter à ${esc(tableReponses)} les colonnes de l'établissement ».</p>` : ""}
+      ${sansColonnesEtab ? `<p class="avert">Colonnes Departement et Academie absentes de ${esc(tableReponses)} : le périmètre des viseurs ne pourra pas être contrôlé. Onglet Installation, « Ajouter à ${esc(tableReponses)} les colonnes de l'établissement ».</p>` : ""}
       <div class="boutons"><button class="primaire" data-act="enregistrer" data-k="${k}">${reglages.actif ? "Enregistrer et mettre à jour la colonne de statut" : "Enregistrer"}</button>
         <span class="statut" id="va-statut-${k}" role="status"></span></div>
-      ${enr && enr.actif && colOk ? suivi(espace, reglages) : ""}
+      ${enr && enr.actif && colonneStatut ? suivi(espace, reglages) : ""}
     </section>`;
   }
 
@@ -318,12 +319,12 @@
     const listeViseurs = viseurs(),
       avec = listeViseurs.filter((viseur) => viseur.echelon),
       sans = listeViseurs.filter((viseur) => !viseur.echelon && viseur.actif);
-    const deps = valeursRef("Departement"),
-      acas = general.academies && general.academies.length ? general.academies : valeursRef("Academie");
+    const deps = valeursReferentiel("Departement"),
+      acas = general.academies && general.academies.length ? general.academies : valeursReferentiel("Academie");
     const perimetre = (viseur) => {
-      const dep = viseur.echelon === "Départemental",
-        liste = dep ? viseur.departements : viseur.academies,
-        cle = dep ? "Visa_departements" : "Visa_academies";
+      const estDepartemental = viseur.echelon === "Départemental",
+        liste = estDepartemental ? viseur.departements : viseur.academies,
+        cle = estDepartemental ? "Visa_departements" : "Visa_academies";
       return `<div class="va-puces">${
         liste.length
           ? liste
@@ -332,9 +333,9 @@
                   `<span class="va-puce">${esc(valeur)} <button type="button" class="lien-btn" data-retirer="${viseur.id}" data-col="${cle}" data-val="${esc(valeur)}" aria-label="Retirer ${esc(valeur)}">×</button></span>`,
               )
               .join("")
-          : `<span class="pastille reco">${dep ? "tous les départements" : "toutes les académies"}</span>`
+          : `<span class="pastille reco">${estDepartemental ? "tous les départements" : "toutes les académies"}</span>`
       }
-        <input type="text" list="va-dl-${dep ? "dep" : "aca"}" data-ajout="${viseur.id}" data-col="${cle}" placeholder="+ ${dep ? "département" : "académie"}"></div>`;
+        <input type="text" list="va-dl-${estDepartemental ? "dep" : "aca"}" data-ajout="${viseur.id}" data-col="${cle}" placeholder="+ ${estDepartemental ? "département" : "académie"}"></div>`;
     };
     return `<section class="carte"><h2>Viseurs</h2>
       <p class="aide">Agents de l'équipe qui posent les visas : compte Grist, ou lien d'invité (onglet Équipe) pour les services départementaux et académiques sans compte.
@@ -368,11 +369,11 @@
   }
 
   /* ---------- Écritures ---------- */
-  const dire = (id, texte, err) => {
+  const dire = (id, texte, erreur) => {
     const statut = $(id);
     if (statut) {
       statut.textContent = texte;
-      statut.className = `statut${err ? " err" : " ok"}`;
+      statut.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
   async function enregistrer(k) {
@@ -434,8 +435,8 @@
           ? `Circuit enregistré, colonne ${reglages.colonne} à jour. Réappliquez les règles d'accès (onglet Accès).`
           : "Circuit désactivé (la colonne de statut est gardée).",
       );
-    } catch (err) {
-      dire(`va-statut-${k}`, `Échec : ${err.message || err}`, true);
+    } catch (erreur) {
+      dire(`va-statut-${k}`, `Échec : ${erreur.message || erreur}`, true);
     }
   }
   async function majAgent(id, fields, statutId) {
@@ -443,24 +444,25 @@
       await Donnees.ecrire([["UpdateRecord", general.agents, id, fields]]);
       await recharger();
       dire(statutId || "va-statut-v", "Enregistré.");
-    } catch (err) {
-      dire(statutId || "va-statut-v", `Échec : ${err.message || err}`, true);
+    } catch (erreur) {
+      dire(statutId || "va-statut-v", `Échec : ${erreur.message || erreur}`, true);
     }
   }
-  const liste = (identifiantAgent, col) => Socle.listeChoix((agentsT[col] || [])[agentsT.id.indexOf(identifiantAgent)]);
+  const liste = (identifiantAgent, identifiantColonne) =>
+    Socle.listeChoix((agentsT[identifiantColonne] || [])[agentsT.id.indexOf(identifiantAgent)]);
 
   function lier() {
-    racine.querySelectorAll("section[data-table]").forEach((sec, k) => {
+    racine.querySelectorAll("section[data-table]").forEach((section, k) => {
       const espace = espaces[k];
-      const maj = (modification) => {
+      const appliquerModification = (modification) => {
         const reglages = { ...reglage(espace) };
         modification(reglages);
         brouillons[espace.reponses] = reglages;
         dessiner();
       };
-      sec.querySelectorAll("[data-v]").forEach((champ) =>
+      section.querySelectorAll("[data-v]").forEach((champ) =>
         champ.addEventListener("change", () =>
-          maj((reglages) => {
+          appliquerModification((reglages) => {
             const cle = champ.dataset.v;
             reglages[cle] = champ.type === "checkbox" ? champ.checked : champ.value;
             if (cle === "verdict_dep" || cle === "verdict_aca" || cle === "echelons") {
@@ -476,9 +478,9 @@
           }),
         ),
       );
-      sec.querySelectorAll("[data-fav]").forEach((champ) =>
+      section.querySelectorAll("[data-fav]").forEach((champ) =>
         champ.addEventListener("change", () =>
-          maj((reglages) => {
+          appliquerModification((reglages) => {
             reglages.favorables = champ.checked
               ? [...new Set([...reglages.favorables, champ.dataset.fav])]
               : reglages.favorables.filter((valeur) => valeur !== champ.dataset.fav);
@@ -506,8 +508,8 @@
             ]),
           );
           await recharger();
-        } catch (err) {
-          dire("va-statut-col", `Échec : ${err.message || err}`, true);
+        } catch (erreur) {
+          dire("va-statut-col", `Échec : ${erreur.message || erreur}`, true);
         }
       });
     racine.querySelectorAll("[data-echelon]").forEach((menu) =>
@@ -524,15 +526,15 @@
     racine.querySelectorAll("[data-retirer]").forEach((bouton) =>
       bouton.addEventListener("click", () => {
         const id = +bouton.dataset.retirer,
-          col = bouton.dataset.col,
-          restantes = liste(id, col).filter((valeur) => valeur !== bouton.dataset.val);
-        majAgent(id, { [col]: restantes.length ? ["L", ...restantes] : null });
+          identifiantColonne = bouton.dataset.col,
+          restantes = liste(id, identifiantColonne).filter((valeur) => valeur !== bouton.dataset.val);
+        majAgent(id, { [identifiantColonne]: restantes.length ? ["L", ...restantes] : null });
       }),
     );
     racine.querySelectorAll("[data-ajout]").forEach((inp) => {
       const ajouter = () => {
         const id = +inp.dataset.ajout,
-          col = inp.dataset.col,
+          identifiantColonne = inp.dataset.col,
           saisie = inp.value.trim();
         const options = [...(document.getElementById(inp.getAttribute("list")) || { options: [] }).options].map(
           (option) => option.value,
@@ -542,12 +544,12 @@
           dire("va-statut-v", `« ${saisie} » n'est pas dans le référentiel.`, true);
           return;
         }
-        const existantes = liste(id, col);
+        const existantes = liste(id, identifiantColonne);
         if (existantes.includes(saisie)) {
           inp.value = "";
           return;
         }
-        majAgent(id, { [col]: ["L", ...existantes, saisie] });
+        majAgent(id, { [identifiantColonne]: ["L", ...existantes, saisie] });
       };
       inp.addEventListener("change", ajouter);
       inp.addEventListener("keydown", (evenement) => {

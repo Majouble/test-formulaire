@@ -25,7 +25,7 @@
   const MAX_LISTE = 200;
 
   let config, general, meta, racine;
-  const parDep = {}; // ventilation par département plutôt que par académie
+  const parDepartement = {}; // ventilation par département plutôt que par académie
   const cacheRef = new Map(); // référentiel : table -> { t, cols, texte(col, i) }
 
   async function charger() {
@@ -38,12 +38,12 @@
   async function referentiel(table) {
     if (cacheRef.has(table)) return cacheRef.get(table);
     const donneesTable = await grist.docApi.fetchTable(table);
-    const ref = await repartition
+    const donneesReferentiel = await repartition
       .lireReferentiel({ ...general, referentiel: table }, config)
       .catch(() => ({ roles: {} }));
-    const roles = (ref && ref.roles) || {},
+    const roles = (donneesReferentiel && donneesReferentiel.roles) || {},
       choisirColonne = (role, defaut) => roles[role] || (donneesTable[defaut] ? defaut : null);
-    const cols = {
+    const colonnes = {
       nom: choisirColonne("Nom", "Nom"),
       uai: choisirColonne("UAI", "UAI"),
       commune: choisirColonne("Commune", "Commune"),
@@ -51,7 +51,7 @@
       dep: choisirColonne("Departement", "Departement"),
     };
     const libelles = {};
-    for (const k of [cols.aca, cols.dep].filter(Boolean)) {
+    for (const k of [colonnes.aca, colonnes.dep].filter(Boolean)) {
       const cible = socle.cibleRef(((meta[table] || { colonnes: {} }).colonnes[k] || {}).type);
       if (!cible || donneesTable[`${k}_nom`]) continue;
       try {
@@ -77,18 +77,18 @@
           ? valeur.slice(1).join(", ")
           : String(valeur ?? "");
     };
-    const entree = { t: donneesTable, cols, texte };
+    const entree = { t: donneesTable, cols: colonnes, texte };
     cacheRef.set(table, entree);
     return entree;
   }
   async function etat(demande) {
-    const ref = await referentiel(demande.referentiel);
+    const donneesReferentiel = await referentiel(demande.referentiel);
     const reserves = demande.reserves
       ? await moteurDemandes().reservesParEtab(
           await moteurDemandes().tablesReservees(demande.referentiel, config, meta),
         )
       : null;
-    return { ref, av: moteurDemandes().avancement(demande, ref.t, reserves) };
+    return { ref: donneesReferentiel, av: moteurDemandes().avancement(demande, donneesReferentiel.t, reserves) };
   }
 
   /* ---------- Rendu ---------- */
@@ -104,11 +104,11 @@
           minute: "2-digit",
         })
       : "";
-  const libCol = (table, identifiantColonne) =>
+  const libelleColonne = (table, identifiantColonne) =>
     ((meta[table] || { colonnes: {} }).colonnes[identifiantColonne] || {}).label || identifiantColonne;
   const manqueTexte = (demande, ligne) =>
     [
-      ...ligne.manque.map((identifiantColonne) => libCol(demande.referentiel, identifiantColonne)),
+      ...ligne.manque.map((identifiantColonne) => libelleColonne(demande.referentiel, identifiantColonne)),
       ...(ligne.reserveAFaire ? ["éléments réservés"] : []),
     ].join(", ");
 
@@ -140,13 +140,13 @@
   }
 
   async function carte(demande) {
-    const { ref, av: avancement } = await etat(demande),
-      { cols, texte } = ref;
+    const { ref: donneesReferentiel, av: avancement } = await etat(demande),
+      { cols: colonnes, texte } = donneesReferentiel;
     const total = avancement.total,
       complets = avancement.complets,
       reste = avancement.lignes.filter((ligne) => !ligne.complet);
-    const dep = !!parDep[demande.id] && cols.dep,
-      cle = dep ? cols.dep : cols.aca,
+    const estParDepartement = !!parDepartement[demande.id] && colonnes.dep,
+      cle = estParDepartement ? colonnes.dep : colonnes.aca,
       groupes = new Map();
     avancement.lignes.forEach((ligne) => {
       const k = texte(cle, ligne.i) || "(non renseigné)";
@@ -163,7 +163,7 @@
     const retard = demande.echeance && !demande.close && demande.echeance < socle.jourParis(Date.now() / 1000);
     const attendu = [
       demande.donnees && demande.donnees.length
-        ? `données : ${demande.donnees.map((identifiantColonne) => libCol(demande.referentiel, identifiantColonne)).join(", ")}`
+        ? `données : ${demande.donnees.map((identifiantColonne) => libelleColonne(demande.referentiel, identifiantColonne)).join(", ")}`
         : "",
       demande.reserves ? "éléments réservés du dernier signalement" : "",
     ]
@@ -176,7 +176,7 @@
       <p class="aide">${esc(demande.referentiel)} · ${esc(attendu)}${demande.source ? `<br>Sélection : ${esc(demande.source)}` : ""}${demande.consigne ? `<br>Consigne : ${esc(demande.consigne)}` : ""}</p>
       <p><strong>${formaterNombre(complets)}</strong> établissement(s) complet(s) sur <strong>${formaterNombre(total)}</strong> — ${pourcentage(complets, total)}.${avancement.ailleurs ? ` <span class="aide">${formaterNombre(avancement.ailleurs)} absent(s) du référentiel.</span>` : ""}</p>
       <div class="cp-barre" style="max-width:420px"><span style="width:${total ? Math.round((100 * complets) / total) : 0}%"></span></div>
-      <table class="va-table"><thead><tr><th>${dep ? "Département" : "Académie"} <button type="button" class="lien-btn" data-dm-dep="${esc(demande.id)}">${dep ? "par académie" : cols.dep ? "par département" : ""}</button></th>
+      <table class="va-table"><thead><tr><th>${estParDepartement ? "Département" : "Académie"} <button type="button" class="lien-btn" data-dm-dep="${esc(demande.id)}">${estParDepartement ? "par académie" : colonnes.dep ? "par département" : ""}</button></th>
         <th class="va-n">Visés</th><th class="va-n">Complets</th><th class="va-n">À compléter</th><th></th><th class="va-n">Taux</th></tr></thead>
         <tbody>${[...groupes.entries()]
           .sort((groupeA, groupeB) => groupeA[0].localeCompare(groupeB[0], "fr"))
@@ -185,12 +185,12 @@
       <details${reste.length && reste.length <= 30 ? " open" : ""}><summary><strong>À compléter (${formaterNombre(reste.length)})</strong></summary>
         ${
           reste.length
-            ? `<table class="va-table"><thead><tr><th>Établissement</th><th>UAI</th><th>Commune</th><th>${cols.dep ? "Département" : "Académie"}</th><th>Manque</th></tr></thead><tbody>
+            ? `<table class="va-table"><thead><tr><th>Établissement</th><th>UAI</th><th>Commune</th><th>${colonnes.dep ? "Département" : "Académie"}</th><th>Manque</th></tr></thead><tbody>
           ${reste
             .slice(0, MAX_LISTE)
             .map(
               (ligne) =>
-                `<tr><td>${esc(texte(cols.nom, ligne.i))}</td><td>${esc(texte(cols.uai, ligne.i))}</td><td>${esc(texte(cols.commune, ligne.i))}</td><td>${esc(texte(cols.dep || cols.aca, ligne.i))}</td><td>${esc(manqueTexte(demande, ligne))}</td></tr>`,
+                `<tr><td>${esc(texte(colonnes.nom, ligne.i))}</td><td>${esc(texte(colonnes.uai, ligne.i))}</td><td>${esc(texte(colonnes.commune, ligne.i))}</td><td>${esc(texte(colonnes.dep || colonnes.aca, ligne.i))}</td><td>${esc(manqueTexte(demande, ligne))}</td></tr>`,
             )
             .join("")}</tbody></table>
           ${reste.length > MAX_LISTE ? `<p class="aide">${MAX_LISTE} premiers affichés ; le fichier les contient tous.</p>` : ""}`
@@ -204,11 +204,11 @@
   }
 
   /* ---------- Écritures ---------- */
-  const dire = (texte, err) => {
+  const dire = (texte, erreur) => {
     const statut = $("dm-statut");
     if (statut) {
       statut.textContent = texte;
-      statut.className = `statut${err ? " err" : " ok"}`;
+      statut.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
   async function modifier(id, transformation) {
@@ -227,8 +227,8 @@
       .liste(config)
       .find((demandeCourante) => demandeCourante.id === id);
     if (!demande) return;
-    const { ref, av: avancement } = await etat(demande),
-      { cols, texte } = ref;
+    const { ref: donneesReferentiel, av: avancement } = await etat(demande),
+      { cols: colonnes, texte } = donneesReferentiel;
     const echapperCsv = (valeur) => {
       const texte = String(valeur ?? "");
       return /[";\n\r]/.test(texte) ? `"${texte.replace(/"/g, '""')}"` : texte;
@@ -240,11 +240,11 @@
         ["UAI", "Nom", "Commune", "Département", "Académie", "Manque"].join(";"),
         ...lignes.map((ligne) =>
           [
-            texte(cols.uai, ligne.i),
-            texte(cols.nom, ligne.i),
-            texte(cols.commune, ligne.i),
-            texte(cols.dep, ligne.i),
-            texte(cols.aca, ligne.i),
+            texte(colonnes.uai, ligne.i),
+            texte(colonnes.nom, ligne.i),
+            texte(colonnes.commune, ligne.i),
+            texte(colonnes.dep, ligne.i),
+            texte(colonnes.aca, ligne.i),
             manqueTexte(demande, ligne),
           ]
             .map(echapperCsv)
@@ -283,7 +283,7 @@
     );
     racine.querySelectorAll("[data-dm-dep]").forEach((bouton) =>
       bouton.addEventListener("click", () => {
-        parDep[bouton.dataset.dmDep] = !parDep[bouton.dataset.dmDep];
+        parDepartement[bouton.dataset.dmDep] = !parDepartement[bouton.dataset.dmDep];
         dessiner();
       }),
     );

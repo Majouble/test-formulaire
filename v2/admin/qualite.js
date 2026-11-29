@@ -79,7 +79,7 @@
     const parType = Object.keys(TYPES)
       .map((k) => ({ k, l: liste.filter((anomalie) => anomalie.type === k) }))
       .filter((groupe) => groupe.l.length);
-    const nbType = (k) =>
+    const nombreParType = (k) =>
       toutes.filter(
         (anomalie) =>
           anomalie.type === k &&
@@ -100,7 +100,7 @@
         <label>Contrôle <select id="qa-type"><option value="">tous</option>${Object.entries(TYPES)
           .map(
             ([k, type]) =>
-              `<option value="${k}"${filtre.type === k ? " selected" : ""}>${esc(type.titre)} (${nbType(k)})</option>`,
+              `<option value="${k}"${filtre.type === k ? " selected" : ""}>${esc(type.titre)} (${nombreParType(k)})</option>`,
           )
           .join("")}</select></label>
         <label>Statut <select id="qa-statut">${[
@@ -179,7 +179,7 @@
           minute: "2-digit",
         })
       : "";
-  const libDossier = (fiche) =>
+  const libelleDossier = (fiche) =>
     `n° ${fiche.id}${fiche.derniere.qualif ? ` · ${fiche.derniere.qualif}` : ""}${heureDe(fiche) ? ` · ${heureDe(fiche)}` : ""}${fiche.lignes.length > 1 ? ` · ${fiche.lignes.length} saisies` : ""}`;
   const parDate = (anomalie) =>
     anomalie.fiches
@@ -187,46 +187,48 @@
       .sort((ficheA, ficheB) => (ficheA.initiale.cree || 0) - (ficheB.initiale.cree || 0) || ficheA.id - ficheB.id);
   function fusionHtml(anomalie) {
     const fichesTriees = parDate(anomalie),
-      opts = (choisi) =>
+      options = (choisi) =>
         fichesTriees
           .map(
             (fiche) =>
-              `<option value="${fiche.id}"${fiche === choisi ? " selected" : ""}>${esc(libDossier(fiche))}</option>`,
+              `<option value="${fiche.id}"${fiche === choisi ? " selected" : ""}>${esc(libelleDossier(fiche))}</option>`,
           )
           .join("");
-    return `<div class="qa-fusion"><span>Même affaire ? Rattacher le dossier</span> <select data-fus-src aria-label="Dossier à rattacher">${opts(fichesTriees[0])}</select>
-      <span>au dossier</span> <select data-fus-cible aria-label="Dossier qui le reçoit">${opts(fichesTriees[fichesTriees.length - 1])}</select>
+    return `<div class="qa-fusion"><span>Même affaire ? Rattacher le dossier</span> <select data-fus-src aria-label="Dossier à rattacher">${options(fichesTriees[0])}</select>
+      <span>au dossier</span> <select data-fus-cible aria-label="Dossier qui le reçoit">${options(fichesTriees[fichesTriees.length - 1])}</select>
       <button type="button" class="secondaire petit" data-fusionner>Rattacher</button>
       <span class="aide">Ses saisies deviennent des versions de l'autre dossier, rangées par date.</span></div>`;
   }
   async function fusionner(anomalie, elementListe) {
     const esp = espaceDe(anomalie),
-      src = anomalie.fiches.find((fiche) => fiche.id === +elementListe.querySelector("[data-fus-src]").value),
+      ficheSource = anomalie.fiches.find((fiche) => fiche.id === +elementListe.querySelector("[data-fus-src]").value),
       cib = anomalie.fiches.find((fiche) => fiche.id === +elementListe.querySelector("[data-fus-cible]").value);
-    if (!esp || !src || !cib) return;
-    if (src === cib) {
+    if (!esp || !ficheSource || !cib) return;
+    if (ficheSource === cib) {
       dire("Choisissez deux dossiers différents.", true);
       return;
     }
     if (
       !confirm(
-        `Rattacher le dossier ${libDossier(src)} au dossier ${libDossier(cib)} ?\n\nSes ${src.lignes.length} saisie(s) deviennent des versions du dossier n° ${cib.id}, rangées par date de saisie : la plus récente reste la dernière version, la plus ancienne devient le signalement initial (« Nouveau signalement »). Le dossier n° ${src.id} disparaît de la liste des signalements ; ses sites et lignes liées suivent.`,
+        `Rattacher le dossier ${libelleDossier(ficheSource)} au dossier ${libelleDossier(cib)} ?\n\nSes ${ficheSource.lignes.length} saisie(s) deviennent des versions du dossier n° ${cib.id}, rangées par date de saisie : la plus récente reste la dernière version, la plus ancienne devient le signalement initial (« Nouveau signalement »). Le dossier n° ${ficheSource.id} disparaît de la liste des signalements ; ses sites et lignes liées suivent.`,
       )
     )
       return;
     try {
-      const resultat = await moteur.fusionner(esp, src, cib);
-      await moteur.marquer([anomalie], "corrige", `dossier n° ${src.id} rattaché au n° ${cib.id}`).catch(() => {});
+      const resultat = await moteur.fusionner(esp, ficheSource, cib);
+      await moteur
+        .marquer([anomalie], "corrige", `dossier n° ${ficheSource.id} rattaché au n° ${cib.id}`)
+        .catch(() => {});
       Donnees.viderCache();
       await relancer(
-        `Dossier n° ${src.id} rattaché au dossier n° ${cib.id} (${resultat.versions} saisie(s)${resultat.liees.length ? `, ${resultat.liees.join(", ")}` : ""}).`,
+        `Dossier n° ${ficheSource.id} rattaché au dossier n° ${cib.id} (${resultat.versions} saisie(s)${resultat.liees.length ? `, ${resultat.liees.join(", ")}` : ""}).`,
       );
     } catch (erreur) {
       dire(`Rattachement refusé par Grist (${erreur.message || erreur}).`, true);
     }
   }
   function lier() {
-    const sel = (id, k) => {
+    const lierSelecteur = (id, k) => {
       if ($(id))
         $(id).addEventListener("change", (evenement) => {
           filtre[k] = evenement.target.value;
@@ -234,9 +236,9 @@
           dessiner();
         });
     };
-    sel("qa-espace", "espace");
-    sel("qa-type", "type");
-    sel("qa-statut", "statut");
+    lierSelecteur("qa-espace", "espace");
+    lierSelecteur("qa-type", "type");
+    lierSelecteur("qa-statut", "statut");
     $("qa-relancer").addEventListener("click", () => {
       Donnees.viderCache();
       relancer();
@@ -278,11 +280,11 @@
         });
     });
   }
-  const dire = (texte, err) => {
+  const dire = (texte, erreur) => {
     const zoneMessage = $("qa-statut-msg");
     if (zoneMessage) {
       zoneMessage.textContent = texte;
-      zoneMessage.className = `statut${err ? " err" : " ok"}`;
+      zoneMessage.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
 

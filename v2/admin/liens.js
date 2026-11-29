@@ -86,18 +86,18 @@
     }
     try {
       const tableDonnees = await Donnees.lire(groupe.table);
-      const ref = await repartition.lireReferentiel({ ...general, referentiel: groupe.table }, config);
-      const roles = ref.roles || {};
-      const col = (role, defaut) => roles[role] || (tableDonnees[defaut] ? defaut : null);
+      const referentiel = await repartition.lireReferentiel({ ...general, referentiel: groupe.table }, config);
+      const roles = referentiel.roles || {};
+      const colonneDuRole = (role, defaut) => roles[role] || (tableDonnees[defaut] ? defaut : null);
       donnees = {
         table: groupe.table,
         t: tableDonnees,
-        ref,
+        ref: referentiel,
         cols: {
-          nom: col("Nom", "Nom"),
-          uai: col("UAI", "UAI"),
-          commune: col("Commune", "Commune"),
-          mail: col("Mail", "Mail"),
+          nom: colonneDuRole("Nom", "Nom"),
+          uai: colonneDuRole("UAI", "UAI"),
+          commune: colonneDuRole("Commune", "Commune"),
+          mail: colonneDuRole("Mail", "Mail"),
         },
       };
       donnees.valeurs = valeursColonnes(groupe.table, tableDonnees);
@@ -112,8 +112,8 @@
       .filter(Boolean);
   function valeursColonnes(table, tableDonnees) {
     const out = {},
-      cols = (meta[table] && meta[table].colonnes) || {};
-    for (const colonne of Object.values(cols)) {
+      colonnes = (meta[table] && meta[table].colonnes) || {};
+    for (const colonne of Object.values(colonnes)) {
       if (
         !/^(Text|Choice|ChoiceList|Any)$/.test(String(colonne.type).split(":")[0]) ||
         !tableDonnees[colonne.colId] ||
@@ -251,29 +251,29 @@
   // Lignes du référentiel retenues par le filtre
   function lignesFiltrees() {
     if (!donnees || !donnees.t) return [];
-    const { t: tableDonnees, cols } = donnees,
+    const { t: tableDonnees, cols: colonnes } = donnees,
       recherche = Socle.normaliser(filtre.recherche);
     const crit = Object.entries(filtre.crit).filter(([, choisies]) => choisies && choisies.size);
     return tableDonnees.id
       .map((id, i) => i)
       .filter((i) => {
-        if (filtre.avecMail && cols.mail && !String(tableDonnees[cols.mail][i] || "").trim()) return false;
+        if (filtre.avecMail && colonnes.mail && !String(tableDonnees[colonnes.mail][i] || "").trim()) return false;
         if (filtre.sansCle && lisible((tableDonnees[CLE] || [])[i])) return false;
-        for (const [identifiantColonne, vals] of crit)
+        for (const [identifiantColonne, valeursChoisies] of crit)
           if (
             !valeursCellule(tableDonnees[identifiantColonne] ? tableDonnees[identifiantColonne][i] : null).some(
-              (texte) => vals.has(texte),
+              (texte) => valeursChoisies.has(texte),
             )
           )
             return false;
         if (recherche) {
-          const txt = Socle.normaliser(
-            [cols.nom, cols.uai, cols.commune]
+          const texteLigne = Socle.normaliser(
+            [colonnes.nom, colonnes.uai, colonnes.commune]
               .filter(Boolean)
               .map((identifiantColonne) => tableDonnees[identifiantColonne][i])
               .join(" "),
           );
-          if (!recherche.split(/\s+/).every((mot) => txt.includes(mot))) return false;
+          if (!recherche.split(/\s+/).every((mot) => texteLigne.includes(mot))) return false;
         }
         return true;
       });
@@ -291,8 +291,8 @@
   ];
   const MAX_PUCES = 30;
   function filtresDisponibles() {
-    const { cols } = donnees,
-      exclues = new Set([CLE, LIEN, cols.mail, cols.nom, cols.uai].filter(Boolean));
+    const { cols: colonnes } = donnees,
+      exclues = new Set([CLE, LIEN, colonnes.mail, colonnes.nom, colonnes.uai].filter(Boolean));
     return Object.keys(donnees.valeurs || {}).filter((identifiantColonne) => !exclues.has(identifiantColonne));
   }
   function filtresAffiches() {
@@ -323,16 +323,16 @@
     );
 
   function cartePublipostage() {
-    const sel =
+    const selecteurGroupe =
       groupes.length > 1
         ? `<label class="champ"><span>Référentiel</span><select id="li-groupe">${groupes.map((groupeCandidat, k) => `<option value="${k}"${k === choix ? " selected" : ""}>${esc(groupeCandidat.table)}</option>`).join("")}</select></label>`
         : "";
     if (!donnees || donnees.erreur)
-      return `<section class="carte"><h2>Publipostage</h2>${sel}<p class="avert">${esc(donnees ? `Table ${donnees.table} illisible : ${donnees.erreur}` : "Référentiel illisible.")}</p></section>`;
+      return `<section class="carte"><h2>Publipostage</h2>${selecteurGroupe}<p class="avert">${esc(donnees ? `Table ${donnees.table} illisible : ${donnees.erreur}` : "Référentiel illisible.")}</p></section>`;
     const groupe = groupes[choix];
     if (!groupe.cle || !groupe.lien)
-      return `<section class="carte"><h2>Publipostage</h2>${sel}<p class="vide">Ajoutez d'abord les clés et les liens (étape 1 ci-dessus).</p></section>`;
-    const { ref, cols } = donnees;
+      return `<section class="carte"><h2>Publipostage</h2>${selecteurGroupe}<p class="vide">Ajoutez d'abord les clés et les liens (étape 1 ci-dessus).</p></section>`;
+    const { ref: referentiel, cols: colonnes } = donnees;
     const criteres = filtresAffiches(),
       ajoutables = filtresDisponibles().filter((identifiantColonne) => !criteres.includes(identifiantColonne));
     const lignes = lignesFiltrees(),
@@ -340,22 +340,22 @@
     const sansLien = lignes.filter((i) => !lienDe(i)).length;
     // un filtre par colonne : boutons si peu de valeurs, sinon liste déroulante et valeurs choisies
     const puces = (identifiantColonne) => {
-      const vals = donnees.valeurs[identifiantColonne] || [],
+      const valeurs = donnees.valeurs[identifiantColonne] || [],
         pris = filtre.crit[identifiantColonne] || new Set();
       const bouton = (entree) =>
         `<button type="button" class="puce-ps${pris.has(entree.v) ? " on" : ""}" data-crit="${esc(identifiantColonne)}" data-val="${esc(entree.v)}">${esc(entree.v)} <small>${entree.n}</small></button>`;
       // au-delà de 30 valeurs : saisie avec suggestions (on tape quelques lettres), valeurs choisies en boutons
-      const corps = !vals.length
+      const corps = !valeurs.length
         ? `<span class="vide">colonne vide${identifiantColonne === "Nom_circonscription" ? " : relancez l'import de l'annuaire (onglet Référentiel) pour la remplir" : ""}</span>`
-        : vals.length <= MAX_PUCES
-          ? vals.map(bouton).join("")
-          : `${vals
+        : valeurs.length <= MAX_PUCES
+          ? valeurs.map(bouton).join("")
+          : `${valeurs
               .filter((entree) => pris.has(entree.v))
               .map(bouton)
               .join(
                 "",
-              )}<input type="text" list="li-dl-${esc(identifiantColonne)}" data-crit-saisie="${esc(identifiantColonne)}" placeholder="${pris.size ? "Ajouter une valeur…" : `Taper pour choisir parmi ${vals.length} valeurs…`}">
-          <datalist id="li-dl-${esc(identifiantColonne)}">${vals
+              )}<input type="text" list="li-dl-${esc(identifiantColonne)}" data-crit-saisie="${esc(identifiantColonne)}" placeholder="${pris.size ? "Ajouter une valeur…" : `Taper pour choisir parmi ${valeurs.length} valeurs…`}">
+          <datalist id="li-dl-${esc(identifiantColonne)}">${valeurs
             .filter((entree) => !pris.has(entree.v))
             .map((entree) => `<option value="${esc(entree.v)}">${entree.n} établissement(s)</option>`)
             .join("")}</datalist>`;
@@ -365,13 +365,13 @@
     const apercu = lignes
       .slice(0, MAX_LIGNES)
       .map((i) => {
-        const mail = valeur(cols.mail, i),
+        const mail = valeur(colonnes.mail, i),
           lien = lienDe(i);
         const href =
           mail && lien
             ? `mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent(remplir(message.objet, i))}&body=${encodeURIComponent(remplir(message.corps, i))}`
             : "";
-        return `<tr><td><strong>${esc(valeur(cols.nom, i))}</strong></td><td>${esc(valeur(cols.uai, i))}</td><td>${esc(valeur(cols.commune, i))}</td><td>${mail ? esc(mail) : `<span class="pastille manque">sans adresse</span>`}</td>
+        return `<tr><td><strong>${esc(valeur(colonnes.nom, i))}</strong></td><td>${esc(valeur(colonnes.uai, i))}</td><td>${esc(valeur(colonnes.commune, i))}</td><td>${mail ? esc(mail) : `<span class="pastille manque">sans adresse</span>`}</td>
         <td>${lien ? `<span class="pastille ok">lien</span>` : `<span class="pastille manque">sans clé</span>`}</td>
         <td class="li-actions">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener" title="Ouvrir le message dans la messagerie">✉</a>` : ""}
           ${lien ? `<button type="button" class="lien-btn" data-copier="${i}" title="Copier le lien">Copier</button>` : ""}
@@ -380,13 +380,13 @@
       .join("");
     return `<section class="carte"><h2>Publipostage</h2>
       <p class="aide">Choisissez les établissements, ajustez le message, puis téléchargez le fichier CSV pour une fusion de courriels (Word et Outlook, ou un flux n8n) : une ligne par établissement, avec son adresse, son lien et le message déjà rempli. Pour quelques envois, ✉ ouvre le message dans votre messagerie.</p>
-      ${sel}
+      ${selecteurGroupe}
       ${criteres.map(puces).join("")}
       ${
         groupe.table === general.referentiel &&
         meta[groupe.table] &&
         !meta[groupe.table].colonnes.Nom_circonscription &&
-        !(ref.roles || {}).Nom_circonscription
+        !(referentiel.roles || {}).Nom_circonscription
           ? `<div class="li-crit"><span class="li-crit-nom">Circonscription</span><span class="vide">colonne Nom_circonscription absente du référentiel : relancez l'import de l'annuaire (onglet Référentiel), qui la crée et la remplit.</span></div>`
           : ""
       }
@@ -398,7 +398,7 @@
       }
       <div class="li-filtres">
         <input type="text" id="li-recherche" placeholder="Nom, UAI ou commune" value="${esc(filtre.recherche)}">
-        ${cols.mail ? `<label><input type="checkbox" id="li-avec-mail"${filtre.avecMail ? " checked" : ""}> Avec une adresse seulement</label>` : ""}
+        ${colonnes.mail ? `<label><input type="checkbox" id="li-avec-mail"${filtre.avecMail ? " checked" : ""}> Avec une adresse seulement</label>` : ""}
         <label><input type="checkbox" id="li-sans-cle"${filtre.sansCle ? " checked" : ""}> Sans clé seulement</label>
         ${Object.values(filtre.crit).some((choisies) => choisies && choisies.size) || filtre.recherche ? `<button type="button" class="lien-btn" id="li-effacer">Effacer les filtres</button>` : ""}
       </div>
@@ -431,15 +431,15 @@
       const texte = String(contenu ?? "");
       return /[";\n\r]/.test(texte) ? `"${texte.replace(/"/g, '""')}"` : texte;
     };
-    const { cols } = donnees;
+    const { cols: colonnes } = donnees;
     const lignes = lignesFiltrees().filter((i) => lienDe(i));
-    const tete = ["UAI", "Nom", "Commune", "Mail", "Lien", "Objet", "Message"];
+    const entete = ["UAI", "Nom", "Commune", "Mail", "Lien", "Objet", "Message"];
     const corps = lignes.map((i) =>
       [
-        valeur(cols.uai, i),
-        valeur(cols.nom, i),
-        valeur(cols.commune, i),
-        valeur(cols.mail, i),
+        valeur(colonnes.uai, i),
+        valeur(colonnes.nom, i),
+        valeur(colonnes.commune, i),
+        valeur(colonnes.mail, i),
         lienDe(i),
         remplir(message.objet, i),
         remplir(message.corps, i),
@@ -447,7 +447,7 @@
         .map(proteger)
         .join(";"),
     );
-    return { texte: "﻿" + [tete.join(";"), ...corps].join("\r\n") + "\r\n", n: lignes.length };
+    return { texte: "﻿" + [entete.join(";"), ...corps].join("\r\n") + "\r\n", n: lignes.length };
   }
   function telecharger() {
     const { texte, n: nombre } = csv();
@@ -471,11 +471,11 @@
   }
 
   /* ---------- Écritures ---------- */
-  const dire = (id, texte, err) => {
+  const dire = (id, texte, erreur) => {
     const statut = $(id);
     if (statut) {
       statut.textContent = texte;
-      statut.className = `statut${err ? " err" : " ok"}`;
+      statut.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
   const uuid = () =>
@@ -527,15 +527,16 @@
   }
   async function creerPage(k) {
     const groupe = groupes[k],
-      sel = $(`li-form-${k}`),
+      selecteurFormulaire = $(`li-form-${k}`),
       formulaire =
-        groupe.formulaires.find((candidat) => candidat.nom === (sel ? sel.value : groupe.formulaires[0].nom)) ||
-        groupe.formulaires[0];
+        groupe.formulaires.find(
+          (candidat) => candidat.nom === (selecteurFormulaire ? selecteurFormulaire.value : groupe.formulaires[0].nom),
+        ) || groupe.formulaires[0];
     try {
       const tablesGrist = await Donnees.lire("_grist_Tables"),
         tref = tablesGrist.id[tablesGrist.tableId.indexOf(formulaire.table)];
-      const res = await Donnees.ecrire([["CreateViewSection", tref, 0, "custom", null, null]]);
-      const vueCreee = (res && res.retValues && res.retValues[0]) || {};
+      const resultat = await Donnees.ecrire([["CreateViewSection", tref, 0, "custom", null, null]]);
+      const vueCreee = (resultat && resultat.retValues && resultat.retValues[0]) || {};
       if (!vueCreee.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
       const sections = await Donnees.lire("_grist_Views_section"),
         i = sections.id.indexOf(vueCreee.sectionRef);
@@ -557,19 +558,19 @@
         access: "full",
         widgetOptions: { ...(vuePerso.widgetOptions || {}), formulaire: formulaire.nom, etablissements: groupe.table },
       });
-      const acts = [
+      const actions = [
         ["UpdateRecord", "_grist_Views_section", vueCreee.sectionRef, { options: JSON.stringify(options), title: nom }],
         ["UpdateRecord", "_grist_Views", vueCreee.viewRef, { name: nom }],
       ];
       // le lien vise cette page
       if (groupe.lien)
-        acts.push([
+        actions.push([
           "ModifyColumn",
           groupe.table,
           LIEN,
           { formula: repartition.formuleLien(groupe.attribut, vueCreee.viewRef) },
         ]);
-      await Donnees.ecrire(acts);
+      await Donnees.ecrire(actions);
       await recharger();
       dire(`li-statut-${k}`, `Page « ${nom} » créée${groupe.lien ? " ; les liens l'ouvrent désormais" : ""}.`);
     } catch (erreur) {
@@ -622,16 +623,16 @@
     racine.querySelectorAll("[data-act]").forEach((bouton) =>
       bouton.addEventListener("click", () => {
         const k = Number(bouton.dataset.g),
-          act = bouton.dataset.act;
+          action = bouton.dataset.act;
         bouton.disabled = true;
         const fin = () => {
           bouton.disabled = false;
         };
-        if (act === "colonnes") ajouterColonnes(k).finally(fin);
-        else if (act === "cles") genererCles(k).finally(fin);
-        else if (act === "page") creerPage(k).finally(fin);
-        else if (act === "formule") majFormule(k).finally(fin);
-        else if (act === "onglet-acces") {
+        if (action === "colonnes") ajouterColonnes(k).finally(fin);
+        else if (action === "cles") genererCles(k).finally(fin);
+        else if (action === "page") creerPage(k).finally(fin);
+        else if (action === "formule") majFormule(k).finally(fin);
+        else if (action === "onglet-acces") {
           fin();
           const boutonAcces = document.querySelector('nav button[data-onglet="acces"]');
           if (boutonAcces) boutonAcces.click();
@@ -704,11 +705,11 @@
         filtre.recherche = champRecherche.value;
         clearTimeout(lier.t);
         lier.t = setTimeout(() => {
-          const pos = champRecherche.selectionStart;
+          const position = champRecherche.selectionStart;
           dessiner();
           const champ = $("li-recherche");
           champ.focus();
-          champ.setSelectionRange(pos, pos);
+          champ.setSelectionRange(position, position);
         }, 250);
       });
     if ($("li-avec-mail"))

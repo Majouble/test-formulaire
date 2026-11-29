@@ -67,19 +67,19 @@
   let glisse = null; // id de l'action déplacée
 
   const table = () => general.actions || "Actions";
-  const isoDeDate = (sec) => (sec ? new Date(sec * 1000).toISOString().slice(0, 10) : "");
+  const isoDeDate = (secondes) => (secondes ? new Date(secondes * 1000).toISOString().slice(0, 10) : "");
   const dateDeIso = (iso) => {
     if (!iso) return null;
     const [annee, mois, j] = iso.split("-").map(Number);
     return Date.UTC(annee, mois - 1, j) / 1000;
   };
   const aujourdhuiUTC = () => Date.parse(Outils.dates.aujourdhui() + "T00:00:00Z") / 1000; // aujourd'hui (Paris), au format des colonnes Date
-  const dateCourte = (sec) =>
-    new Date(sec * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
-  const dateHeure = (sec) =>
-    Outils.dates.dateHeure(sec, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const statutDef = (nom) => reglages.statuts.find((statut) => statut.nom === nom) || null;
-  const estClos = (tache) => !!(statutDef(tache.statut) || {}).clos;
+  const dateCourte = (secondes) =>
+    new Date(secondes * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
+  const dateHeure = (secondes) =>
+    Outils.dates.dateHeure(secondes, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const definitionStatut = (nom) => reglages.statuts.find((statut) => statut.nom === nom) || null;
+  const estClos = (tache) => !!(definitionStatut(tache.statut) || {}).clos;
   const enRetard = (tache) => !estClos(tache) && tache.echeance && tache.echeance < aujourdhuiUTC();
   const pourAujourdhui = (tache) => !estClos(tache) && tache.echeance === aujourdhuiUTC();
   const agentDe = (id) => (agents || []).find((agent) => agent.id === id) || null;
@@ -136,7 +136,7 @@
         })),
       ];
     }
-    const cols = reglages.statuts.map((statut) => ({
+    const colonnesStatuts = reglages.statuts.map((statut) => ({
       cle: statut.nom,
       libelle: statut.nom,
       couleur: statut.couleur,
@@ -145,10 +145,12 @@
       champ: "statut",
     }));
     const inconnus = [
-      ...new Set(actions.filter((tache) => !tache.archivee && !statutDef(tache.statut)).map((tache) => tache.statut)),
+      ...new Set(
+        actions.filter((tache) => !tache.archivee && !definitionStatut(tache.statut)).map((tache) => tache.statut),
+      ),
     ];
     return [
-      ...cols,
+      ...colonnesStatuts,
       ...inconnus.map((nom) => ({
         cle: nom,
         libelle: nom || "(sans statut)",
@@ -206,9 +208,11 @@
     }
     const taches = filtrees(),
       ouvertes = actions.filter((tache) => !tache.archivee && !estClos(tache));
-    const nbArchives = actions.filter((tache) => tache.archivee).length;
+    const nombreArchivees = actions.filter((tache) => tache.archivee).length;
     const debutJour = Outils.dates.instant(Outils.dates.aujourdhui()) / 1000; // minuit à Paris
-    const respOpts = agents.filter((agent) => agent.actif || actions.some((tache) => tache.responsable === agent.id));
+    const optionsResponsable = agents.filter(
+      (agent) => agent.actif || actions.some((tache) => tache.responsable === agent.id),
+    );
     racine.innerHTML = `
       ${manquantes.length ? `<div class="bandeau alerte" style="margin:12px 16px 0">La table ${esc(table())} date d'une version antérieure (colonnes à ajouter : ${esc(manquantes.join(", "))}). <button class="primaire" id="ak-completer" style="margin-left:8px">Compléter la table</button></div>` : ""}
       <div class="ak-barre">
@@ -217,9 +221,9 @@
         <label class="ak-lib">Grouper par <select id="ak-groupe">${GROUPES.map(([valeur, libelle]) => `<option value="${valeur}"${vue.groupe === valeur ? " selected" : ""}>${libelle}</option>`).join("")}</select></label>
         <label class="ak-lib">Trier <select id="ak-tri">${TRIS.map(([valeur, libelle]) => `<option value="${valeur}"${vue.tri === valeur ? " selected" : ""}>${libelle}</option>`).join("")}</select></label>
         <select id="ak-resp" aria-label="Filtrer par responsable"><option value="">Tous les responsables</option><option value="aucun"${filtreResp === "aucun" ? " selected" : ""}>Sans responsable</option>
-          ${respOpts.map((agent) => `<option value="${agent.id}"${filtreResp === String(agent.id) ? " selected" : ""}>${esc(agent.nom)}</option>`).join("")}</select>
+          ${optionsResponsable.map((agent) => `<option value="${agent.id}"${filtreResp === String(agent.id) ? " selected" : ""}>${esc(agent.nom)}</option>`).join("")}</select>
         <select id="ak-prio" aria-label="Filtrer par priorité"><option value="">Toutes priorités</option>${Socle.PRIORITES_ACTION.map((priorite) => `<option${filtrePrio === priorite ? " selected" : ""}>${priorite}</option>`).join("")}</select>
-        <button class="secondaire petit${archives ? " actif" : ""}" id="ak-archives">📦 Archives (${nbArchives})</button>
+        <button class="secondaire petit${archives ? " actif" : ""}" id="ak-archives">📦 Archives (${nombreArchivees})</button>
         <button class="secondaire petit" id="ak-reglages">⚙ Colonnes et cartes</button>
       </div>
       <div class="ak-sous-barre">
@@ -269,8 +273,8 @@
       retard = enRetard(tache),
       jour = pourAujourdhui(tache),
       ouvert = deplies.has(tache.id);
-    const def = statutDef(tache.statut);
-    const desc =
+    const definition = definitionStatut(tache.statut);
+    const description =
       affichage.description && tache.description
         ? ouvert || tache.description.length <= 140
           ? tache.description
@@ -279,9 +283,9 @@
     return `<article class="ak-carte prio-${Socle.normaliser(tache.priorite)}${retard ? " retard" : ""}" draggable="${archives ? "false" : "true"}" data-id="${tache.id}" tabindex="0" aria-label="${esc(tache.titre)}">
       <div class="ak-carte-tete"><span class="ak-titre">${esc(tache.titre) || "<em>Sans titre</em>"}</span>
         <span class="ak-badges">${affichage.priorite && tache.priorite !== "Moyenne" ? `<span class="ak-prio prio-${Socle.normaliser(tache.priorite)}">${esc(tache.priorite)}</span>` : ""}
-          ${vue.groupe !== "statut" || archives ? `<span class="ak-statut-b" style="--c:${(def || {}).couleur || "#94a3b8"}">${esc(tache.statut || "—")}</span>` : ""}
+          ${vue.groupe !== "statut" || archives ? `<span class="ak-statut-b" style="--c:${(definition || {}).couleur || "#94a3b8"}">${esc(tache.statut || "—")}</span>` : ""}
           <button type="button" class="ak-deplier" data-deplier="${tache.id}" title="${ouvert ? "Replier" : "Détails"}" aria-label="${ouvert ? "Replier" : "Détails"}">${ouvert ? "▴" : "▾"}</button></span></div>
-      ${desc ? `<p class="ak-desc">${esc(desc)}</p>` : ""}
+      ${description ? `<p class="ak-desc">${esc(description)}</p>` : ""}
       <div class="ak-carte-pied">
         <span class="ak-dates">${affichage.echeance && tache.echeance ? `<span class="ak-date${retard ? " retard" : jour ? " jour" : ""}">📅 ${esc(dateCourte(tache.echeance))}${retard ? " · en retard" : jour ? " · aujourd'hui" : ""}</span>` : ""}
           ${estClos(tache) && tache.faitLe ? `<span class="ak-date">✓ ${esc(dateHeure(tache.faitLe))}</span>` : ""}
@@ -309,10 +313,10 @@
   function fenetre() {
     if (!edition) return "";
     const tacheEditee = edition,
-      respOpts = agents.filter((agent) => agent.actif || agent.id === tacheEditee.responsable);
+      optionsResponsable = agents.filter((agent) => agent.actif || agent.id === tacheEditee.responsable);
     const statuts = [
       ...reglages.statuts.map((statut) => statut.nom),
-      ...(tacheEditee.statut && !statutDef(tacheEditee.statut) ? [tacheEditee.statut] : []),
+      ...(tacheEditee.statut && !definitionStatut(tacheEditee.statut) ? [tacheEditee.statut] : []),
     ];
     return `<div class="ak-voile" id="ak-voile"><div class="ak-fenetre" role="dialog" aria-modal="true" aria-labelledby="ak-f-titre">
       <h2 id="ak-f-titre">${tacheEditee.id ? "Modifier l'action" : "Nouvelle action"}</h2>
@@ -321,7 +325,7 @@
       <div class="ak-grille">
         <label class="champ"><span>Statut</span><select id="ak-statut-f">${statuts.map((statut) => `<option${statut === tacheEditee.statut ? " selected" : ""}>${esc(statut)}</option>`).join("")}</select></label>
         <label class="champ"><span>Priorité</span><select id="ak-priorite">${Socle.PRIORITES_ACTION.map((priorite) => `<option${priorite === tacheEditee.priorite ? " selected" : ""}>${esc(priorite)}</option>`).join("")}</select></label>
-        <label class="champ"><span>Responsable</span><select id="ak-responsable"><option value="">—</option>${respOpts.map((agent) => `<option value="${agent.id}"${agent.id === tacheEditee.responsable ? " selected" : ""}>${esc(agent.nom)}</option>`).join("")}</select></label>
+        <label class="champ"><span>Responsable</span><select id="ak-responsable"><option value="">—</option>${optionsResponsable.map((agent) => `<option value="${agent.id}"${agent.id === tacheEditee.responsable ? " selected" : ""}>${esc(agent.nom)}</option>`).join("")}</select></label>
         <label class="champ"><span>Échéance</span><input type="date" id="ak-echeance" value="${esc(isoDeDate(tacheEditee.echeance))}"></label>
       </div>
       ${tacheEditee.id ? `<p class="aide">${tacheEditee.creePar ? `Créée par ${esc(tacheEditee.creePar)}` : "Créée"}${tacheEditee.creeLe ? ` le ${esc(dateHeure(tacheEditee.creeLe))}` : ""}${tacheEditee.faitLe ? ` · close le ${esc(dateHeure(tacheEditee.faitLe))}` : ""}${tacheEditee.archivee ? " · archivée" : ""}.</p>` : ""}
@@ -386,11 +390,11 @@
     ecouter("ak-nouvelle", "click", () => ouvrir(null, {}));
     ecouter("ak-recherche", "input", (evenement) => {
       recherche = evenement.target.value;
-      const pos = evenement.target.selectionStart;
+      const position = evenement.target.selectionStart;
       dessiner();
       const champRecherche = $("ak-recherche");
       champRecherche.focus();
-      champRecherche.setSelectionRange(pos, pos);
+      champRecherche.setSelectionRange(position, position);
     });
     ecouter("ak-groupe", "change", (evenement) => {
       vue.groupe = evenement.target.value;
@@ -649,11 +653,11 @@
         supprimer();
       });
   }
-  const dire = (id, texte, err) => {
+  const dire = (id, texte, erreur) => {
     const element = $(id);
     if (element) {
       element.textContent = texte;
-      element.className = `statut${err ? " err" : " ok"}`;
+      element.className = `statut${erreur ? " err" : " ok"}`;
     }
   };
   const action = (...actionsGrist) => Donnees.ecrire(actionsGrist);
@@ -665,8 +669,8 @@
   /* ---------- Écritures : actions ---------- */
   // Passage dans / hors de la colonne de clôture : heure de réalisation notée ou effacée
   function champsStatut(nouveau, ancien) {
-    const nouveauClos = !!(statutDef(nouveau) || {}).clos,
-      ancienClos = !!(statutDef(ancien) || {}).clos;
+    const nouveauClos = !!(definitionStatut(nouveau) || {}).clos,
+      ancienClos = !!(definitionStatut(ancien) || {}).clos;
     return nouveauClos && !ancienClos
       ? { Fait_le: Date.now() / 1000 }
       : !nouveauClos && ancienClos
@@ -699,8 +703,8 @@
       edition = null;
       await relire();
       dire("ak-statut", tacheEditee.id ? "Action enregistrée." : "Action créée.");
-    } catch (err) {
-      dire("ak-f-statut", `Enregistrement refusé par Grist (${err.message || err}).`, true);
+    } catch (erreur) {
+      dire("ak-f-statut", `Enregistrement refusé par Grist (${erreur.message || erreur}).`, true);
     }
   }
   async function dupliquer() {
@@ -719,8 +723,8 @@
       edition = null;
       await relire();
       dire("ak-statut", "Action dupliquée.");
-    } catch (err) {
-      dire("ak-f-statut", `Duplication refusée par Grist (${err.message || err}).`, true);
+    } catch (erreur) {
+      dire("ak-f-statut", `Duplication refusée par Grist (${erreur.message || erreur}).`, true);
     }
   }
   async function deplacer(id, champ, cle, index) {
@@ -736,15 +740,15 @@
       const voisines = trier(
         filtrees().filter((autreTache) => autreTache.id !== id && valeurDe(autreTache, champ) === cle),
       );
-      const prec = voisines[index - 1],
-        suiv = voisines[index];
+      const precedente = voisines[index - 1],
+        suivante = voisines[index];
       const nouvelOrdre =
-        prec && suiv
-          ? (cleOrdre(prec) + cleOrdre(suiv)) / 2
-          : prec
-            ? cleOrdre(prec) + 1
-            : suiv
-              ? cleOrdre(suiv) - 1
+        precedente && suivante
+          ? (cleOrdre(precedente) + cleOrdre(suivante)) / 2
+          : precedente
+            ? cleOrdre(precedente) + 1
+            : suivante
+              ? cleOrdre(suivante) - 1
               : 1;
       if (nouvelOrdre !== tache.ordre) champs.Ordre = nouvelOrdre;
     }
@@ -759,8 +763,8 @@
     try {
       await action(["UpdateRecord", table(), id, champs]);
       dire("ak-statut", champs.Statut ? `« ${tache.titre} » → ${champs.Statut}` : "Action déplacée.");
-    } catch (err) {
-      dire("ak-statut", `Déplacement refusé par Grist (${err.message || err}).`, true);
+    } catch (erreur) {
+      dire("ak-statut", `Déplacement refusé par Grist (${erreur.message || erreur}).`, true);
     }
     await relire();
   }
@@ -769,8 +773,8 @@
       await action(["UpdateRecord", table(), id, { Archivee: oui }]);
       await relire();
       dire("ak-statut", oui ? "Action archivée (bouton « Archives » pour la retrouver)." : "Action restaurée.");
-    } catch (err) {
-      dire("ak-statut", `Refusé par Grist (${err.message || err}).`, true);
+    } catch (erreur) {
+      dire("ak-statut", `Refusé par Grist (${erreur.message || erreur}).`, true);
     }
   }
   async function supprimer() {
@@ -779,8 +783,8 @@
       edition = null;
       await relire();
       dire("ak-statut", "Action supprimée.");
-    } catch (err) {
-      dire("ak-f-statut", `Suppression refusée par Grist (${err.message || err}).`, true);
+    } catch (erreur) {
+      dire("ak-f-statut", `Suppression refusée par Grist (${erreur.message || erreur}).`, true);
     }
   }
 
@@ -851,7 +855,7 @@
   }
   async function ecrireReglages(statuts, cartes, renommages, deplacements) {
     const meta = await Socle.lireMeta(),
-      acts = [];
+      actionsGrist = [];
     const nouveau = {
       statuts: statuts.map(({ nom, couleur, emoji, clos }) => ({ nom, couleur, emoji, clos })),
       cartes,
@@ -859,27 +863,27 @@
     for (const [ancien, nom] of renommages)
       actions
         .filter((tache) => tache.statut === ancien)
-        .forEach((tache) => acts.push(["UpdateRecord", table(), tache.id, { Statut: nom }]));
+        .forEach((tache) => actionsGrist.push(["UpdateRecord", table(), tache.id, { Statut: nom }]));
     for (const [ancien, cible] of deplacements)
       actions
         .filter((tache) => tache.statut === ancien)
-        .forEach((tache) => acts.push(["UpdateRecord", table(), tache.id, { Statut: cible }]));
-    const col = meta[table()] && meta[table()].colonnes.Statut;
-    if (col && /^Choice/.test(col.type)) {
+        .forEach((tache) => actionsGrist.push(["UpdateRecord", table(), tache.id, { Statut: cible }]));
+    const colonne = meta[table()] && meta[table()].colonnes.Statut;
+    if (colonne && /^Choice/.test(colonne.type)) {
       let options = {};
       try {
-        options = JSON.parse(col.widgetOptions || "{}") || {};
+        options = JSON.parse(colonne.widgetOptions || "{}") || {};
       } catch (_) {
         options = {};
       }
-      acts.push([
+      actionsGrist.push([
         "ModifyColumn",
         table(),
         "Statut",
         { widgetOptions: JSON.stringify({ ...options, ...JSON.parse(Socle.optionsStatuts(nouveau.statuts)) }) },
       ]);
     }
-    await Donnees.ecrire([Socle.actionConfig(config, "actions", nouveau), ...acts]);
+    await Donnees.ecrire([Socle.actionConfig(config, "actions", nouveau), ...actionsGrist]);
     config = await Socle.lireConfig();
     reglages = Socle.reglagesActions(config);
   }
@@ -918,8 +922,8 @@
         "ak-statut",
         `Colonnes et cartes enregistrées.${renommages.length ? ` Renommage reporté : ${renommages.map(([ancien, nouveau]) => `${ancien} → ${nouveau}`).join(", ")}.` : ""}`,
       );
-    } catch (err) {
-      dire("ak-reg-statut", `Enregistrement refusé par Grist (${err.message || err}).`, true);
+    } catch (erreur) {
+      dire("ak-reg-statut", `Enregistrement refusé par Grist (${erreur.message || erreur}).`, true);
     }
   }
   async function ajouterColonneRapide() {
@@ -942,8 +946,8 @@
       nouvelleColonne = null;
       dessiner();
       dire("ak-statut", `Colonne « ${nom} » ajoutée.`);
-    } catch (err) {
-      dire("ak-statut", `Ajout refusé par Grist (${err.message || err}).`, true);
+    } catch (erreur) {
+      dire("ak-statut", `Ajout refusé par Grist (${erreur.message || erreur}).`, true);
     }
   }
 

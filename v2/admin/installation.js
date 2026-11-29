@@ -116,14 +116,14 @@
     bouton.disabled = true;
     try {
       const tref = meta[Socle.TABLE_ADMIN].ref;
-      const res = await Donnees.ecrire([["CreateViewSection", tref, 0, "custom", null, null]]);
-      const retour = (res && res.retValues && res.retValues[0]) || {};
+      const resultat = await Donnees.ecrire([["CreateViewSection", tref, 0, "custom", null, null]]);
+      const retour = (resultat && resultat.retValues && resultat.retValues[0]) || {};
       if (!retour.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
-      const sec = await Donnees.lire("_grist_Views_section"),
-        i = sec.id.indexOf(retour.sectionRef);
+      const sectionsGrist = await Donnees.lire("_grist_Views_section"),
+        i = sectionsGrist.id.indexOf(retour.sectionRef);
       let options = {};
       try {
-        options = JSON.parse((i >= 0 && sec.options[i]) || "{}") || {};
+        options = JSON.parse((i >= 0 && sectionsGrist.options[i]) || "{}") || {};
       } catch (_) {
         options = {};
       }
@@ -192,12 +192,12 @@
       .join("");
   }
 
-  function optionsTables(sel, valeur) {
+  function optionsTables(selecteur, valeur) {
     const noms = Object.keys(meta)
       .filter((identifiantTable) => !identifiantTable.startsWith("_grist"))
       .sort();
     if (valeur && !noms.includes(valeur)) noms.unshift(valeur);
-    sel.innerHTML =
+    selecteur.innerHTML =
       noms.map((nom) => `<option ${nom === valeur ? "selected" : ""}>${esc(nom)}</option>`).join("") +
       (noms.includes(valeur) && meta[valeur] ? "" : "");
   }
@@ -226,14 +226,14 @@
       zone.innerHTML = `<p class="vide">Table « ${esc(tableId)} » absente : elle sera créée par l'installation.</p>`;
       return;
     }
-    const ctx = { reponses: plan.general.reponses, referentiel: plan.referentiel };
+    const contexte = { reponses: plan.general.reponses, referentiel: plan.referentiel };
     const lignes = Socle.COLONNES_ATTENDUES[famille]
-      .map((def) => {
-        const association = roles[def.role] || {},
-          choisi = choixRoles[famille][def.role];
+      .map((colonneAttendue) => {
+        const association = roles[colonneAttendue.role] || {},
+          choisi = choixRoles[famille][colonneAttendue.role];
         const courant = choisi !== undefined ? choisi : association.col || "";
-        const compat = Socle.colonnesCompatibles(famille, def.role, tMeta, ctx);
-        const opts = [
+        const compat = Socle.colonnesCompatibles(famille, colonneAttendue.role, tMeta, contexte);
+        const options = [
           `<option value="">— aucune —</option>`,
           ...compat.map((colonne) => `<option ${colonne === courant ? "selected" : ""}>${esc(colonne)}</option>`),
         ].join("");
@@ -242,11 +242,11 @@
             ? `<span class="pastille reco">modifiée</span>`
             : association.col
               ? `<span class="pastille ${association.origine === "reconnaissance" ? "reco" : "ok"}">${esc(association.origine)}</span>`
-              : def.obligatoire
+              : colonneAttendue.obligatoire
                 ? `<span class="pastille manque">à créer</span>`
                 : `<span class="pastille">facultatif</span>`;
-        return `<tr><td><strong>${esc(def.role)}</strong><br><span class="detail" style="color:var(--doux);font-size:12px">${esc(def.libelle)}</span></td>
-        <td><select data-famille="${famille}" data-role="${esc(def.role)}">${opts}</select>${association.alerte ? `<div class="statut err">${esc(association.alerte)}</div>` : ""}</td>
+        return `<tr><td><strong>${esc(colonneAttendue.role)}</strong><br><span class="detail" style="color:var(--doux);font-size:12px">${esc(colonneAttendue.libelle)}</span></td>
+        <td><select data-famille="${famille}" data-role="${esc(colonneAttendue.role)}">${options}</select>${association.alerte ? `<div class="statut err">${esc(association.alerte)}</div>` : ""}</td>
         <td>${pastille}</td></tr>`;
       })
       .join("");
@@ -296,14 +296,14 @@
       return;
     $("btn-appliquer").disabled = true;
     statut("statut-actions", "Application en cours…");
-    const res = await Socle.appliquer(coches);
-    $("journal").innerHTML = res
+    const resultat = await Socle.appliquer(coches);
+    $("journal").innerHTML = resultat
       .map(
         (resultat) =>
           `<li class="${resultat.ok ? "" : "err"}">${resultat.ok ? "✓" : "✗"} ${esc(resultat.etape.titre)}${resultat.ok ? "" : ` — ${esc(resultat.erreur)}`}</li>`,
       )
       .join("");
-    const echecs = res.filter((resultat) => !resultat.ok).length;
+    const echecs = resultat.filter((resultat) => !resultat.ok).length;
     await charger();
     statut(
       "statut-actions",
@@ -408,8 +408,8 @@
       for (const [role, association] of Object.entries(roles))
         if (association.col && association.col !== role) valeur[famille][role] = association.col;
     for (const famille of ["reponses", "referentiel"])
-      for (const [role, col] of Object.entries(choixRoles[famille])) {
-        if (col && col !== role) valeur[famille][role] = col;
+      for (const [role, colonneChoisie] of Object.entries(choixRoles[famille])) {
+        if (colonneChoisie && colonneChoisie !== role) valeur[famille][role] = colonneChoisie;
         else delete valeur[famille][role];
       }
     try {
