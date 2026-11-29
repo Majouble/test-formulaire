@@ -15,7 +15,7 @@
 (function () {
   "use strict";
   const { esc, $ } = Outils;
-  const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
+  const formaterNombre = (nombre) => Number(nombre || 0).toLocaleString("fr-FR");
   const COL = { effectif: "Effectif", annee: "Effectif_rentree" };
   const TAILLE_LOT = 400;
   const SOURCES = {
@@ -61,35 +61,37 @@
 
   /* ---------- API open data ---------- */
   async function lireJson(url) {
-    let r;
+    let reponse;
     try {
-      r = await fetch(url);
+      reponse = await fetch(url);
     } catch (_) {
       throw new Error(`${new URL(url).host} est injoignable depuis votre navigateur (réseau, pare-feu ou proxy).`);
     }
-    if (!r.ok) {
-      let d = "";
+    if (!reponse.ok) {
+      let message = "";
       try {
-        d = (await r.json()).message || "";
+        message = (await reponse.json()).message || "";
       } catch (_) {}
-      throw new Error(`l'API a répondu ${r.status}${d ? ` : ${d}` : ""}`);
+      throw new Error(`l'API a répondu ${reponse.status}${message ? ` : ${message}` : ""}`);
     }
-    return r.json();
+    return reponse.json();
   }
-  const guillemets = (v) => `"${String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-  const litteral = (champ, v) =>
-    NUMERIQUE.test(champ.type || "") && /^-?\d+(\.\d+)?$/.test(String(v)) ? String(v) : guillemets(v);
+  const guillemets = (valeur) => `"${String(valeur).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+  const litteral = (champ, valeur) =>
+    NUMERIQUE.test(champ.type || "") && /^-?\d+(\.\d+)?$/.test(String(valeur)) ? String(valeur) : guillemets(valeur);
   // Champ le plus probable : premier motif qui trouve un champ du bon genre
   const deviner = (champs, motifs, filtre = () => true) => {
-    for (const m of motifs) {
-      const f = champs.find((c) => filtre(c) && (m.test(c.name) || m.test(Socle.normaliser(c.label))));
-      if (f) return f.name;
+    for (const motif of motifs) {
+      const champTrouve = champs.find(
+        (champJeu) => filtre(champJeu) && (motif.test(champJeu.name) || motif.test(Socle.normaliser(champJeu.label))),
+      );
+      if (champTrouve) return champTrouve.name;
     }
     return "";
   };
   function devinerChamps(j, sourceId, cleRef) {
-    const num = (c) => NUMERIQUE.test(c.type || ""),
-      txt = (c) => !num(c);
+    const num = (champJeu) => NUMERIQUE.test(champJeu.type || ""),
+      txt = (champJeu) => !num(champJeu);
     j.cle =
       j.cle ||
       (sourceId === "ESR" && cleRef !== "UAI"
@@ -133,51 +135,56 @@
     meta = await Socle.lireMeta();
     config = await Socle.lireConfig(meta);
     general = Socle.general(config);
-    for (const e of Socle.espaces(general)) {
-      if (!meta[e.referentiel] || (etat[e.champ] && etat[e.champ].espace.referentiel === e.referentiel)) {
-        if (etat[e.champ]) etat[e.champ].espace = e;
+    for (const espace of Socle.espaces(general)) {
+      if (
+        !meta[espace.referentiel] ||
+        (etat[espace.champ] && etat[espace.champ].espace.referentiel === espace.referentiel)
+      ) {
+        if (etat[espace.champ]) etat[espace.champ].espace = espace;
         continue;
       }
       const assoc =
-        e.referentiel === general.referentiel
+        espace.referentiel === general.referentiel
           ? (config && config.valeurs.roles && config.valeurs.roles.referentiel) || {}
           : {};
       const roles = Socle.associerColonnes(
         "referentiel",
-        meta[e.referentiel],
-        { reponses: e.reponses, referentiel: e.referentiel },
+        meta[espace.referentiel],
+        { reponses: espace.reponses, referentiel: espace.referentiel },
         assoc,
         {},
       );
-      const cols = meta[e.referentiel].colonnes,
+      const cols = meta[espace.referentiel].colonnes,
         uai = roles.UAI && roles.UAI.col;
-      const cleRef = e.champ === "ESR" && cols.Identifiant_Paysage ? "Identifiant_Paysage" : uai || "";
-      const enr = ((config && config.valeurs.effectifs) || {})[e.champ] || {};
-      etat[e.champ] = {
-        espace: e,
+      const cleRef = espace.champ === "ESR" && cols.Identifiant_Paysage ? "Identifiant_Paysage" : uai || "";
+      const enr = ((config && config.valeurs.effectifs) || {})[espace.champ] || {};
+      etat[espace.champ] = {
+        espace: espace,
         cleRef,
         roles,
-        jeux: SOURCES[e.champ].jeux.map((j) => ({ ...j, ...((enr.jeux || {})[j.id] || {}), champs: null })),
+        jeux: SOURCES[espace.champ].jeux.map((j) => ({ ...j, ...((enr.jeux || {})[j.id] || {}), champs: null })),
         bilan: null,
       };
     }
   }
 
   /* ---------- Étapes ---------- */
-  async function chercher(ch) {
-    const x = etat[ch],
-      src = SOURCES[ch];
-    for (const j of x.jeux) {
+  async function chercher(codeChamp) {
+    const etatChamp = etat[codeChamp],
+      src = SOURCES[codeChamp];
+    for (const j of etatChamp.jeux) {
       j.erreur = "";
       j.champs = null;
       for (const id of [...new Set([j.dataset, ...j.candidats].filter(Boolean))]) {
         try {
-          const d = await lireJson(src.base + id);
-          j.champs = (d.fields || (d.dataset && d.dataset.fields) || []).map((f) => ({
-            name: f.name,
-            label: f.label || f.name,
-            type: f.type || "",
-          }));
+          const description = await lireJson(src.base + id);
+          j.champs = (description.fields || (description.dataset && description.dataset.fields) || []).map(
+            (champApi) => ({
+              name: champApi.name,
+              label: champApi.label || champApi.name,
+              type: champApi.type || "",
+            }),
+          );
           if (j.champs.length) {
             if (j.dataset !== id) {
               j.cle = j.total = j.annee = "";
@@ -185,8 +192,8 @@
             j.dataset = id;
             break;
           }
-        } catch (e) {
-          j.erreur = e.message || String(e);
+        } catch (erreur) {
+          j.erreur = erreur.message || String(erreur);
         }
       }
       if (!j.champs) {
@@ -194,43 +201,46 @@
         continue;
       }
       j.erreur = "";
-      devinerChamps(j, ch, x.cleRef);
-      await lireAnnees(ch, j);
+      devinerChamps(j, codeChamp, etatChamp.cleRef);
+      await lireAnnees(codeChamp, j);
     }
-    x.bilan = null;
+    etatChamp.bilan = null;
   }
-  async function lireAnnees(ch, j) {
+  async function lireAnnees(codeChamp, j) {
     j.annees = [];
     if (!j.annee) return;
     try {
-      const d = await lireJson(
-        `${SOURCES[ch].base}${j.dataset}/records?select=${encodeURIComponent(`${j.annee}, count(*) as n`)}&group_by=${encodeURIComponent(j.annee)}&limit=100`,
+      const resultat = await lireJson(
+        `${SOURCES[codeChamp].base}${j.dataset}/records?select=${encodeURIComponent(`${j.annee}, count(*) as n`)}&group_by=${encodeURIComponent(j.annee)}&limit=100`,
       );
-      j.annees = (d.results || [])
-        .map((r) => String(r[j.annee] ?? ""))
+      j.annees = (resultat.results || [])
+        .map((ligne) => String(ligne[j.annee] ?? ""))
         .filter(Boolean)
         .sort()
         .reverse();
       if (!j.anneeChoisie || !j.annees.includes(j.anneeChoisie)) j.anneeChoisie = j.annees[0] || "";
-    } catch (e) {
-      j.erreur = `années illisibles : ${e.message || e}`;
+    } catch (erreur) {
+      j.erreur = `années illisibles : ${erreur.message || erreur}`;
     }
   }
-  const champ = (j, n) => (j.champs || []).find((c) => c.name === n) || { name: n, type: "" };
-  async function comparer(ch) {
-    const x = etat[ch],
-      src = SOURCES[ch],
+  const champ = (j, nomChamp) =>
+    (j.champs || []).find((champJeu) => champJeu.name === nomChamp) || { name: nomChamp, type: "" };
+  async function comparer(codeChamp) {
+    const etatChamp = etat[codeChamp],
+      src = SOURCES[codeChamp],
       parCle = new Map(),
       lus = [];
     const academies = (general.academies || []).filter(Boolean);
-    for (const j of x.jeux.filter((j) => j.champs && !j.ignore)) {
+    for (const j of etatChamp.jeux.filter((j) => j.champs && !j.ignore)) {
       if (!j.cle || !j.total || !j.annee) {
         lus.push({ j, n: 0, erreur: `${!j.cle ? "clé" : !j.total ? "effectif" : "année"} à choisir` });
         continue;
       }
       const where = [
         j.annee && j.anneeChoisie ? `${j.annee}=${litteral(champ(j, j.annee), j.anneeChoisie)}` : "",
-        j.aca && academies.length ? `(${academies.map((a) => `${j.aca}=${guillemets(a)}`).join(" OR ")})` : "",
+        j.aca && academies.length
+          ? `(${academies.map((academie) => `${j.aca}=${guillemets(academie)}`).join(" OR ")})`
+          : "",
       ]
         .filter(Boolean)
         .join(" AND ");
@@ -238,111 +248,120 @@
         const lignes = await lireJson(
           `${src.base}${j.dataset}/exports/json?select=${encodeURIComponent([j.cle, j.total].join(","))}${where ? `&where=${encodeURIComponent(where)}` : ""}`,
         );
-        let n = 0;
-        for (const l of lignes) {
-          const k = String(l[j.cle] ?? "")
+        let nombreLignes = 0;
+        for (const ligne of lignes) {
+          const k = String(ligne[j.cle] ?? "")
               .trim()
               .toUpperCase(),
-            v = Number(l[j.total]);
-          if (!k || !Number.isFinite(v)) continue;
-          n++;
-          const p = parCle.get(k) || { total: 0, jeux: new Set() };
-          p.total += v;
-          p.jeux.add(j.nom);
-          parCle.set(k, p);
+            valeur = Number(ligne[j.total]);
+          if (!k || !Number.isFinite(valeur)) continue;
+          nombreLignes++;
+          const cumul = parCle.get(k) || { total: 0, jeux: new Set() };
+          cumul.total += valeur;
+          cumul.jeux.add(j.nom);
+          parCle.set(k, cumul);
         }
-        lus.push({ j, n });
-      } catch (e) {
-        lus.push({ j, n: 0, erreur: e.message || String(e) });
+        lus.push({ j, n: nombreLignes });
+      } catch (erreur) {
+        lus.push({ j, n: 0, erreur: erreur.message || String(erreur) });
       }
     }
     // rapprochement avec le référentiel
-    const t = await Donnees.lire(x.espace.referentiel),
-      cles = t[x.cleRef] || [],
-      cols = meta[x.espace.referentiel].colonnes;
-    const avant = t[COL.effectif] || [],
+    const donneesReferentiel = await Donnees.lire(etatChamp.espace.referentiel),
+      cles = donneesReferentiel[etatChamp.cleRef] || [],
+      cols = meta[etatChamp.espace.referentiel].colonnes;
+    const avant = donneesReferentiel[COL.effectif] || [],
       anneeTexte = [
-        ...new Set(x.jeux.filter((j) => j.champs && !j.ignore && j.anneeChoisie).map((j) => j.anneeChoisie)),
+        ...new Set(etatChamp.jeux.filter((j) => j.champs && !j.ignore && j.anneeChoisie).map((j) => j.anneeChoisie)),
       ].join(", ");
-    const nom = x.roles.Nom && x.roles.Nom.col,
-      type = x.roles.Type && x.roles.Type.col;
+    const nom = etatChamp.roles.Nom && etatChamp.roles.Nom.col,
+      type = etatChamp.roles.Type && etatChamp.roles.Type.col;
     const maj = [],
       sans = new Map();
     let trouves = 0;
-    t.id.forEach((id, i) => {
+    donneesReferentiel.id.forEach((id, i) => {
       const k = String(cles[i] ?? "")
           .trim()
           .toUpperCase(),
-        p = k && parCle.get(k);
-      if (!p) {
-        const ty = String((type && t[type][i]) || "(sans type)");
-        sans.set(ty, (sans.get(ty) || 0) + 1);
+        cumul = k && parCle.get(k);
+      if (!cumul) {
+        const typeEtablissement = String((type && donneesReferentiel[type][i]) || "(sans type)");
+        sans.set(typeEtablissement, (sans.get(typeEtablissement) || 0) + 1);
         return;
       }
       trouves++;
-      const v = Math.round(p.total);
-      if (avant[i] !== v || (t[COL.annee] || [])[i] !== anneeTexte)
-        maj.push({ id, v, nom: nom ? t[nom][i] : `n° ${id}`, avant: avant[i], plusieurs: p.jeux.size > 1 });
+      const effectif = Math.round(cumul.total);
+      if (avant[i] !== effectif || (donneesReferentiel[COL.annee] || [])[i] !== anneeTexte)
+        maj.push({
+          id,
+          v: effectif,
+          nom: nom ? donneesReferentiel[nom][i] : `n° ${id}`,
+          avant: avant[i],
+          plusieurs: cumul.jeux.size > 1,
+        });
     });
-    x.bilan = {
+    etatChamp.bilan = {
       lus,
       trouves,
-      total: t.id.length,
+      total: donneesReferentiel.id.length,
       maj,
-      sans: [...sans.entries()].sort((a, b) => b[1] - a[1]),
+      sans: [...sans.entries()].sort((premier, second) => second[1] - premier[1]),
       anneeTexte,
       inconnues: [...parCle.keys()].filter(
         (k) =>
           !cles.some(
-            (c) =>
-              String(c ?? "")
+            (cleLigne) =>
+              String(cleLigne ?? "")
                 .trim()
                 .toUpperCase() === k,
           ),
       ).length,
-      colonnes: [COL.effectif, COL.annee].filter((c) => !cols[c]),
-      somme: [...parCle.values()].reduce((s, p) => s + p.total, 0),
+      colonnes: [COL.effectif, COL.annee].filter((identifiantColonne) => !cols[identifiantColonne]),
+      somme: [...parCle.values()].reduce((sommeCourante, cumul) => sommeCourante + cumul.total, 0),
     };
   }
-  async function ecrire(ch) {
-    const x = etat[ch],
-      b = x.bilan,
-      T = x.espace.referentiel;
+  async function ecrire(codeChamp) {
+    const etatChamp = etat[codeChamp],
+      comparaison = etatChamp.bilan,
+      tableReferentiel = etatChamp.espace.referentiel;
     const aCreer = [];
-    if (!meta[T].colonnes[COL.effectif])
+    if (!meta[tableReferentiel].colonnes[COL.effectif])
       aCreer.push([
         "AddColumn",
-        T,
+        tableReferentiel,
         COL.effectif,
         { type: "Int", isFormula: false, label: "Effectif", untieColIdFromLabel: true },
       ]);
-    if (!meta[T].colonnes[COL.annee])
+    if (!meta[tableReferentiel].colonnes[COL.annee])
       aCreer.push([
         "AddColumn",
-        T,
+        tableReferentiel,
         COL.annee,
         { type: "Text", isFormula: false, label: "Effectif (année)", untieColIdFromLabel: true },
       ]);
     if (aCreer.length) await Donnees.ecrire(aCreer);
-    for (let k = 0; k < b.maj.length; k += TAILLE_LOT) {
-      const lot = b.maj.slice(k, k + TAILLE_LOT);
+    for (let k = 0; k < comparaison.maj.length; k += TAILLE_LOT) {
+      const lot = comparaison.maj.slice(k, k + TAILLE_LOT);
       await Donnees.ecrire([
         [
           "BulkUpdateRecord",
-          T,
-          lot.map((m) => m.id),
-          { [COL.effectif]: lot.map((m) => m.v), [COL.annee]: lot.map(() => b.anneeTexte) },
+          tableReferentiel,
+          lot.map((miseAJour) => miseAJour.id),
+          { [COL.effectif]: lot.map((miseAJour) => miseAJour.v), [COL.annee]: lot.map(() => comparaison.anneeTexte) },
         ],
       ]);
-      dire(ch, `Écriture… ${nf(Math.min(k + TAILLE_LOT, b.maj.length))} / ${nf(b.maj.length)}`);
+      dire(
+        codeChamp,
+        `Écriture… ${formaterNombre(Math.min(k + TAILLE_LOT, comparaison.maj.length))} / ${formaterNombre(comparaison.maj.length)}`,
+      );
     }
     // réglages retenus (jeu de données et champs), repris à la prochaine mise à jour
-    const v = (config && config.valeurs.effectifs) || {};
+    const reglages = (config && config.valeurs.effectifs) || {};
     await Socle.ecrireConfig("effectifs", {
-      ...v,
-      [ch]: {
+      ...reglages,
+      [codeChamp]: {
         jeux: Object.fromEntries(
-          x.jeux.map((j) => [
+          etatChamp.jeux.map((j) => [
             j.id,
             {
               dataset: j.dataset || "",
@@ -354,35 +373,35 @@
           ]),
         ),
         maj: new Date().toISOString(),
-        annee: b.anneeTexte,
+        annee: comparaison.anneeTexte,
       },
     });
   }
   // Colonne Effectif recopiée dans les tables de réponses de ce référentiel (formule)
-  const tablesSansColonne = (ch) =>
+  const tablesSansColonne = (codeChamp) =>
     Socle.espaces(general)
       .filter(
-        (e) =>
-          e.referentiel === etat[ch].espace.referentiel &&
-          meta[e.reponses] &&
-          !meta[e.reponses].colonnes[COL.effectif] &&
-          meta[e.referentiel].colonnes[COL.effectif],
+        (espace) =>
+          espace.referentiel === etat[codeChamp].espace.referentiel &&
+          meta[espace.reponses] &&
+          !meta[espace.reponses].colonnes[COL.effectif] &&
+          meta[espace.referentiel].colonnes[COL.effectif],
       )
-      .map((e) => e.reponses);
-  async function colonneReponses(ch) {
+      .map((espace) => espace.reponses);
+  async function colonneReponses(codeChamp) {
     const actions = [];
-    for (const rep of tablesSansColonne(ch)) {
+    for (const rep of tablesSansColonne(codeChamp)) {
       const assoc =
         rep === general.reponses ? (config && config.valeurs.roles && config.valeurs.roles.reponses) || {} : {};
-      const rr = Socle.associerColonnes(
+      const roles = Socle.associerColonnes(
         "reponses",
         meta[rep],
-        { reponses: rep, referentiel: etat[ch].espace.referentiel },
+        { reponses: rep, referentiel: etat[codeChamp].espace.referentiel },
         assoc,
         {},
       );
-      const e = rr.Etablissement && rr.Etablissement.col;
-      if (!e) continue;
+      const colonneEtablissement = roles.Etablissement && roles.Etablissement.col;
+      if (!colonneEtablissement) continue;
       actions.push([
         "AddColumn",
         rep,
@@ -390,27 +409,27 @@
         {
           type: "Int",
           isFormula: true,
-          formula: `$${e}.${COL.effectif}`,
+          formula: `$${colonneEtablissement}.${COL.effectif}`,
           label: "Effectif",
           untieColIdFromLabel: true,
         },
       ]);
     }
     if (actions.length) await Donnees.ecrire(actions);
-    return actions.map((a) => a[1]);
+    return actions.map((action) => action[1]);
   }
 
   /* ---------- Rendu ---------- */
-  const dire = (ch, t, err) => {
-    const st = $(`ef-statut-${ch}`);
-    if (st) {
-      st.textContent = t;
-      st.className = `statut${err ? " err" : t ? " ok" : ""}`;
+  const dire = (codeChamp, texte, err) => {
+    const zoneStatut = $(`ef-statut-${codeChamp}`);
+    if (zoneStatut) {
+      zoneStatut.textContent = texte;
+      zoneStatut.className = `statut${err ? " err" : texte ? " ok" : ""}`;
     }
   };
   function dessiner() {
-    const champs = Object.keys(etat).filter((ch) =>
-      Socle.espaces(general).some((e) => e.champ === ch && meta[e.referentiel]),
+    const champs = Object.keys(etat).filter((codeChamp) =>
+      Socle.espaces(general).some((espace) => espace.champ === codeChamp && meta[espace.referentiel]),
     );
     racine.innerHTML = `<h2>Effectifs des établissements</h2>
       <p class="aide">Nombre d'élèves ou d'étudiants de chaque établissement, tiré de l'open data du ministère et écrit dans le référentiel (colonnes ${COL.effectif} et ${COL.annee}).
@@ -418,151 +437,157 @@
       ${champs.length ? champs.map(blocChamp).join("") : `<p class="vide">Aucun référentiel : lancez d'abord l'installation.</p>`}`;
     lier();
   }
-  function blocChamp(ch) {
-    const x = etat[ch],
-      src = SOURCES[ch],
-      T = x.espace.referentiel,
-      b = x.bilan,
-      cols = meta[T].colonnes;
-    const dejaAnnee = ((config && config.valeurs.effectifs) || {})[ch] && config.valeurs.effectifs[ch].annee;
+  function blocChamp(codeChamp) {
+    const etatChamp = etat[codeChamp],
+      src = SOURCES[codeChamp],
+      tableReferentiel = etatChamp.espace.referentiel,
+      comparaison = etatChamp.bilan,
+      cols = meta[tableReferentiel].colonnes;
+    const dejaAnnee =
+      ((config && config.valeurs.effectifs) || {})[codeChamp] && config.valeurs.effectifs[codeChamp].annee;
     const selChamps = (j, cle, genre) =>
-      `<select data-ef="${ch}|${j.id}|${cle}"><option value="">—</option>${(j.champs || [])
-        .filter((c) => (genre === "num" ? NUMERIQUE.test(c.type) : true))
+      `<select data-ef="${codeChamp}|${j.id}|${cle}"><option value="">—</option>${(j.champs || [])
+        .filter((champJeu) => (genre === "num" ? NUMERIQUE.test(champJeu.type) : true))
         .map(
-          (c) =>
-            `<option value="${esc(c.name)}"${c.name === j[cle] ? " selected" : ""}>${esc(c.label)}${c.label !== c.name ? ` (${esc(c.name)})` : ""}</option>`,
+          (champJeu) =>
+            `<option value="${esc(champJeu.name)}"${champJeu.name === j[cle] ? " selected" : ""}>${esc(champJeu.label)}${champJeu.label !== champJeu.name ? ` (${esc(champJeu.name)})` : ""}</option>`,
         )
         .join("")}</select>`;
-    const jeux = x.jeux.some((j) => j.champs || j.erreur)
-      ? `<table class="ef-table"><thead><tr><th></th><th>Jeu de données</th><th>Clé (${esc(x.cleRef)})</th><th>Effectif total</th><th>Année</th></tr></thead><tbody>
-      ${x.jeux
+    const jeux = etatChamp.jeux.some((j) => j.champs || j.erreur)
+      ? `<table class="ef-table"><thead><tr><th></th><th>Jeu de données</th><th>Clé (${esc(etatChamp.cleRef)})</th><th>Effectif total</th><th>Année</th></tr></thead><tbody>
+      ${etatChamp.jeux
         .map(
           (
             j,
-          ) => `<tr><td><label class="ef-case"><input type="checkbox" data-ef-garder="${ch}|${j.id}"${j.ignore ? "" : " checked"}${j.champs ? "" : " disabled"}> <strong>${esc(j.nom)}</strong></label></td>
+          ) => `<tr><td><label class="ef-case"><input type="checkbox" data-ef-garder="${codeChamp}|${j.id}"${j.ignore ? "" : " checked"}${j.champs ? "" : " disabled"}> <strong>${esc(j.nom)}</strong></label></td>
         <td>${j.champs ? `<code>${esc(j.dataset)}</code>` : `<span class="pastille manque">${esc(j.erreur || "non lu")}</span>`}</td>
         <td>${j.champs ? selChamps(j, "cle") : ""}</td><td>${j.champs ? selChamps(j, "total", "num") : ""}</td>
-        <td>${j.champs && j.annees && j.annees.length ? `<select data-ef-annee="${ch}|${j.id}">${j.annees.map((a) => `<option${a === j.anneeChoisie ? " selected" : ""}>${esc(a)}</option>`).join("")}</select>` : j.champs ? selChamps(j, "annee") : ""}</td></tr>`,
+        <td>${j.champs && j.annees && j.annees.length ? `<select data-ef-annee="${codeChamp}|${j.id}">${j.annees.map((annee) => `<option${annee === j.anneeChoisie ? " selected" : ""}>${esc(annee)}</option>`).join("")}</select>` : j.champs ? selChamps(j, "annee") : ""}</td></tr>`,
         )
         .join("")}</tbody></table>`
       : "";
-    const lu = b
-      ? b.lus
+    const resumeLecture = comparaison
+      ? comparaison.lus
           .map(
-            (l) =>
-              `${esc(l.j.nom)} : ${l.erreur ? `<span class="pastille manque">${esc(l.erreur)}</span>` : `${nf(l.n)} ligne(s)`}`,
+            (lecture) =>
+              `${esc(lecture.j.nom)} : ${lecture.erreur ? `<span class="pastille manque">${esc(lecture.erreur)}</span>` : `${formaterNombre(lecture.n)} ligne(s)`}`,
           )
           .join(" · ")
       : "";
-    const bilan = !b
+    const bilan = !comparaison
       ? ""
       : `<div class="groupe">Bilan avant écriture</div>
-      <p>${lu}.</p>
-      <p><strong>${nf(b.trouves)}</strong> établissement(s) du référentiel sur ${nf(b.total)} ont un effectif (${esc(b.anneeTexte || "année ?")}) ; ${b.maj.length ? `<strong>${nf(b.maj.length)}</strong> à écrire.` : "le référentiel est déjà à jour."}
-        ${b.inconnues ? `${nf(b.inconnues)} établissement(s) des jeux ne sont pas dans le référentiel (hors périmètre ou non importés).` : ""}</p>
+      <p>${resumeLecture}.</p>
+      <p><strong>${formaterNombre(comparaison.trouves)}</strong> établissement(s) du référentiel sur ${formaterNombre(comparaison.total)} ont un effectif (${esc(comparaison.anneeTexte || "année ?")}) ; ${comparaison.maj.length ? `<strong>${formaterNombre(comparaison.maj.length)}</strong> à écrire.` : "le référentiel est déjà à jour."}
+        ${comparaison.inconnues ? `${formaterNombre(comparaison.inconnues)} établissement(s) des jeux ne sont pas dans le référentiel (hors périmètre ou non importés).` : ""}</p>
       ${
-        b.sans.length
-          ? `<p class="aide">Sans effectif : ${b.sans
+        comparaison.sans.length
+          ? `<p class="aide">Sans effectif : ${comparaison.sans
               .slice(0, 8)
-              .map(([t, n]) => `${esc(t)} ${nf(n)}`)
+              .map(([typeEtablissement, nombre]) => `${esc(typeEtablissement)} ${formaterNombre(nombre)}`)
               .join(
                 ", ",
-              )}${b.sans.length > 8 ? "…" : ""}${ch === "EN" ? " (établissements privés hors contrat, centres de formation, services… ne figurent pas dans ces jeux)" : " (établissements privés et hors tutelle du ministère ne figurent pas dans ce jeu)"}.</p>`
+              )}${comparaison.sans.length > 8 ? "…" : ""}${codeChamp === "EN" ? " (établissements privés hors contrat, centres de formation, services… ne figurent pas dans ces jeux)" : " (établissements privés et hors tutelle du ministère ne figurent pas dans ce jeu)"}.</p>`
           : ""
       }
       ${
-        b.maj.length
+        comparaison.maj.length
           ? `<table class="ef-table"><thead><tr><th>Établissement</th><th class="va-n">Avant</th><th class="va-n">Effectif</th></tr></thead><tbody>
-        ${[...b.maj]
-          .sort((p, q) => q.v - p.v)
+        ${[...comparaison.maj]
+          .sort((premier, second) => second.v - premier.v)
           .slice(0, 8)
           .map(
-            (m) =>
-              `<tr><td>${esc(m.nom)}${m.plusieurs ? ' <span class="pastille reco">somme de plusieurs jeux</span>' : ""}</td><td class="va-n">${m.avant == null || m.avant === "" ? "—" : nf(m.avant)}</td><td class="va-n">${nf(m.v)}</td></tr>`,
+            (miseAJour) =>
+              `<tr><td>${esc(miseAJour.nom)}${miseAJour.plusieurs ? ' <span class="pastille reco">somme de plusieurs jeux</span>' : ""}</td><td class="va-n">${miseAJour.avant == null || miseAJour.avant === "" ? "—" : formaterNombre(miseAJour.avant)}</td><td class="va-n">${formaterNombre(miseAJour.v)}</td></tr>`,
           )
           .join("")}</tbody></table>
-        <p class="aide">Les plus gros effectifs, pour contrôle. ${b.colonnes.length ? `Colonnes créées dans ${esc(T)} : ${b.colonnes.join(", ")}.` : ""}</p>`
+        <p class="aide">Les plus gros effectifs, pour contrôle. ${comparaison.colonnes.length ? `Colonnes créées dans ${esc(tableReferentiel)} : ${comparaison.colonnes.join(", ")}.` : ""}</p>`
           : ""
       }
-      <div class="boutons"><button class="primaire" data-ef-act="ecrire" data-ch="${ch}"${b.maj.length ? "" : " disabled"}>3. Écrire ${nf(b.maj.length)} effectif(s) dans ${esc(T)}</button></div>`;
-    const reps = cols[COL.effectif] ? tablesSansColonne(ch) : [];
-    return `<div class="ef-champ"><h3>${esc(x.espace.libelle)} — table ${esc(T)}</h3>
-      <p class="aide">${esc(src.titre)}. Rapprochement par <code>${esc(x.cleRef || "?")}</code>${ch === "EN" ? " ; un lycée polyvalent présent dans deux jeux reçoit la somme" : ""}.
+      <div class="boutons"><button class="primaire" data-ef-act="ecrire" data-ch="${codeChamp}"${comparaison.maj.length ? "" : " disabled"}>3. Écrire ${formaterNombre(comparaison.maj.length)} effectif(s) dans ${esc(tableReferentiel)}</button></div>`;
+    const reps = cols[COL.effectif] ? tablesSansColonne(codeChamp) : [];
+    return `<div class="ef-champ"><h3>${esc(etatChamp.espace.libelle)} — table ${esc(tableReferentiel)}</h3>
+      <p class="aide">${esc(src.titre)}. Rapprochement par <code>${esc(etatChamp.cleRef || "?")}</code>${codeChamp === "EN" ? " ; un lycée polyvalent présent dans deux jeux reçoit la somme" : ""}.
         ${cols[COL.effectif] ? `Dernière mise à jour : ${esc(dejaAnnee || "année inconnue")}.` : `Colonne ${COL.effectif} pas encore créée.`}</p>
-      ${!x.cleRef ? `<p class="avert">Aucune colonne ${ch === "ESR" ? "Identifiant_Paysage (classeur ESR) ni " : ""}UAI dans ${esc(T)} : impossible de rapprocher les effectifs.</p>` : ""}
+      ${!etatChamp.cleRef ? `<p class="avert">Aucune colonne ${codeChamp === "ESR" ? "Identifiant_Paysage (classeur ESR) ni " : ""}UAI dans ${esc(tableReferentiel)} : impossible de rapprocher les effectifs.</p>` : ""}
       ${jeux}
-      <div class="boutons"><button class="${b ? "secondaire" : "primaire"}" data-ef-act="chercher" data-ch="${ch}"${x.cleRef ? "" : " disabled"}>1. Lire les jeux de données</button>
-        ${x.jeux.some((j) => j.champs) ? `<button class="${b ? "secondaire" : "primaire"}" data-ef-act="comparer" data-ch="${ch}">2. Télécharger et comparer</button>` : ""}
-        <span class="statut" id="ef-statut-${ch}" role="status"></span></div>
+      <div class="boutons"><button class="${comparaison ? "secondaire" : "primaire"}" data-ef-act="chercher" data-ch="${codeChamp}"${etatChamp.cleRef ? "" : " disabled"}>1. Lire les jeux de données</button>
+        ${etatChamp.jeux.some((j) => j.champs) ? `<button class="${comparaison ? "secondaire" : "primaire"}" data-ef-act="comparer" data-ch="${codeChamp}">2. Télécharger et comparer</button>` : ""}
+        <span class="statut" id="ef-statut-${codeChamp}" role="status"></span></div>
       ${bilan}
       ${
         reps.length
           ? `<p class="aide">Pour les compter dans le tableau de bord (élèves concernés par une fermeture…), recopiez l'effectif dans ${reps.map(esc).join(", ")} :
-        <button class="secondaire" data-ef-act="reponses" data-ch="${ch}">Ajouter la colonne ${COL.effectif} (formule $Etablissement.${COL.effectif})</button></p>`
+        <button class="secondaire" data-ef-act="reponses" data-ch="${codeChamp}">Ajouter la colonne ${COL.effectif} (formule $Etablissement.${COL.effectif})</button></p>`
           : ""
       }
     </div>`;
   }
   function lier() {
-    racine.querySelectorAll("[data-ef-act]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        const ch = b.dataset.ch,
-          act = b.dataset.efAct;
-        racine.querySelectorAll("button").forEach((x) => {
-          x.disabled = true;
+    racine.querySelectorAll("[data-ef-act]").forEach((bouton) =>
+      bouton.addEventListener("click", async () => {
+        const codeChamp = bouton.dataset.ch,
+          act = bouton.dataset.efAct;
+        racine.querySelectorAll("button").forEach((boutonRacine) => {
+          boutonRacine.disabled = true;
         });
         try {
           if (act === "chercher") {
-            dire(ch, "Lecture des jeux de données…");
-            await chercher(ch);
+            dire(codeChamp, "Lecture des jeux de données…");
+            await chercher(codeChamp);
           } else if (act === "comparer") {
-            dire(ch, "Téléchargement des effectifs…");
-            await comparer(ch);
+            dire(codeChamp, "Téléchargement des effectifs…");
+            await comparer(codeChamp);
           } else if (act === "ecrire") {
-            await ecrire(ch);
-            etat[ch].bilan = null;
+            await ecrire(codeChamp);
+            etat[codeChamp].bilan = null;
             await charger();
             dessiner();
-            dire(ch, "Effectifs écrits dans le référentiel.");
+            dire(codeChamp, "Effectifs écrits dans le référentiel.");
             return;
           } else if (act === "reponses") {
-            const l = await colonneReponses(ch);
+            const colonnesAjoutees = await colonneReponses(codeChamp);
             await charger();
             dessiner();
-            dire(ch, l.length ? `Colonne ${COL.effectif} ajoutée à ${l.join(", ")}.` : "Rien à ajouter.");
+            dire(
+              codeChamp,
+              colonnesAjoutees.length
+                ? `Colonne ${COL.effectif} ajoutée à ${colonnesAjoutees.join(", ")}.`
+                : "Rien à ajouter.",
+            );
             return;
           }
           dessiner();
-          dire(ch, "");
-        } catch (e) {
+          dire(codeChamp, "");
+        } catch (erreur) {
           dessiner();
-          dire(ch, `Échec : ${e.message || e}`, true);
+          dire(codeChamp, `Échec : ${erreur.message || erreur}`, true);
         }
       }),
     );
-    racine.querySelectorAll("[data-ef]").forEach((s) =>
-      s.addEventListener("change", async () => {
-        const [ch, id, cle] = s.dataset.ef.split("|"),
-          j = etat[ch].jeux.find((x) => x.id === id);
-        j[cle] = s.value;
-        etat[ch].bilan = null;
-        if (cle === "annee") await lireAnnees(ch, j);
+    racine.querySelectorAll("[data-ef]").forEach((selecteur) =>
+      selecteur.addEventListener("change", async () => {
+        const [codeChamp, id, cle] = selecteur.dataset.ef.split("|"),
+          j = etat[codeChamp].jeux.find((jeu) => jeu.id === id);
+        j[cle] = selecteur.value;
+        etat[codeChamp].bilan = null;
+        if (cle === "annee") await lireAnnees(codeChamp, j);
         dessiner();
       }),
     );
-    racine.querySelectorAll("[data-ef-annee]").forEach((s) =>
-      s.addEventListener("change", () => {
-        const [ch, id] = s.dataset.efAnnee.split("|");
-        etat[ch].jeux.find((x) => x.id === id).anneeChoisie = s.value;
-        etat[ch].bilan = null;
+    racine.querySelectorAll("[data-ef-annee]").forEach((selecteur) =>
+      selecteur.addEventListener("change", () => {
+        const [codeChamp, id] = selecteur.dataset.efAnnee.split("|");
+        etat[codeChamp].jeux.find((jeu) => jeu.id === id).anneeChoisie = selecteur.value;
+        etat[codeChamp].bilan = null;
         dessiner();
       }),
     );
-    racine.querySelectorAll("[data-ef-garder]").forEach((c) =>
-      c.addEventListener("change", () => {
-        const [ch, id] = c.dataset.efGarder.split("|");
-        etat[ch].jeux.find((x) => x.id === id).ignore = !c.checked;
-        etat[ch].bilan = null;
+    racine.querySelectorAll("[data-ef-garder]").forEach((caseACocher) =>
+      caseACocher.addEventListener("change", () => {
+        const [codeChamp, id] = caseACocher.dataset.efGarder.split("|");
+        etat[codeChamp].jeux.find((jeu) => jeu.id === id).ignore = !caseACocher.checked;
+        etat[codeChamp].bilan = null;
         dessiner();
       }),
     );
@@ -574,8 +599,8 @@
     try {
       await charger();
       dessiner();
-    } catch (e) {
-      racine.innerHTML = `<h2>Effectifs des établissements</h2><p class="avert">Lecture impossible : ${esc(e.message || e)}</p>`;
+    } catch (erreur) {
+      racine.innerHTML = `<h2>Effectifs des établissements</h2><p class="avert">Lecture impossible : ${esc(erreur.message || erreur)}</p>`;
     }
   }
   window.OngletEffectifs = { afficher };
