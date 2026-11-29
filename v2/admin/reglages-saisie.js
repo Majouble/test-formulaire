@@ -15,7 +15,7 @@
 (function () {
   "use strict";
   const { esc, $ } = Outils;
-  const R = window.Repartition;
+  const repartition = window.Repartition;
   const CLE_TABLE_FORCEE = "tableEtablissementsESR";
   const VERSIONS = { en: "Établissements scolaires", esr: "Enseignement supérieur et recherche" };
 
@@ -34,7 +34,8 @@
   }
   async function enregistrerCommuns(modification) {
     const valeur = { ...reglagesCommuns(), ...modification };
-    for (const [cle, v] of Object.entries(modification)) if (v === undefined) delete valeur[cle];
+    for (const [cle, valeurModifiee] of Object.entries(modification))
+      if (valeurModifiee === undefined) delete valeur[cle];
     await Socle.ecrireConfig("resume_auto", valeur);
     config.valeurs.resume_auto = valeur;
   }
@@ -44,10 +45,14 @@
     config = await Socle.lireConfig();
     if (!config) return;
     general = Socle.general(config);
-    const [m, pg, fs] = await Promise.all([Socle.lireMeta(), R.lirePages(), R.lireFormulairesPublies(general)]);
-    meta = m;
-    pages = pg;
-    formulaires = fs.filter((f) => f.type === "etablissement");
+    const [metaLue, pagesLues, formulairesPublies] = await Promise.all([
+      Socle.lireMeta(),
+      repartition.lirePages(),
+      repartition.lireFormulairesPublies(general),
+    ]);
+    meta = metaLue;
+    pages = pagesLues;
+    formulaires = formulairesPublies.filter((formulaire) => formulaire.type === "etablissement");
   }
   // libellé d'une colonne des tables de réponses (les limites communes sont rangées par identifiant de colonne)
   function libelleColonne(colId) {
@@ -57,16 +62,26 @@
     }
     return colId;
   }
-  const formulaireDe = (page) => formulaires.find((f) => f.nom === page.formulaire && f.table === page.table) || null;
+  const formulaireDe = (page) =>
+    formulaires.find((formulaire) => formulaire.nom === page.formulaire && formulaire.table === page.table) || null;
   const versionFixee = (page) => {
-    const f = formulaireDe(page);
-    return (f && f.conf && f.conf.saisie && VERSIONS[f.conf.saisie.version] && f.conf.saisie.version) || null;
+    const formulaire = formulaireDe(page);
+    return (
+      (formulaire &&
+        formulaire.conf &&
+        formulaire.conf.saisie &&
+        VERSIONS[formulaire.conf.saisie.version] &&
+        formulaire.conf.saisie.version) ||
+      null
+    );
   };
 
   /* ---------- affichage ---------- */
   function htmlNombres() {
     const communs = reglagesCommuns(),
-      bornes = Object.entries(communs.bornes || {}).filter(([, b]) => b && (b.min != null || b.max != null));
+      bornes = Object.entries(communs.bornes || {}).filter(
+        ([, borne]) => borne && (borne.min != null || borne.max != null),
+      );
     return `<div class="groupe">Saisie des nombres</div>
       <label class="eq-case"><input type="checkbox" id="rs-positifs"${communs.nombresPositifs ? " checked" : ""}>
         Interdire les valeurs négatives dans toutes les questions numériques</label>
@@ -76,8 +91,8 @@
           ? `<p class="aide" style="margin:10px 0 4px">Limites réglées autrefois dans le widget de saisie, appliquées quand le formulaire n'en fixe pas :</p>
         <table><thead><tr><th>Question</th><th style="width:18%">Minimum</th><th style="width:18%">Maximum</th></tr></thead><tbody>${bornes
           .map(
-            ([colId, b]) =>
-              `<tr><td>${esc(libelleColonne(colId))}</td><td>${b.min ?? "—"}</td><td>${b.max ?? "—"}</td></tr>`,
+            ([colId, borne]) =>
+              `<tr><td>${esc(libelleColonne(colId))}</td><td>${borne.min ?? "—"}</td><td>${borne.max ?? "—"}</td></tr>`,
           )
           .join("")}</tbody></table>
         <div class="boutons"><button type="button" class="secondaire petit" id="rs-effacer-bornes">Effacer ces limites</button></div>`
@@ -98,22 +113,25 @@
       return `<div class="groupe" style="margin-top:14px">Pages de saisie</div><p class="vide">Aucune page n'affiche le widget de saisie.</p>`;
     const lignes = pages
       .map((page) => {
-        const proposes = formulaires.filter((f) => f.table === page.table),
+        const proposes = formulaires.filter((formulaire) => formulaire.table === page.table),
           pageAgent = page.agent != null,
           fixee = versionFixee(page);
         const choixFormulaire = pageAgent
           ? `${esc(page.formulaire || "Automatique")}<br><span class="detail" style="color:var(--doux);font-size:12px">page d'agent : Équipe › Pages de saisie</span>`
           : `<select data-page-formulaire="${page.sectionRef}" aria-label="Formulaire affiché sur la page ${esc(page.page)}">
               <option value="">Automatique (premier formulaire publié pour ${esc(page.table)})</option>
-              ${proposes.map((f) => `<option value="${esc(f.nom)}"${f.nom === page.formulaire ? " selected" : ""}>${esc(f.nom)}</option>`).join("")}
-              ${page.formulaire && !proposes.some((f) => f.nom === page.formulaire) ? `<option value="${esc(page.formulaire)}" selected>${esc(page.formulaire)} (introuvable ou non publié)</option>` : ""}
+              ${proposes.map((formulaire) => `<option value="${esc(formulaire.nom)}"${formulaire.nom === page.formulaire ? " selected" : ""}>${esc(formulaire.nom)}</option>`).join("")}
+              ${page.formulaire && !proposes.some((formulaire) => formulaire.nom === page.formulaire) ? `<option value="${esc(page.formulaire)}" selected>${esc(page.formulaire)} (introuvable ou non publié)</option>` : ""}
             </select>`;
         const choixVersion = fixee
           ? `${esc(VERSIONS[fixee])}<br><span class="detail" style="color:var(--doux);font-size:12px">fixée par le formulaire</span>`
           : `<select data-page-version="${page.sectionRef}" aria-label="Version de la page ${esc(page.page)}">
               <option value="">Automatique</option>
               ${Object.entries(VERSIONS)
-                .map(([v, lib]) => `<option value="${v}"${v === page.version ? " selected" : ""}>${esc(lib)}</option>`)
+                .map(
+                  ([version, lib]) =>
+                    `<option value="${version}"${version === page.version ? " selected" : ""}>${esc(lib)}</option>`,
+                )
                 .join("")}
             </select>`;
         return `<tr><td><strong>${esc(page.page || `vue n° ${page.sectionRef}`)}</strong><br><span class="detail" style="color:var(--doux);font-size:12px">table ${esc(page.table)}</span></td><td>${choixFormulaire}</td><td>${choixVersion}</td></tr>`;
@@ -143,9 +161,9 @@
       await action();
       dessiner();
       statut(message, "ok");
-    } catch (e) {
+    } catch (erreur) {
       dessiner();
-      statut(`Échec : ${e.message || e}`, "err");
+      statut(`Échec : ${erreur.message || erreur}`, "err");
     }
   }
   // options du widget d'une page : customView.widgetOptions de la vue personnalisée
@@ -153,19 +171,21 @@
     const sections = await Donnees.lire("_grist_Views_section"),
       i = sections.id.indexOf(sectionRef);
     if (i < 0) throw new Error("page introuvable");
-    const { o, cv } = R.optionsVue(sections.options[i]),
-      options = { ...(cv.widgetOptions || {}) };
+    const { o: optionsVue, cv: vuePersonnalisee } = repartition.optionsVue(sections.options[i]),
+      options = { ...(vuePersonnalisee.widgetOptions || {}) };
     if (valeur) options[cle] = valeur;
     else delete options[cle];
-    o.customView = JSON.stringify({ ...cv, widgetOptions: options });
-    await Donnees.ecrire([["UpdateRecord", "_grist_Views_section", sectionRef, { options: JSON.stringify(o) }]]);
-    pages = await R.lirePages();
+    optionsVue.customView = JSON.stringify({ ...vuePersonnalisee, widgetOptions: options });
+    await Donnees.ecrire([
+      ["UpdateRecord", "_grist_Views_section", sectionRef, { options: JSON.stringify(optionsVue) }],
+    ]);
+    pages = await repartition.lirePages();
   }
   function lier() {
-    $("rs-positifs").addEventListener("change", (e) =>
+    $("rs-positifs").addEventListener("change", (evenement) =>
       agir(
-        () => enregistrerCommuns({ nombresPositifs: e.target.checked }),
-        e.target.checked ? "Valeurs négatives interdites." : "Valeurs négatives autorisées.",
+        () => enregistrerCommuns({ nombresPositifs: evenement.target.checked }),
+        evenement.target.checked ? "Valeurs négatives interdites." : "Valeurs négatives autorisées.",
       ),
     );
     if ($("rs-effacer-bornes"))
@@ -206,10 +226,10 @@
   async function afficher() {
     try {
       await charger();
-    } catch (e) {
+    } catch (erreur) {
       const carte = $("carte-reglages-saisie");
       if (carte)
-        carte.innerHTML = `<h2>Saisie : réglages communs et pages</h2><p class="vide">Lecture impossible : ${esc(e.message || e)}</p>`;
+        carte.innerHTML = `<h2>Saisie : réglages communs et pages</h2><p class="vide">Lecture impossible : ${esc(erreur.message || erreur)}</p>`;
       return;
     }
     dessiner();

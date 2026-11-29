@@ -9,7 +9,7 @@
    ===================================================================== */
 (function () {
   "use strict";
-  const R = window.Repartition;
+  const repartition = window.Repartition;
   const { esc, $ } = Outils;
 
   /* ======================= Pages de saisie ======================= */
@@ -26,89 +26,119 @@
   async function charger() {
     config = await Socle.lireConfig();
     general = Socle.general(config);
-    const [m, ag, pl, pg, fs] = await Promise.all([
+    const [metaLue, agentsLus, planningLu, pagesLues, formulairesPublies] = await Promise.all([
       Socle.lireMeta(),
-      R.lireAgents(general),
+      repartition.lireAgents(general),
       Socle.lirePlanning(general),
-      R.lirePages(),
-      R.lireFormulairesPublies(general),
+      repartition.lirePages(),
+      repartition.lireFormulairesPublies(general),
     ]);
-    meta = m;
-    agents = ag;
-    planning = pl;
-    pages = pg;
-    formulaires = fs.filter((f) => f.type === "etablissement" && meta[f.table]);
+    meta = metaLue;
+    agents = agentsLus;
+    planning = planningLu;
+    pages = pagesLues;
+    formulaires = formulairesPublies.filter(
+      (formulaire) => formulaire.type === "etablissement" && meta[formulaire.table],
+    );
     try {
-      ref = await R.lireReferentiel(general, config);
+      ref = await repartition.lireReferentiel(general, config);
     } catch (_) {
       ref = null;
     }
   }
-  const actifs = () => (agents || []).filter((a) => a.actif);
+  const actifs = () => (agents || []).filter((agent) => agent.actif);
   // champ (EN, ESR) d'un formulaire : réglé dans le formulaire, sinon celui de sa table, sinon deviné (colonne Site, référentiel)
-  function champ(f) {
-    const v =
-      (f.conf.saisie && f.conf.saisie.version) ||
-      (Socle.espaceDeTable(general, f.table) || {}).version ||
+  function champ(formulaire) {
+    const version =
+      (formulaire.conf.saisie && formulaire.conf.saisie.version) ||
+      (Socle.espaceDeTable(general, formulaire.table) || {}).version ||
       (() => {
-        const t = meta[f.table],
-          rr = t
-            ? Socle.associerColonnes("reponses", t, { reponses: f.table, referentiel: general.referentiel }, {}, {})
+        const tableMeta = meta[formulaire.table],
+          colonnesAssociees = tableMeta
+            ? Socle.associerColonnes(
+                "reponses",
+                tableMeta,
+                { reponses: formulaire.table, referentiel: general.referentiel },
+                {},
+                {},
+              )
             : {};
         const cible =
-          rr.Etablissement && rr.Etablissement.col ? Socle.cibleRef(t.colonnes[rr.Etablissement.col].type) : null;
-        return (t && t.colonnes.Site) || (cible && cible !== "Etablissements") ? "esr" : "en";
+          colonnesAssociees.Etablissement && colonnesAssociees.Etablissement.col
+            ? Socle.cibleRef(tableMeta.colonnes[colonnesAssociees.Etablissement.col].type)
+            : null;
+        return (tableMeta && tableMeta.colonnes.Site) || (cible && cible !== "Etablissements") ? "esr" : "en";
       })();
-    return (Socle.CHAMPS.find((c) => c.version === v) || Socle.CHAMPS[0]).id;
+    return (Socle.CHAMPS.find((definitionChamp) => definitionChamp.version === version) || Socle.CHAMPS[0]).id;
   }
   // nom de la page : le champ distingue les formulaires quand il y en a plusieurs (le nom du formulaire si deux ont le même champ)
-  function nomPage(a, f) {
-    if (formulaires.length < 2) return R.nomPage(a.nom, {});
-    const memeChamp = formulaires.filter((g) => champ(g) === champ(f)).length > 1;
-    return R.nomPage(`${memeChamp ? f.nom : champ(f)} ${a.nom}`, {});
+  function nomPage(agent, formulaire) {
+    if (formulaires.length < 2) return repartition.nomPage(agent.nom, {});
+    const memeChamp = formulaires.filter((autre) => champ(autre) === champ(formulaire)).length > 1;
+    return repartition.nomPage(`${memeChamp ? formulaire.nom : champ(formulaire)} ${agent.nom}`, {});
   }
   const champsAgent = (id) => {
-    const l = ((planning && planning.affectations) || []).filter((x) => x.agent === id);
-    return l.length ? [...new Set(l.flatMap(Socle.champsDe))] : null;
+    const affectationsAgent = ((planning && planning.affectations) || []).filter(
+      (affectation) => affectation.agent === id,
+    );
+    return affectationsAgent.length ? [...new Set(affectationsAgent.flatMap(Socle.champsDe))] : null;
   };
   const fonctionDeSaisie = (nom) =>
-    !!(Socle.reglagesPlanning(config).fonctions.find((f) => f.nom === nom) || {}).saisie;
+    !!(Socle.reglagesPlanning(config).fonctions.find((fonction) => fonction.nom === nom) || {}).saisie;
   const aUneFonctionDeSaisie = (id) => {
-    const l = ((planning && planning.affectations) || []).filter((x) => x.agent === id);
-    return !l.length || l.some((x) => fonctionDeSaisie(x.fonction));
+    const affectationsAgent = ((planning && planning.affectations) || []).filter(
+      (affectation) => affectation.agent === id,
+    );
+    return !affectationsAgent.length || affectationsAgent.some((affectation) => fonctionDeSaisie(affectation.fonction));
   };
   // pages d'un formulaire : sur sa table, et qui affichent ce formulaire (ou aucun formulaire publié de cette table)
-  const pagesDe = (f) =>
+  const pagesDe = (formulaire) =>
     (pages || []).filter(
-      (p) =>
-        p.table === f.table &&
-        (p.formulaire === f.nom || !formulaires.some((g) => g.nom === p.formulaire && g.table === p.table)),
+      (page) =>
+        page.table === formulaire.table &&
+        (page.formulaire === formulaire.nom ||
+          !formulaires.some((autre) => autre.nom === page.formulaire && autre.table === page.table)),
     );
-  const sansPerimetre = (p) => !Object.keys(R.nettoyer(R.perimetreObjet(ref, p.perimetre))).length;
-  const aJour = (p, a, f) =>
-    p.page === nomPage(a, f) && p.libelle === a.nom && p.agent === a.id && p.formulaire === f.nom && sansPerimetre(p);
-  function raison(pg, a, f) {
-    const autres = pg.filter((p) => p.page !== nomPage(a, f));
-    if (autres.length) return `actuellement « ${autres.map((p) => p.page).join(" », « ")} »`;
-    if (pg.some((p) => !sansPerimetre(p))) return "périmètre fixe à retirer : le planning le donne";
-    if (pg.some((p) => p.formulaire !== f.nom)) return "formulaire à changer";
+  const sansPerimetre = (page) =>
+    !Object.keys(repartition.nettoyer(repartition.perimetreObjet(ref, page.perimetre))).length;
+  const aJour = (page, agent, formulaire) =>
+    page.page === nomPage(agent, formulaire) &&
+    page.libelle === agent.nom &&
+    page.agent === agent.id &&
+    page.formulaire === formulaire.nom &&
+    sansPerimetre(page);
+  function raison(pagesAgent, agent, formulaire) {
+    const autres = pagesAgent.filter((page) => page.page !== nomPage(agent, formulaire));
+    if (autres.length) return `actuellement « ${autres.map((page) => page.page).join(" », « ")} »`;
+    if (pagesAgent.some((page) => !sansPerimetre(page))) return "périmètre fixe à retirer : le planning le donne";
+    if (pagesAgent.some((page) => page.formulaire !== formulaire.nom)) return "formulaire à changer";
     return "page à relier à la fiche de l'agent";
   }
   // état de chaque case agent × formulaire : ok, modif (à mettre à jour), nouv (à créer, cochée), sans (non cochée)
   function cases() {
     const out = [];
-    for (const f of formulaires) {
-      const ici = pagesDe(f);
-      for (const a of actifs()) {
-        const pg = ici.filter((p) => {
-          const x = R.agentDePage(p, agents || []);
-          return x && x.id === a.id;
+    for (const formulaire of formulaires) {
+      const ici = pagesDe(formulaire);
+      for (const agent of actifs()) {
+        const pagesAgent = ici.filter((page) => {
+          const agentDePage = repartition.agentDePage(page, agents || []);
+          return agentDePage && agentDePage.id === agent.id;
         });
-        const k = `${a.id}|${f.id}`,
-          ch = champsAgent(a.id);
-        if (!inclure.has(k)) inclure.set(k, aUneFonctionDeSaisie(a.id) && (!ch || ch.includes(champ(f))));
-        const etat = pg.length ? (pg.every((p) => aJour(p, a, f)) ? "ok" : "modif") : inclure.get(k) ? "nouv" : "sans";
-        out.push({ a, f, pg, etat, k, ch });
+        const k = `${agent.id}|${formulaire.id}`,
+          champsMobilises = champsAgent(agent.id);
+        if (!inclure.has(k))
+          inclure.set(
+            k,
+            aUneFonctionDeSaisie(agent.id) && (!champsMobilises || champsMobilises.includes(champ(formulaire))),
+          );
+        const etat = pagesAgent.length
+          ? pagesAgent.every((page) => aJour(page, agent, formulaire))
+            ? "ok"
+            : "modif"
+          : inclure.get(k)
+            ? "nouv"
+            : "sans";
+        out.push({ a: agent, f: formulaire, pg: pagesAgent, etat, k, ch: champsMobilises });
       }
     }
     return out;
@@ -116,19 +146,19 @@
   // pages des tables des formulaires sans agent actif
   function orphelines() {
     const out = [];
-    for (const p of pages || []) {
-      if (!formulaires.some((f) => f.table === p.table)) continue;
-      const a = R.agentDePage(p, agents || []);
-      if (!a || !a.actif) out.push({ p, a });
+    for (const page of pages || []) {
+      if (!formulaires.some((formulaire) => formulaire.table === page.table)) continue;
+      const agent = repartition.agentDePage(page, agents || []);
+      if (!agent || !agent.actif) out.push({ p: page, a: agent });
     }
     return out;
   }
   const urlProposee = () => {
-    const deja = (pages || []).map((x) => x.url).find((u) => R.URL_SAISIE_V2.test(u || ""));
+    const deja = (pages || []).map((page) => page.url).find((adresse) => repartition.URL_SAISIE_V2.test(adresse || ""));
     if (deja) return deja;
     try {
-      const u = new URL("../saisie/", location.href).href;
-      if (/^https?:/.test(u)) return u;
+      const adresse = new URL("../saisie/", location.href).href;
+      if (/^https?:/.test(adresse)) return adresse;
     } catch (_) {
       /* adresse par défaut */
     }
@@ -138,55 +168,57 @@
   async function creer(filtre = {}) {
     const url = ($("pa-url") && $("pa-url").value.trim()) || urlProposee();
     const aFaire = cases().filter(
-      (c) => (c.etat === "nouv" || c.etat === "modif") && (!filtre.agent || c.a.id === filtre.agent),
+      (combinaison) =>
+        (combinaison.etat === "nouv" || combinaison.etat === "modif") &&
+        (!filtre.agent || combinaison.a.id === filtre.agent),
     );
     if (!aFaire.length) return { crees: 0, maj: 0 };
-    const nouvelles = aFaire.filter((c) => c.etat === "nouv"),
-      modifiees = aFaire.filter((c) => c.etat === "modif");
+    const nouvelles = aFaire.filter((combinaison) => combinaison.etat === "nouv"),
+      modifiees = aFaire.filter((combinaison) => combinaison.etat === "modif");
     if (nouvelles.length && !/^https?:\/\/\S+$/i.test(url))
       throw new Error("indiquez l'adresse complète du widget de saisie (https://…)");
     const cibles = [];
     if (nouvelles.length) {
       const res = await Donnees.ecrire(
-        nouvelles.map((c) => ["CreateViewSection", meta[c.f.table].ref, 0, "custom", null, null]),
+        nouvelles.map((combinaison) => ["CreateViewSection", meta[combinaison.f.table].ref, 0, "custom", null, null]),
       );
       const rvs = (res && res.retValues) || [];
-      nouvelles.forEach((c, i) => {
-        const rv = rvs[i] || {};
-        if (!rv.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
-        cibles.push({ c, sec: rv.sectionRef, vue: rv.viewRef, url });
+      nouvelles.forEach((combinaison, i) => {
+        const valeursRetour = rvs[i] || {};
+        if (!valeursRetour.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
+        cibles.push({ c: combinaison, sec: valeursRetour.sectionRef, vue: valeursRetour.viewRef, url });
       });
     }
-    modifiees.forEach((c) =>
-      c.pg
-        .filter((p) => !aJour(p, c.a, c.f))
-        .forEach((p) => cibles.push({ c, sec: p.sectionRef, vue: p.viewRef, url: p.url })),
+    modifiees.forEach((combinaison) =>
+      combinaison.pg
+        .filter((page) => !aJour(page, combinaison.a, combinaison.f))
+        .forEach((page) => cibles.push({ c: combinaison, sec: page.sectionRef, vue: page.viewRef, url: page.url })),
     );
     const sections = await Donnees.lire("_grist_Views_section"),
       acts = [];
-    for (const { c, sec, vue, url: u } of cibles) {
+    for (const { c: combinaison, sec, vue, url: urlPage } of cibles) {
       const i = sections.id.indexOf(sec),
-        nom = nomPage(c.a, c.f),
-        { o, cv } = R.optionsVue(i >= 0 ? sections.options[i] : "");
-      o.customView = JSON.stringify({
-        ...cv,
+        nom = nomPage(combinaison.a, combinaison.f),
+        { o: optionsVue, cv: vuePersonnalisee } = repartition.optionsVue(i >= 0 ? sections.options[i] : "");
+      optionsVue.customView = JSON.stringify({
+        ...vuePersonnalisee,
         mode: "url",
-        url: cv.url || u || url,
+        url: vuePersonnalisee.url || urlPage || url,
         access: "full",
         widgetOptions: {
-          ...(cv.widgetOptions || {}),
-          formulaire: c.f.nom,
-          libelle: c.a.nom,
+          ...(vuePersonnalisee.widgetOptions || {}),
+          formulaire: combinaison.f.nom,
+          libelle: combinaison.a.nom,
           perimetre: {},
-          agent: c.a.id,
+          agent: combinaison.a.id,
         },
       });
-      acts.push(["UpdateRecord", "_grist_Views_section", sec, { options: JSON.stringify(o), title: nom }]);
-      const v = vue || (i >= 0 ? sections.parentId[i] : null);
-      if (v) acts.push(["UpdateRecord", "_grist_Views", v, { name: nom }]);
+      acts.push(["UpdateRecord", "_grist_Views_section", sec, { options: JSON.stringify(optionsVue), title: nom }]);
+      const vueId = vue || (i >= 0 ? sections.parentId[i] : null);
+      if (vueId) acts.push(["UpdateRecord", "_grist_Views", vueId, { name: nom }]);
     }
     if (acts.length) await Donnees.ecrire(acts);
-    pages = await R.lirePages();
+    pages = await repartition.lirePages();
     return { crees: nouvelles.length, maj: modifiees.length };
   }
   const PASTILLES = {
@@ -198,21 +230,21 @@
   // Résumé pour la fiche d'un agent, le bandeau et l'onglet Formulaires
   function pourAgent(id) {
     return cases()
-      .filter((c) => c.a.id === id)
-      .map((c) => ({
-        formulaire: c.f.nom,
-        champ: champ(c.f),
-        etat: c.etat,
-        page: nomPage(c.a, c.f),
-        pastille: PASTILLES[c.etat],
+      .filter((combinaison) => combinaison.a.id === id)
+      .map((combinaison) => ({
+        formulaire: combinaison.f.nom,
+        champ: champ(combinaison.f),
+        etat: combinaison.etat,
+        page: nomPage(combinaison.a, combinaison.f),
+        pastille: PASTILLES[combinaison.etat],
       }));
   }
   function resume(nomFormulaire) {
-    const l = cases().filter((c) => !nomFormulaire || c.f.nom === nomFormulaire);
+    const combinaisons = cases().filter((combinaison) => !nomFormulaire || combinaison.f.nom === nomFormulaire);
     return {
-      aJour: l.filter((c) => c.etat === "ok").length,
-      aCreer: l.filter((c) => c.etat === "nouv").length,
-      aMaj: l.filter((c) => c.etat === "modif").length,
+      aJour: combinaisons.filter((combinaison) => combinaison.etat === "ok").length,
+      aCreer: combinaisons.filter((combinaison) => combinaison.etat === "nouv").length,
+      aMaj: combinaisons.filter((combinaison) => combinaison.etat === "modif").length,
       formulaires: formulaires.length,
     };
   }
@@ -231,30 +263,30 @@
       racine.innerHTML = `<div class="bandeau info">L'équipe ne compte aucun agent actif : ajoutez-les dans le sous-onglet Agents.</div>`;
       return;
     }
-    const l = cases(),
-      aFaire = l.filter((c) => c.etat === "nouv" || c.etat === "modif"),
+    const combinaisons = cases(),
+      aFaire = combinaisons.filter((combinaison) => combinaison.etat === "nouv" || combinaison.etat === "modif"),
       orph = orphelines();
-    const cellule = (c) => {
-      const ch = c.ch,
-        champF = champ(c.f);
-      const note = !ch
+    const cellule = (combinaison) => {
+      const champsMobilises = combinaison.ch,
+        champF = champ(combinaison.f);
+      const note = !champsMobilises
         ? "pas encore au planning"
-        : ch.includes(champF)
-          ? `mobilisé ${ch.join(" et ")}`
+        : champsMobilises.includes(champF)
+          ? `mobilisé ${champsMobilises.join(" et ")}`
           : `jamais mobilisé ${champF}`;
-      return `<td>${c.pg.length ? PASTILLES[c.etat] : `<label class="eq-case"><input type="checkbox" data-k="${esc(c.k)}"${inclure.get(c.k) ? " checked" : ""}> ${PASTILLES[c.etat]}</label>`}
-        <small class="aide" style="display:block;margin:2px 0 0">« ${esc(nomPage(c.a, c.f))} »${c.etat === "modif" ? ` — ${esc(raison(c.pg, c.a, c.f))}` : ""} · ${esc(note)}</small></td>`;
+      return `<td>${combinaison.pg.length ? PASTILLES[combinaison.etat] : `<label class="eq-case"><input type="checkbox" data-k="${esc(combinaison.k)}"${inclure.get(combinaison.k) ? " checked" : ""}> ${PASTILLES[combinaison.etat]}</label>`}
+        <small class="aide" style="display:block;margin:2px 0 0">« ${esc(nomPage(combinaison.a, combinaison.f))} »${combinaison.etat === "modif" ? ` — ${esc(raison(combinaison.pg, combinaison.a, combinaison.f))}` : ""} · ${esc(note)}</small></td>`;
     };
     racine.innerHTML = `<section class="carte"><h2>Pages de saisie</h2>
       <p class="aide">Une page Grist par agent et par formulaire publié. Cochées d'office : les agents d'une fonction qui saisit, mobilisés au planning sur le champ du formulaire, ou pas encore au planning. La page applique le périmètre du créneau en cours (sous-onglet Planning) ; hors créneau, elle montre tous les établissements.</p>
-      <table class="eq-table"><thead><tr><th>Agent</th>${formulaires.map((f) => `<th>${esc(f.nom)} <span class="pastille">${esc(champ(f))}</span></th>`).join("")}</tr></thead>
+      <table class="eq-table"><thead><tr><th>Agent</th>${formulaires.map((formulaire) => `<th>${esc(formulaire.nom)} <span class="pastille">${esc(champ(formulaire))}</span></th>`).join("")}</tr></thead>
         <tbody>${actifs()
           .map(
-            (a) =>
-              `<tr><td><strong>${esc(a.nom)}</strong>${a.cle ? ` <span class="pastille reco">invité</span>` : ""}</td>${formulaires.map((f) => cellule(l.find((c) => c.a.id === a.id && c.f.id === f.id))).join("")}</tr>`,
+            (agent) =>
+              `<tr><td><strong>${esc(agent.nom)}</strong>${agent.cle ? ` <span class="pastille reco">invité</span>` : ""}</td>${formulaires.map((formulaire) => cellule(combinaisons.find((combinaison) => combinaison.a.id === agent.id && combinaison.f.id === formulaire.id))).join("")}</tr>`,
           )
           .join("")}</tbody></table>
-      ${orph.length ? `<p class="aide" style="margin:10px 0 0">Pages sans agent actif dans l'équipe : ${orph.map(({ p, a }) => `« ${esc(p.page)} »${a ? ` (${esc(a.nom)}, inactif)` : ""}`).join(", ")}. Elles restent telles quelles ; supprimez-les dans Grist si elles ne servent plus.</p>` : ""}
+      ${orph.length ? `<p class="aide" style="margin:10px 0 0">Pages sans agent actif dans l'équipe : ${orph.map(({ p: page, a: agent }) => `« ${esc(page.page)} »${agent ? ` (${esc(agent.nom)}, inactif)` : ""}`).join(", ")}. Elles restent telles quelles ; supprimez-les dans Grist si elles ne servent plus.</p>` : ""}
       <label class="champ" style="margin-top:12px"><span>Adresse du widget de saisie (nouvelles pages)</span><input type="text" id="pa-url" value="${esc(urlProposee())}" spellcheck="false"></label>
       <div class="boutons"><button class="secondaire" id="pa-relire" title="Relire les pages du document (après une suppression dans Grist, par exemple)">↻ Relire</button><button class="primaire" id="pa-creer"${aFaire.length ? "" : " disabled"}>${aFaire.length ? `Créer et mettre à jour les pages (${aFaire.length})` : "Pages à jour"}</button><span class="statut" id="pa-statut" role="status"></span></div></section>`;
     $("pa-relire").addEventListener("click", () => {
@@ -262,38 +294,38 @@
       afficher();
       Groupe.resume();
     });
-    racine.querySelectorAll("[data-k]").forEach((c) =>
-      c.addEventListener("change", () => {
-        inclure.set(c.dataset.k, c.checked);
+    racine.querySelectorAll("[data-k]").forEach((caseACocher) =>
+      caseACocher.addEventListener("change", () => {
+        inclure.set(caseACocher.dataset.k, caseACocher.checked);
         dessiner();
       }),
     );
     $("pa-creer").addEventListener("click", async () => {
       $("pa-creer").disabled = true;
-      const st = $("pa-statut");
-      st.textContent = "Création et mise à jour des pages…";
-      st.className = "statut";
+      const zone = $("pa-statut");
+      zone.textContent = "Création et mise à jour des pages…";
+      zone.className = "statut";
       try {
-        const r = await creer();
+        const bilan = await creer();
         dessiner();
         Groupe.resume();
-        const s = $("pa-statut");
-        s.className = "statut ok";
-        s.textContent =
+        const zone = $("pa-statut");
+        zone.className = "statut ok";
+        zone.textContent =
           [
-            r.crees
-              ? `${r.crees} page${r.crees > 1 ? "s" : ""} créée${r.crees > 1 ? "s" : ""} (liste des pages de Grist, à gauche)`
+            bilan.crees
+              ? `${bilan.crees} page${bilan.crees > 1 ? "s" : ""} créée${bilan.crees > 1 ? "s" : ""} (liste des pages de Grist, à gauche)`
               : "",
-            r.maj ? `${r.maj} page${r.maj > 1 ? "s" : ""} mise${r.maj > 1 ? "s" : ""} à jour` : "",
+            bilan.maj ? `${bilan.maj} page${bilan.maj > 1 ? "s" : ""} mise${bilan.maj > 1 ? "s" : ""} à jour` : "",
           ]
             .filter(Boolean)
             .join(" ; ") + ".";
-      } catch (e) {
-        pages = await R.lirePages();
+      } catch (erreur) {
+        pages = await repartition.lirePages();
         dessiner();
-        const s = $("pa-statut");
-        s.className = "statut err";
-        s.textContent = `Opération refusée par Grist (${e.message || e}). Relancez pour terminer.`;
+        const zone = $("pa-statut");
+        zone.className = "statut err";
+        zone.textContent = `Opération refusée par Grist (${erreur.message || erreur}). Relancez pour terminer.`;
       }
     });
   }
@@ -302,13 +334,13 @@
     racine.innerHTML = `<div class="bandeau info">Lecture des pages…</div>`;
     try {
       await charger();
-    } catch (e) {
-      racine.innerHTML = `<div class="bandeau alerte">Lecture impossible : ${esc(e.message || e)}</div>`;
+    } catch (erreur) {
+      racine.innerHTML = `<div class="bandeau alerte">Lecture impossible : ${esc(erreur.message || erreur)}</div>`;
       return;
     }
     dessiner();
   }
-  window.PagesAgents = { afficher, charger, pourAgent, resume, creer, champ: (f) => champ(f) };
+  window.PagesAgents = { afficher, charger, pourAgent, resume, creer, champ: (formulaire) => champ(formulaire) };
 
   /* ======================= Onglet Équipe : sous-onglets et synthèse ======================= */
   const SOUS = [
@@ -320,38 +352,38 @@
   const Groupe = {
     // « 12 agents · 5 mobilisés aujourd'hui · 3 pages à créer · règles à réappliquer »
     async resume() {
-      const z = $("eq-synthese-zone");
-      if (!z) return;
+      const zone = $("eq-synthese-zone");
+      if (!zone) return;
       try {
         await charger();
-        const t = Date.now() / 1000,
+        const maintenant = Date.now() / 1000,
           debut = new Date(Outils.dates.instant(Outils.dates.aujourdhui())); // minuit à Paris
         const fin = debut.getTime() / 1000 + 86400;
-        const parId = new Map(((planning && planning.creneaux) || []).map((c) => [c.id, c]));
+        const parId = new Map(((planning && planning.creneaux) || []).map((creneau) => [creneau.id, creneau]));
         const duJour = new Set(
           ((planning && planning.affectations) || [])
-            .filter((x) => {
-              const c = parId.get(x.creneau);
-              return c && c.debut < fin && c.fin > debut.getTime() / 1000;
+            .filter((affectation) => {
+              const creneau = parId.get(affectation.creneau);
+              return creneau && creneau.debut < fin && creneau.fin > debut.getTime() / 1000;
             })
-            .map((x) => x.agent),
+            .map((affectation) => affectation.agent),
         );
         const enCours = new Set(
           ((planning && planning.affectations) || [])
-            .filter((x) => {
-              const c = parId.get(x.creneau);
-              return c && c.debut <= t && c.fin > t;
+            .filter((affectation) => {
+              const creneau = parId.get(affectation.creneau);
+              return creneau && creneau.debut <= maintenant && creneau.fin > maintenant;
             })
-            .map((x) => x.agent),
+            .map((affectation) => affectation.agent),
         );
-        const r = resume(),
+        const bilanPages = resume(),
           morceaux = [
             `${actifs().length} agent${actifs().length > 1 ? "s" : ""} actif${actifs().length > 1 ? "s" : ""}`,
             `${duJour.size} mobilisé${duJour.size > 1 ? "s" : ""} aujourd'hui${enCours.size ? ` (${enCours.size} en ce moment)` : ""}`,
           ];
-        if (r.aCreer || r.aMaj)
+        if (bilanPages.aCreer || bilanPages.aMaj)
           morceaux.push(
-            `<a href="#" data-sous-lien="pages">${[r.aCreer ? `${r.aCreer} page${r.aCreer > 1 ? "s" : ""} à créer` : "", r.aMaj ? `${r.aMaj} à mettre à jour` : ""].filter(Boolean).join(", ")}</a>`,
+            `<a href="#" data-sous-lien="pages">${[bilanPages.aCreer ? `${bilanPages.aCreer} page${bilanPages.aCreer > 1 ? "s" : ""} à créer` : "", bilanPages.aMaj ? `${bilanPages.aMaj} à mettre à jour` : ""].filter(Boolean).join(", ")}</a>`,
           );
         let regles = null;
         try {
@@ -361,22 +393,22 @@
         }
         if (regles && regles.enPlace && !regles.aJour)
           morceaux.push(`<a href="#" data-onglet-lien="acces">règles d'accès à réappliquer</a>`);
-        z.innerHTML = `<div class="eq-synthese">${morceaux.join(" · ")}</div>`;
-        z.querySelectorAll("[data-sous-lien]").forEach((x) =>
-          x.addEventListener("click", (ev) => {
-            ev.preventDefault();
-            Groupe.afficher(x.dataset.sousLien);
+        zone.innerHTML = `<div class="eq-synthese">${morceaux.join(" · ")}</div>`;
+        zone.querySelectorAll("[data-sous-lien]").forEach((lien) =>
+          lien.addEventListener("click", (evenement) => {
+            evenement.preventDefault();
+            Groupe.afficher(lien.dataset.sousLien);
           }),
         );
-        z.querySelectorAll("[data-onglet-lien]").forEach((x) =>
-          x.addEventListener("click", (ev) => {
-            ev.preventDefault();
-            const b = document.querySelector(`nav button[data-onglet="${x.dataset.ongletLien}"]`);
-            if (b) b.click();
+        zone.querySelectorAll("[data-onglet-lien]").forEach((lien) =>
+          lien.addEventListener("click", (evenement) => {
+            evenement.preventDefault();
+            const bouton = document.querySelector(`nav button[data-onglet="${lien.dataset.ongletLien}"]`);
+            if (bouton) bouton.click();
           }),
         );
       } catch (_) {
-        z.innerHTML = "";
+        zone.innerHTML = "";
       }
     },
     afficher(sous) {
@@ -389,7 +421,7 @@
       ).join("");
       nav
         .querySelectorAll("[data-sous]")
-        .forEach((b) => b.addEventListener("click", () => Groupe.afficher(b.dataset.sous)));
+        .forEach((bouton) => bouton.addEventListener("click", () => Groupe.afficher(bouton.dataset.sous)));
       SOUS.forEach(([id, , div, aff]) => {
         $(div).hidden = id !== sousCourant;
         if (id === sousCourant) aff();

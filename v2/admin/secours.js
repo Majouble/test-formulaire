@@ -12,11 +12,11 @@
 (function () {
   "use strict";
   const { esc, $ } = Outils;
-  const statut = (t, type) => {
-    const e = $("sec-statut");
-    if (e) {
-      e.textContent = t || "";
-      e.className = `statut ${type || ""}`;
+  const statut = (texte, type) => {
+    const zone = $("sec-statut");
+    if (zone) {
+      zone.textContent = texte || "";
+      zone.className = `statut ${type || ""}`;
     }
   };
   const adresse = (chemin) => {
@@ -30,30 +30,30 @@
   let pagesReint = [];
 
   function telecharger(nom, contenu, type) {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(contenu instanceof Blob ? contenu : new Blob([contenu], { type }));
-    a.download = nom;
-    document.body.appendChild(a);
-    a.click();
+    const lien = document.createElement("a");
+    lien.href = URL.createObjectURL(contenu instanceof Blob ? contenu : new Blob([contenu], { type }));
+    lien.download = nom;
+    document.body.appendChild(lien);
+    lien.click();
     setTimeout(() => {
-      URL.revokeObjectURL(a.href);
-      a.remove();
+      URL.revokeObjectURL(lien.href);
+      lien.remove();
     }, 2000);
   }
   async function lire(chemin) {
-    const r = await fetch(adresse(chemin), { cache: "no-store" });
-    if (!r.ok)
+    const reponse = await fetch(adresse(chemin), { cache: "no-store" });
+    if (!reponse.ok)
       throw new Error(
-        `${chemin} introuvable (HTTP ${r.status}) : le kit n'est peut-être pas encore publié à cette adresse`,
+        `${chemin} introuvable (HTTP ${reponse.status}) : le kit n'est peut-être pas encore publié à cette adresse`,
       );
-    return r.text();
+    return reponse.text();
   }
   // « Kit de secours 2.32.0 (27/10/2026), construit le 27/10/2026 15:40:00 par … »
   const infosKit = (html) => {
-    const m = html.match(/<!-- Kit de secours (.+?), construit le (.+?) par /);
-    return m ? { version: m[1], construit: m[2] } : null;
+    const correspondance = html.match(/<!-- Kit de secours (.+?), construit le (.+?) par /);
+    return correspondance ? { version: correspondance[1], construit: correspondance[2] } : null;
   };
-  const numero = (v) => String(v || "").split(" ")[0];
+  const numero = (version) => String(version || "").split(" ")[0];
 
   async function telechargerKit() {
     statut("Téléchargement du kit…");
@@ -68,59 +68,61 @@
         `« ${nom} » téléchargé (${(html.length / 1048576).toFixed(1)} Mo, construit le ${k.construit}).${ecart ? ` Attention : le kit est en version ${numero(k.version)}, l'administration en ${numero(Socle.VERSION)} — il sera à jour à la prochaine publication.` : ""}`,
         ecart ? "err" : "ok",
       );
-    } catch (e) {
-      statut(`Téléchargement impossible : ${e.message || e}`, "err");
+    } catch (erreur) {
+      statut(`Téléchargement impossible : ${erreur.message || erreur}`, "err");
     }
   }
 
   function cleAleatoire() {
-    const a = new Uint8Array(24);
-    crypto.getRandomValues(a);
-    return Array.from(a, (x) => "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"[x % 56]).join("");
+    const octets = new Uint8Array(24);
+    crypto.getRandomValues(octets);
+    return Array.from(octets, (octet) => "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"[octet % 56]).join(
+      "",
+    );
   }
   const uuid = () =>
     crypto.randomUUID
       ? crypto.randomUUID()
-      : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-          const r = (Math.random() * 16) | 0;
-          return (c === "x" ? r : (r & 3) | 8).toString(16);
+      : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (caractere) => {
+          const hasard = (Math.random() * 16) | 0;
+          return (caractere === "x" ? hasard : (hasard & 3) | 8).toString(16);
         });
   async function telechargerRelais() {
     statut("Préparation du relais…");
     try {
-      const w = JSON.parse(await lire("../secours/relais-n8n.json"));
+      const workflow = JSON.parse(await lire("../secours/relais-n8n.json"));
       let api = "",
         doc = "";
       try {
         const j = await grist.docApi.getAccessToken({ readOnly: true });
-        const m = String(j.baseUrl || "").match(/^(.*\/api)\/docs\/([^/?#]+)/);
-        if (m) {
-          api = m[1];
-          doc = m[2];
+        const correspondance = String(j.baseUrl || "").match(/^(.*\/api)\/docs\/([^/?#]+)/);
+        if (correspondance) {
+          api = correspondance[1];
+          doc = correspondance[2];
         }
       } catch (_) {}
       if (!doc) throw new Error("adresse du document indisponible (accès complet nécessaire)");
       const config = await Socle.lireConfig(),
-        g = Socle.general(config),
+        general = Socle.general(config),
         cle = cleAleatoire();
       const chemin = `secours-${doc.slice(0, 8).toLowerCase()}`;
-      const noeud = w.nodes.find((n) => n.name === "Lecture de Grist"),
-        webhook = w.nodes.find((n) => n.type === "n8n-nodes-base.webhook");
+      const noeud = workflow.nodes.find((unNoeud) => unNoeud.name === "Lecture de Grist"),
+        webhook = workflow.nodes.find((unNoeud) => unNoeud.type === "n8n-nodes-base.webhook");
       if (!noeud || !webhook) throw new Error("workflow inattendu");
-      let js = noeud.parameters.jsCode;
+      let code = noeud.parameters.jsCode;
       const regler = (nom, val) => {
-        const re = new RegExp(`const ${nom} = '[^']*';`);
-        if (!re.test(js)) throw new Error(`réglage ${nom} introuvable`);
-        js = js.replace(re, `const ${nom} = '${val.replace(/'/g, "\\'")}';`);
+        const motif = new RegExp(`const ${nom} = '[^']*';`);
+        if (!motif.test(code)) throw new Error(`réglage ${nom} introuvable`);
+        code = code.replace(motif, `const ${nom} = '${val.replace(/'/g, "\\'")}';`);
       };
       regler("CLE_KIT", cle);
       regler("API_GRIST", api);
       regler("DOC", doc);
-      noeud.parameters.jsCode = js;
+      noeud.parameters.jsCode = code;
       webhook.parameters.path = chemin;
       webhook.webhookId = uuid();
-      w.name = `Relais du mode secours — ${g.situation || doc}`;
-      telecharger(`relais-secours-${doc.slice(0, 8)}.json`, JSON.stringify(w, null, 2), "application/json");
+      workflow.name = `Relais du mode secours — ${general.situation || doc}`;
+      telecharger(`relais-secours-${doc.slice(0, 8)}.json`, JSON.stringify(workflow, null, 2), "application/json");
       $("sec-relais").hidden = false;
       $("sec-relais").innerHTML =
         `<p><b>À noter maintenant</b> (la clé n'est enregistrée nulle part dans le document) :</p>
@@ -133,16 +135,16 @@
           await navigator.clipboard.writeText(cle);
           statut("Clé copiée.", "ok");
         } catch (_) {
-          const r = document.createRange();
-          r.selectNodeContents($("sec-cle"));
+          const plage = document.createRange();
+          plage.selectNodeContents($("sec-cle"));
           getSelection().removeAllRanges();
-          getSelection().addRange(r);
+          getSelection().addRange(plage);
           statut("Clé sélectionnée : Ctrl+C pour la copier.");
         }
       });
       statut("Relais téléchargé, préréglé pour ce document.", "ok");
-    } catch (e) {
-      statut(`Préparation du relais impossible : ${e.message || e}`, "err");
+    } catch (erreur) {
+      statut(`Préparation du relais impossible : ${erreur.message || erreur}`, "err");
     }
   }
 
@@ -152,16 +154,19 @@
       pagesReint = sec.id
         .map((id, i) => {
           if (sec.parentKey[i] !== "custom") return null;
-          let cv = {};
+          let vuePersonnalisee = {};
           try {
-            const o = JSON.parse(sec.options[i] || "{}") || {};
-            cv = typeof o.customView === "string" ? JSON.parse(o.customView || "{}") : o.customView || {};
+            const options = JSON.parse(sec.options[i] || "{}") || {};
+            vuePersonnalisee =
+              typeof options.customView === "string"
+                ? JSON.parse(options.customView || "{}")
+                : options.customView || {};
           } catch (_) {
-            cv = {};
+            vuePersonnalisee = {};
           }
-          if (!URL_REINT.test(cv.url || "")) return null;
-          const v = vues.id.indexOf(sec.parentId[i]);
-          return { section: id, nom: v >= 0 ? String(vues.name[v] || "") : "" };
+          if (!URL_REINT.test(vuePersonnalisee.url || "")) return null;
+          const indexVue = vues.id.indexOf(sec.parentId[i]);
+          return { section: id, nom: indexVue >= 0 ? String(vues.name[indexVue] || "") : "" };
         })
         .filter(Boolean);
     } catch (_) {
@@ -169,37 +174,42 @@
     }
   }
   async function creerPageReint() {
-    const g = Socle.general(await Socle.lireConfig());
-    const T = await Donnees.lire("_grist_Tables"),
-      ref = T.id[T.tableId.indexOf(g.reponses)];
-    if (ref == null) throw new Error(`table ${g.reponses} introuvable`);
+    const general = Socle.general(await Socle.lireConfig());
+    const tables = await Donnees.lire("_grist_Tables"),
+      ref = tables.id[tables.tableId.indexOf(general.reponses)];
+    if (ref == null) throw new Error(`table ${general.reponses} introuvable`);
     const res = await Donnees.ecrire([["CreateViewSection", ref, 0, "custom", null, null]]);
-    const rv = (res && res.retValues && res.retValues[0]) || {};
-    if (!rv.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
+    const valeursRetour = (res && res.retValues && res.retValues[0]) || {};
+    if (!valeursRetour.sectionRef) throw new Error("Grist n'a pas indiqué la vue créée");
     const sec = await Donnees.lire("_grist_Views_section"),
-      i = sec.id.indexOf(rv.sectionRef);
-    let op = {};
+      i = sec.id.indexOf(valeursRetour.sectionRef);
+    let options = {};
     try {
-      op = JSON.parse((i >= 0 && sec.options[i]) || "{}") || {};
+      options = JSON.parse((i >= 0 && sec.options[i]) || "{}") || {};
     } catch (_) {
-      op = {};
+      options = {};
     }
     let url = adresse("../reintegration/");
     if (!/^https?:/.test(url)) url = "https://majouble.github.io/test-formulaire/v2/reintegration/";
-    op.customView = JSON.stringify({ mode: "url", url, access: "full", widgetOptions: {} });
+    options.customView = JSON.stringify({ mode: "url", url, access: "full", widgetOptions: {} });
     const nom = "Réintégration du mode secours";
     await Donnees.ecrire([
-      ["UpdateRecord", "_grist_Views_section", rv.sectionRef, { options: JSON.stringify(op), title: "" }],
-      ...(rv.viewRef ? [["UpdateRecord", "_grist_Views", rv.viewRef, { name: nom }]] : []),
+      [
+        "UpdateRecord",
+        "_grist_Views_section",
+        valeursRetour.sectionRef,
+        { options: JSON.stringify(options), title: "" },
+      ],
+      ...(valeursRetour.viewRef ? [["UpdateRecord", "_grist_Views", valeursRetour.viewRef, { name: nom }]] : []),
     ]);
     await lirePagesReint();
     return nom;
   }
   function dessinerPage() {
-    const z = $("sec-page");
-    if (!z) return;
-    z.innerHTML = pagesReint.length
-      ? `<span class="pastille ok">Page : ${pagesReint.map((p) => `« ${esc(p.nom)} »`).join(", ")}</span>`
+    const zone = $("sec-page");
+    if (!zone) return;
+    zone.innerHTML = pagesReint.length
+      ? `<span class="pastille ok">Page : ${pagesReint.map((page) => `« ${esc(page.nom)} »`).join(", ")}</span>`
       : `<button class="secondaire" id="sec-creer-page" title="Page Grist avec le widget de réintégration (accès complet)">Créer la page de réintégration</button>`;
     if ($("sec-creer-page"))
       $("sec-creer-page").addEventListener("click", async () => {
@@ -207,16 +217,16 @@
           const nom = await creerPageReint();
           dessinerPage();
           statut(`Page « ${nom} » créée. À ranger parmi les pages réservées aux propriétaires (onglet Accès).`, "ok");
-        } catch (e) {
-          statut(`Création de la page refusée par Grist : ${e.message || e}`, "err");
+        } catch (erreur) {
+          statut(`Création de la page refusée par Grist : ${erreur.message || erreur}`, "err");
         }
       });
   }
 
   function monter() {
-    const z = $("carte-secours");
-    if (!z) return;
-    z.innerHTML = `<h2>Mode secours</h2>
+    const carte = $("carte-secours");
+    if (!carte) return;
+    carte.innerHTML = `<h2>Mode secours</h2>
       <p class="aide">En cas de panne réseau, le kit de secours fait tourner le formulaire, le tableau de bord et le tableau des signalements sans Grist, sur une copie du document,
         à plusieurs postes reliés par un dossier partagé. Les saisies sont ensuite réintégrées dans Grist. Pendant que Grist est accessible, un poste en mode veille tient les copies à jour grâce au relais n8n.</p>
       <ol class="aide">

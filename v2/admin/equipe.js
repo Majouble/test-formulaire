@@ -12,7 +12,7 @@
    ===================================================================== */
 (function () {
   "use strict";
-  const R = window.Repartition;
+  const repartition = window.Repartition;
   const { esc, $ } = Outils;
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -46,54 +46,57 @@
     config = await Socle.lireConfig();
     general = Socle.general(config);
     // l'équipe n'a pas besoin du référentiel : lectures en parallèle
-    const [ag, pg, meta, pl] = await Promise.all([
-      R.lireAgents(general),
-      R.lirePages(),
+    const [agentsLus, pagesLues, meta, planningLu] = await Promise.all([
+      repartition.lireAgents(general),
+      repartition.lirePages(),
       Socle.lireMeta(),
       Socle.lirePlanning(general),
       window.PagesAgents ? window.PagesAgents.charger() : null,
     ]);
-    agents = ag;
-    pages = pg;
-    planning = pl;
-    const t = meta[table()];
-    colonnesManquantes = t
+    agents = agentsLus;
+    pages = pagesLues;
+    planning = planningLu;
+    const tableAgents = meta[table()];
+    colonnesManquantes = tableAgents
       ? Socle.colonnesAgents(config)
-          .filter((c) => !c.isFormula)
-          .map((c) => c.id)
-          .filter((c) => !t.colonnes[c])
+          .filter((colonne) => !colonne.isFormula)
+          .map((colonne) => colonne.id)
+          .filter((identifiantColonne) => !tableAgents.colonnes[identifiantColonne])
       : [];
-    if (t && !t.colonnes[Socle.INVITE.lien]) colonnesManquantes.push(Socle.INVITE.lien);
-    if (t && !t.colonnes[Socle.INVITE.valide]) colonnesManquantes.push(Socle.INVITE.valide);
+    if (tableAgents && !tableAgents.colonnes[Socle.INVITE.lien]) colonnesManquantes.push(Socle.INVITE.lien);
+    if (tableAgents && !tableAgents.colonnes[Socle.INVITE.valide]) colonnesManquantes.push(Socle.INVITE.valide);
     // lien d'invité d'avant la 2.0.3 (sans « page seule ») : formule mise à jour d'office
-    const cl = t && t.colonnes[Socle.INVITE.lien];
-    if (cl && String(cl.formula || "").replace(/\s+/g, "") === Socle.ANCIENNE_FORMULE_LIEN_INVITE.replace(/\s+/g, ""))
+    const colonneLien = tableAgents && tableAgents.colonnes[Socle.INVITE.lien];
+    if (
+      colonneLien &&
+      String(colonneLien.formula || "").replace(/\s+/g, "") === Socle.ANCIENNE_FORMULE_LIEN_INVITE.replace(/\s+/g, "")
+    )
       try {
         await Donnees.ecrire([["ModifyColumn", table(), Socle.INVITE.lien, { formula: Socle.formuleLienInvite() }]]);
-        agents = await R.lireAgents(general);
+        agents = await repartition.lireAgents(general);
       } catch (_) {
         /* droits insuffisants */
       }
     await majPagesInvites();
   }
   // page de saisie de chaque invité (n° de page Grist) : le lien l'ouvre directement
-  const pageDeAgent = (a) => {
-    const p = (pages || []).find((x) => {
-      const ag = R.agentDePage(x, agents);
-      return ag && ag.id === a.id;
+  const pageDeAgent = (agent) => {
+    const pageAgent = (pages || []).find((page) => {
+      const agentDeLaPage = repartition.agentDePage(page, agents);
+      return agentDeLaPage && agentDeLaPage.id === agent.id;
     });
-    return p ? p.viewRef : null;
+    return pageAgent ? pageAgent.viewRef : null;
   };
   async function majPagesInvites() {
-    if (!agents || !agents.some((a) => a.cle)) return;
+    if (!agents || !agents.some((agent) => agent.cle)) return;
     // page supprimée dans Grist : le lien revient à la page d'accueil plutôt que de viser une page qui n'existe plus
     const acts = agents
-      .filter((a) => a.cle && (pageDeAgent(a) || null) !== (a.pageSaisie || null))
-      .map((a) => ["UpdateRecord", table(), a.id, { [Socle.INVITE.page]: pageDeAgent(a) || null }]);
+      .filter((agent) => agent.cle && (pageDeAgent(agent) || null) !== (agent.pageSaisie || null))
+      .map((agent) => ["UpdateRecord", table(), agent.id, { [Socle.INVITE.page]: pageDeAgent(agent) || null }]);
     if (!acts.length) return;
     try {
       await Donnees.ecrire(acts);
-      agents = await R.lireAgents(general);
+      agents = await repartition.lireAgents(general);
     } catch (_) {
       /* droits insuffisants : lien vers la page d'accueil */
     }
@@ -127,38 +130,49 @@
   const avecEquipe = () => !colonnesManquantes.includes("Equipe");
   const avecFonction = () => !colonnesManquantes.includes("Fonction");
   const fonctionsConnues = () => {
-    const r = Socle.reglagesPlanning(config).fonctions.map((f) => f.nom);
-    return [...r, ...[...new Set(agents.map((a) => a.fonction).filter((f) => f && !r.includes(f)))]];
+    const fonctionsPlanning = Socle.reglagesPlanning(config).fonctions.map((fonction) => fonction.nom);
+    return [
+      ...fonctionsPlanning,
+      ...[
+        ...new Set(
+          agents.map((agent) => agent.fonction).filter((fonction) => fonction && !fonctionsPlanning.includes(fonction)),
+        ),
+      ],
+    ];
   };
   const equipesConnues = () =>
-    [...new Set(agents.map((a) => a.equipe).filter(Boolean))].sort((x, y) =>
-      x.localeCompare(y, "fr", { numeric: true }),
+    [...new Set(agents.map((agent) => agent.equipe).filter(Boolean))].sort((equipeA, equipeB) =>
+      equipeA.localeCompare(equipeB, "fr", { numeric: true }),
     );
   const SANS = "\u0000"; // valeur du filtre « sans équipe » / « sans fonction »
-  const optionsFiltre = (vals, v, tous, sans) =>
-    `<option value="">${tous}</option>${vals.map((x) => `<option${x === v ? " selected" : ""}>${esc(x)}</option>`).join("")}<option value="${SANS}"${v === SANS ? " selected" : ""}>${sans}</option>`;
+  const optionsFiltre = (vals, valeurChoisie, tous, sans) =>
+    `<option value="">${tous}</option>${vals.map((valeur) => `<option${valeur === valeurChoisie ? " selected" : ""}>${esc(valeur)}</option>`).join("")}<option value="${SANS}"${valeurChoisie === SANS ? " selected" : ""}>${sans}</option>`;
   function agentsFiltres() {
     const mots = String(liste.q || "")
       .split(/\s+/)
-      .map((m) => Socle.normaliser(m))
+      .map((mot) => Socle.normaliser(mot))
       .filter(Boolean);
-    const vise = (v, f) => !f || (f === SANS ? !v : v === f);
+    const vise = (valeur, filtre) => !filtre || (filtre === SANS ? !valeur : valeur === filtre);
     const cle =
-      { nom: (a) => a.nom, equipe: (a) => a.equipe, fonction: (a) => a.fonction }[liste.tri] || ((a) => a.nom);
+      { nom: (agent) => agent.nom, equipe: (agent) => agent.equipe, fonction: (agent) => agent.fonction }[liste.tri] ||
+      ((agent) => agent.nom);
     return agents
       .filter(
-        (a) =>
-          (liste.inactifs || a.actif) &&
-          vise(a.equipe, liste.equipe) &&
-          vise(a.fonction, liste.fonction) &&
-          mots.every((m) => Socle.normaliser(`${a.nom} ${a.email} ${a.equipe} ${a.fonction}`).includes(m)),
+        (agent) =>
+          (liste.inactifs || agent.actif) &&
+          vise(agent.equipe, liste.equipe) &&
+          vise(agent.fonction, liste.fonction) &&
+          mots.every((mot) =>
+            Socle.normaliser(`${agent.nom} ${agent.email} ${agent.equipe} ${agent.fonction}`).includes(mot),
+          ),
       )
-      .sort((x, y) => {
-        const p = cle(x),
-          q = cle(y);
-        if (!p !== !q) return p ? -1 : 1; // vides en dernier, quel que soit le sens
+      .sort((agentA, agentB) => {
+        const valeurA = cle(agentA),
+          valeurB = cle(agentB);
+        if (!valeurA !== !valeurB) return valeurA ? -1 : 1; // vides en dernier, quel que soit le sens
         return (
-          liste.sens * String(p).localeCompare(String(q), "fr", { numeric: true }) || x.nom.localeCompare(y.nom, "fr")
+          liste.sens * String(valeurA).localeCompare(String(valeurB), "fr", { numeric: true }) ||
+          agentA.nom.localeCompare(agentB.nom, "fr")
         );
       });
   }
@@ -166,12 +180,12 @@
   function pagesParAgent() {
     const pageDe = new Map(),
       orphelines = [];
-    (pages || []).forEach((p) => {
-      const a = R.agentDePage(p, agents);
-      if (a) {
-        if (!pageDe.has(a.id)) pageDe.set(a.id, []);
-        pageDe.get(a.id).push(p);
-      } else if (p.libelle || /^Formulaire\s+\S/i.test(p.page)) orphelines.push(p);
+    (pages || []).forEach((page) => {
+      const agent = repartition.agentDePage(page, agents);
+      if (agent) {
+        if (!pageDe.has(agent.id)) pageDe.set(agent.id, []);
+        pageDe.get(agent.id).push(page);
+      } else if (page.libelle || /^Formulaire\s+\S/i.test(page.page)) orphelines.push(page);
     });
     return { pageDe, orphelines };
   }
@@ -179,67 +193,67 @@
     const { orphelines } = pagesParAgent();
     return orphelines.length
       ? `<div class="eq-reprise"><strong>Pages de saisie sans agent dans l'équipe</strong>
-        <ul>${orphelines.map((p) => `<li>${esc(p.page)}</li>`).join("")}</ul>
+        <ul>${orphelines.map((page) => `<li>${esc(page.page)}</li>`).join("")}</ul>
         <button class="secondaire" id="eq-reprendre">Ajouter ces agents à l'équipe (nom repris des pages)</button></div>`
       : "";
   }
   const compteEquipe = (actifs) => {
-    const n = agentsFiltres().length;
-    return `${actifs.length} agent${actifs.length > 1 ? "s" : ""} actif${actifs.length > 1 ? "s" : ""}${n !== agents.length ? ` · ${n} affiché${n > 1 ? "s" : ""} sur ${agents.length}` : ""}. Cliquez sur une ligne pour ouvrir la fiche.`;
+    const nombreAffiches = agentsFiltres().length;
+    return `${actifs.length} agent${actifs.length > 1 ? "s" : ""} actif${actifs.length > 1 ? "s" : ""}${nombreAffiches !== agents.length ? ` · ${nombreAffiches} affiché${nombreAffiches > 1 ? "s" : ""} sur ${agents.length}` : ""}. Cliquez sur une ligne pour ouvrir la fiche.`;
   };
   function lignesEquipe() {
     const { pageDe } = pagesParAgent(),
       fns = fonctionsConnues(),
-      ls = agentsFiltres();
+      agentsAffiches = agentsFiltres();
     const nbCol = 4 + avecEquipe() + avecFonction();
     // tri par équipe ou par fonction : une ligne de titre par groupe
     const groupe =
       liste.tri === "equipe"
-        ? (a) => a.equipe || "Sans équipe"
+        ? (agent) => agent.equipe || "Sans équipe"
         : liste.tri === "fonction"
-          ? (a) => a.fonction || "Sans fonction habituelle"
+          ? (agent) => agent.fonction || "Sans fonction habituelle"
           : null;
     let dernier = null;
     return (
-      ls
-        .map((a) => {
-          const pg = pageDe.get(a.id) || [];
+      agentsAffiches
+        .map((agent) => {
+          const pagesAgent = pageDe.get(agent.id) || [];
           let titre = "";
-          if (groupe && groupe(a) !== dernier) {
-            dernier = groupe(a);
-            const n = ls.filter((x) => groupe(x) === dernier).length;
-            titre = `<tr class="eq-groupe"><td colspan="${nbCol}">${esc(dernier)} <span class="aide">(${n})</span></td></tr>`;
+          if (groupe && groupe(agent) !== dernier) {
+            dernier = groupe(agent);
+            const effectifGroupe = agentsAffiches.filter((agent) => groupe(agent) === dernier).length;
+            titre = `<tr class="eq-groupe"><td colspan="${nbCol}">${esc(dernier)} <span class="aide">(${effectifGroupe})</span></td></tr>`;
           }
-          return `${titre}<tr data-id="${a.id}" class="eq-ligne${a.actif ? "" : " inactif"}" tabindex="0">
-        <td><strong>${esc(a.nom) || "<em>sans nom</em>"}</strong>${a.actif ? "" : ` <span class="pastille">inactif</span>`} ${etatSaisie(a)}${
-          a.cle
-            ? ` <span class="pastille reco" title="Accès par lien personnel, sans compte Grist">invité</span> ${etatLien(a)}
-          <button class="lien-btn" data-renouveler="${a.id}" title="Nouvelle clé : l'ancien lien cesse de fonctionner">Nouveau lien</button>`
+          return `${titre}<tr data-id="${agent.id}" class="eq-ligne${agent.actif ? "" : " inactif"}" tabindex="0">
+        <td><strong>${esc(agent.nom) || "<em>sans nom</em>"}</strong>${agent.actif ? "" : ` <span class="pastille">inactif</span>`} ${etatSaisie(agent)}${
+          agent.cle
+            ? ` <span class="pastille reco" title="Accès par lien personnel, sans compte Grist">invité</span> ${etatLien(agent)}
+          <button class="lien-btn" data-renouveler="${agent.id}" title="Nouvelle clé : l'ancien lien cesse de fonctionner">Nouveau lien</button>`
             : ""
         }</td>
-        ${avecEquipe() ? `<td class="eq-modif"><input type="text" data-equipe="${a.id}" value="${esc(a.equipe)}" list="eq-equipes" placeholder="—" aria-label="Équipe de ${esc(a.nom)}" autocomplete="off"></td>` : ""}
-        ${avecFonction() ? `<td class="eq-modif"><select data-fonction="${a.id}" aria-label="Fonction habituelle de ${esc(a.nom)}"><option value="">—</option>${fns.map((f) => `<option${f === a.fonction ? " selected" : ""}>${esc(f)}</option>`).join("")}</select></td>` : ""}
-        <td>${a.email ? esc(a.email) : a.cle ? `<span class="vide">accès par lien</span>` : `<span class="pastille manque">adresse manquante</span>`}</td>
-        <td>${a.telephone ? esc(a.telephone) : `<span class="vide">—</span>`}</td>
-        <td>${pg.length ? pg.map((p) => esc(p.page)).join("<br>") : `<span class="vide">—</span>`}</td></tr>`;
+        ${avecEquipe() ? `<td class="eq-modif"><input type="text" data-equipe="${agent.id}" value="${esc(agent.equipe)}" list="eq-equipes" placeholder="—" aria-label="Équipe de ${esc(agent.nom)}" autocomplete="off"></td>` : ""}
+        ${avecFonction() ? `<td class="eq-modif"><select data-fonction="${agent.id}" aria-label="Fonction habituelle de ${esc(agent.nom)}"><option value="">—</option>${fns.map((fonction) => `<option${fonction === agent.fonction ? " selected" : ""}>${esc(fonction)}</option>`).join("")}</select></td>` : ""}
+        <td>${agent.email ? esc(agent.email) : agent.cle ? `<span class="vide">accès par lien</span>` : `<span class="pastille manque">adresse manquante</span>`}</td>
+        <td>${agent.telephone ? esc(agent.telephone) : `<span class="vide">—</span>`}</td>
+        <td>${pagesAgent.length ? pagesAgent.map((page) => esc(page.page)).join("<br>") : `<span class="vide">—</span>`}</td></tr>`;
         })
         .join("") || `<tr><td colspan="${nbCol}" class="vide">Aucun agent ne correspond.</td></tr>`
     );
   }
   // corps de la liste seul (recherche, filtres, tri, modification en ligne) : la saisie garde le focus
   function redessinerListe() {
-    const c = $("eq-corps");
-    if (!c) return;
-    c.innerHTML = lignesEquipe();
-    $("eq-compte").innerHTML = compteEquipe(agents.filter((a) => a.actif));
+    const corps = $("eq-corps");
+    if (!corps) return;
+    corps.innerHTML = lignesEquipe();
+    $("eq-compte").innerHTML = compteEquipe(agents.filter((agent) => agent.actif));
     lierLignes();
   }
   // équipe ou fonction modifiée dans la liste : écrite aussitôt
   async function modifierEnLigne(id, champ, valeur) {
-    const a = agents.find((x) => x.id === id);
-    if (!a || a[champ] === valeur) return;
-    const avant = a[champ];
-    a[champ] = valeur;
+    const agent = agents.find((candidat) => candidat.id === id);
+    if (!agent || agent[champ] === valeur) return;
+    const avant = agent[champ];
+    agent[champ] = valeur;
     try {
       await Donnees.ecrire([
         [
@@ -251,68 +265,68 @@
       ]);
       dire(
         "eq-statut",
-        `${a.nom} : ${champ === "equipe" ? "équipe" : "fonction habituelle"} ${valeur ? `« ${valeur} »` : "retirée"}.`,
+        `${agent.nom} : ${champ === "equipe" ? "équipe" : "fonction habituelle"} ${valeur ? `« ${valeur} »` : "retirée"}.`,
       );
       if (champ === "equipe") {
         // nouvelle équipe : proposée aussitôt dans la saisie et le filtre
         if ($("eq-equipes"))
           $("eq-equipes").innerHTML = equipesConnues()
-            .map((x) => `<option value="${esc(x)}">`)
+            .map((nomEquipe) => `<option value="${esc(nomEquipe)}">`)
             .join("");
         if ($("eq-f-equipe"))
           $("eq-f-equipe").innerHTML = optionsFiltre(equipesConnues(), liste.equipe, "toutes", "sans équipe");
       }
-    } catch (e) {
-      a[champ] = avant;
-      dire("eq-statut", `Écriture refusée par Grist (${e.message || e}).`, true);
+    } catch (erreur) {
+      agent[champ] = avant;
+      dire("eq-statut", `Écriture refusée par Grist (${erreur.message || erreur}).`, true);
       redessinerListe();
     }
   }
   function lierLignes() {
-    racine.querySelectorAll(".eq-ligne").forEach((tr) => {
+    racine.querySelectorAll(".eq-ligne").forEach((ligne) => {
       const ouvrir = () => {
-        const a = agents.find((x) => x.id === +tr.dataset.id);
-        if (a) {
-          edition = JSON.parse(JSON.stringify(a));
-          edition.invite = !!a.cle;
+        const agent = agents.find((candidat) => candidat.id === +ligne.dataset.id);
+        if (agent) {
+          edition = JSON.parse(JSON.stringify(agent));
+          edition.invite = !!agent.cle;
           dessiner();
           $("eq-fiche").scrollIntoView({ block: "nearest" });
           $("eq-nom").focus();
         }
       };
-      tr.addEventListener("click", (e) => {
-        if (!e.target.closest(".eq-modif")) ouvrir();
+      ligne.addEventListener("click", (evenement) => {
+        if (!evenement.target.closest(".eq-modif")) ouvrir();
       });
-      tr.addEventListener("keydown", (e) => {
-        if (e.target === tr && (e.key === "Enter" || e.key === " ")) {
-          e.preventDefault();
+      ligne.addEventListener("keydown", (evenement) => {
+        if (evenement.target === ligne && (evenement.key === "Enter" || evenement.key === " ")) {
+          evenement.preventDefault();
           ouvrir();
         }
       });
     });
-    racine.querySelectorAll("[data-renouveler]").forEach((b) =>
-      b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        renouveler([+b.dataset.renouveler]);
+    racine.querySelectorAll("[data-renouveler]").forEach((bouton) =>
+      bouton.addEventListener("click", (evenement) => {
+        evenement.stopPropagation();
+        renouveler([+bouton.dataset.renouveler]);
       }),
     );
     racine.querySelectorAll("[data-equipe]").forEach((i) => {
       i.addEventListener("change", () => modifierEnLigne(+i.dataset.equipe, "equipe", i.value.trim()));
-      i.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
+      i.addEventListener("keydown", (evenement) => {
+        if (evenement.key === "Enter") {
+          evenement.preventDefault();
           i.blur();
         }
       });
     });
     racine
       .querySelectorAll("[data-fonction]")
-      .forEach((sl) =>
-        sl.addEventListener("change", () => modifierEnLigne(+sl.dataset.fonction, "fonction", sl.value)),
+      .forEach((menu) =>
+        menu.addEventListener("change", () => modifierEnLigne(+menu.dataset.fonction, "fonction", menu.value)),
       );
   }
   function carteEquipe() {
-    const actifs = agents.filter((a) => a.actif),
+    const actifs = agents.filter((agent) => agent.actif),
       eqs = equipesConnues(),
       fns = fonctionsConnues();
     const enTete = (cle, titre) =>
@@ -328,7 +342,7 @@
           ${avecFonction() ? `<label>Fonction <select id="eq-f-fonction">${options(fns, liste.fonction, "toutes", "sans fonction")}</select></label>` : ""}
           <label class="eq-case"><input type="checkbox" id="eq-f-inactifs"${liste.inactifs ? " checked" : ""}> inactifs</label>
         </div>
-        <datalist id="eq-equipes">${eqs.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+        <datalist id="eq-equipes">${eqs.map((nomEquipe) => `<option value="${esc(nomEquipe)}">`).join("")}</datalist>
         <div class="eq-defile"><table class="eq-table"><thead><tr>${enTete("nom", "Agent")}${avecEquipe() ? enTete("equipe", "Équipe") : ""}${avecFonction() ? enTete("fonction", "Fonction habituelle") : ""}<th>Adresse</th><th>Téléphone</th><th>Page de saisie</th></tr></thead>
         <tbody id="eq-corps">${lignesEquipe()}</tbody></table></div>
         <p class="aide" style="margin:6px 0 0" id="eq-compte">${compteEquipe(actifs)}</p>`
@@ -336,11 +350,11 @@
       }
       ${blocOrphelines()}
       ${
-        agents.some((a) => a.cle) || avecExpiration()
+        agents.some((agent) => agent.cle) || avecExpiration()
           ? `<div class="eq-invites-reglage"><strong>Liens des invités</strong>
 
-        ${avecExpiration() ? `<label>durée de validité <select id="eq-duree">${Socle.DUREES_INVITE.map(([v, l]) => `<option value="${v}"${v === dureeInvite() ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>` : ""}
-        ${agents.some((a) => a.cle) ? `<button class="secondaire" id="eq-renouveler-tous" title="Chaque invité reçoit un nouveau lien ; les anciens cessent de fonctionner">Nouveau lien pour tous les invités (${agents.filter((a) => a.cle).length})</button>` : ""}
+        ${avecExpiration() ? `<label>durée de validité <select id="eq-duree">${Socle.DUREES_INVITE.map(([duree, libelle]) => `<option value="${duree}"${duree === dureeInvite() ? " selected" : ""}>${esc(libelle)}</option>`).join("")}</select></label>` : ""}
+        ${agents.some((agent) => agent.cle) ? `<button class="secondaire" id="eq-renouveler-tous" title="Chaque invité reçoit un nouveau lien ; les anciens cessent de fonctionner">Nouveau lien pour tous les invités (${agents.filter((agent) => agent.cle).length})</button>` : ""}
         <span class="aide">Un lien expiré ou remplacé ne donne plus aucun accès (prise en compte par Grist dans l'heure pour l'expiration, aussitôt pour un remplacement).</span></div>
         <div id="eq-renouveles"></div>`
           : ""
@@ -349,56 +363,56 @@
   }
 
   function carteFiche() {
-    const a = edition;
-    return `<section class="carte" id="eq-fiche"><h2>${a.id ? `Modifier « ${esc(a.nom)} »` : "Nouvel agent"}</h2>
+    const agent = edition;
+    return `<section class="carte" id="eq-fiche"><h2>${agent.id ? `Modifier « ${esc(agent.nom)} »` : "Nouvel agent"}</h2>
       <div class="grille">
-        <label class="champ"><span>Nom</span><small>Prénom ou prénom et nom : il donne son nom à la page de saisie.</small><input type="text" id="eq-nom" value="${esc(a.nom)}" autocomplete="off"></label>
-        <label class="champ"><span>Adresse électronique</span><small>Celle du compte Grist de l'agent : elle servira aux règles d'accès.</small><input type="text" id="eq-email" value="${esc(a.email)}" autocomplete="off" spellcheck="false"></label>
-        <label class="champ"><span>Téléphone</span><small>Facultatif.</small><input type="text" id="eq-tel" value="${esc(a.telephone)}" autocomplete="off"></label>
-        ${avecEquipe() ? `<label class="champ"><span>Équipe</span><small>Groupe de travail (« Équipe A », « Nuit »…) : sert à filtrer et trier l'équipe et le planning.</small><input type="text" id="eq-equipe" value="${esc(a.equipe || "")}" list="eq-equipes" autocomplete="off"></label>` : ""}
+        <label class="champ"><span>Nom</span><small>Prénom ou prénom et nom : il donne son nom à la page de saisie.</small><input type="text" id="eq-nom" value="${esc(agent.nom)}" autocomplete="off"></label>
+        <label class="champ"><span>Adresse électronique</span><small>Celle du compte Grist de l'agent : elle servira aux règles d'accès.</small><input type="text" id="eq-email" value="${esc(agent.email)}" autocomplete="off" spellcheck="false"></label>
+        <label class="champ"><span>Téléphone</span><small>Facultatif.</small><input type="text" id="eq-tel" value="${esc(agent.telephone)}" autocomplete="off"></label>
+        ${avecEquipe() ? `<label class="champ"><span>Équipe</span><small>Groupe de travail (« Équipe A », « Nuit »…) : sert à filtrer et trier l'équipe et le planning.</small><input type="text" id="eq-equipe" value="${esc(agent.equipe || "")}" list="eq-equipes" autocomplete="off"></label>` : ""}
         ${
           avecFonction()
             ? `<label class="champ"><span>Fonction habituelle</span><small>Proposée en premier sur le planning ; la fonction réelle se règle à chaque créneau.</small><select id="eq-fonction"><option value="">—</option>${fonctionsConnues()
-                .map((f) => `<option${f === a.fonction ? " selected" : ""}>${esc(f)}</option>`)
+                .map((fonction) => `<option${fonction === agent.fonction ? " selected" : ""}>${esc(fonction)}</option>`)
                 .join("")}</select></label>`
             : ""
         }
         <label class="champ"><span>Statut</span><small>Un agent inactif garde son historique mais n'est plus proposé sur le planning.</small>
-          <span class="eq-case"><input type="checkbox" id="eq-actif"${a.actif ? " checked" : ""}> Actif</span></label>
+          <span class="eq-case"><input type="checkbox" id="eq-actif"${agent.actif ? " checked" : ""}> Actif</span></label>
       </div>
-      ${a.id ? blocActivite(a) : ""}
-      ${blocInvite(a)}
+      ${agent.id ? blocActivite(agent) : ""}
+      ${blocInvite(agent)}
       <p class="aide" id="eq-resume">${resumeFiche()}</p>
-      <div class="boutons"><button class="primaire" id="eq-enregistrer">${a.id ? "Enregistrer" : "Ajouter à l'équipe"}</button>
+      <div class="boutons"><button class="primaire" id="eq-enregistrer">${agent.id ? "Enregistrer" : "Ajouter à l'équipe"}</button>
         <button class="secondaire" id="eq-annuler">Annuler</button>
-        ${a.id ? `<button class="secondaire danger" id="eq-supprimer">Retirer de l'équipe…</button>` : ""}
+        ${agent.id ? `<button class="secondaire danger" id="eq-supprimer">Retirer de l'équipe…</button>` : ""}
         <span class="statut" id="eq-fiche-statut" role="status"></span></div></section>`;
   }
   // Activité de l'agent : droit de saisie du moment, prochains créneaux (Planning), pages de saisie (Pages de saisie)
-  function blocActivite(a) {
-    const ag = agents.find((x) => x.id === a.id) || a,
-      t = maintenant();
-    const parId = new Map(((planning && planning.creneaux) || []).map((c) => [c.id, c]));
+  function blocActivite(agent) {
+    const agentActuel = agents.find((candidat) => candidat.id === agent.id) || agent,
+      instant = maintenant();
+    const parId = new Map(((planning && planning.creneaux) || []).map((creneau) => [creneau.id, creneau]));
     const aVenir = ((planning && planning.affectations) || [])
-      .filter((x) => x.agent === a.id)
-      .map((x) => ({ x, c: parId.get(x.creneau) }))
-      .filter((o) => o.c && o.c.fin > t)
-      .sort((p, q) => p.c.debut - q.c.debut)
+      .filter((affectation) => affectation.agent === agent.id)
+      .map((affectation) => ({ x: affectation, c: parId.get(affectation.creneau) }))
+      .filter((occurrence) => occurrence.c && occurrence.c.fin > instant)
+      .sort((premier, second) => premier.c.debut - second.c.debut)
       .slice(0, 5);
-    const heure = (s) => Outils.dates.heure(s, { hour: "2-digit", minute: "2-digit" }).replace(":", "h");
-    const jour = (s) => Outils.dates.date(s, { weekday: "short", day: "numeric", month: "short" });
-    const pg = window.PagesAgents ? window.PagesAgents.pourAgent(a.id) : [];
-    const aFaire = pg.filter((p) => p.etat === "nouv" || p.etat === "modif").length;
+    const heure = (secondes) => Outils.dates.heure(secondes, { hour: "2-digit", minute: "2-digit" }).replace(":", "h");
+    const jour = (secondes) => Outils.dates.date(secondes, { weekday: "short", day: "numeric", month: "short" });
+    const pagesAgent = window.PagesAgents ? window.PagesAgents.pourAgent(agent.id) : [];
+    const aFaire = pagesAgent.filter((page) => page.etat === "nouv" || page.etat === "modif").length;
     return `<div class="eq-activite"><div class="grille">
-      <div><div class="groupe">Planning ${etatSaisie(ag)}</div>
+      <div><div class="groupe">Planning ${etatSaisie(agentActuel)}</div>
         ${
           aVenir.length
-            ? `<ul class="journal">${aVenir.map(({ x, c }) => `<li>${esc(jour(c.debut))} · ${esc(c.nom)} ${esc(heure(c.debut))}–${esc(heure(c.fin))} · ${esc(x.fonction || "fonction ?")}${Socle.champsDe(x).length ? ` · ${esc(Socle.champsDe(x).join(", "))}` : ""}${c.debut <= t ? ` <span class="pastille ok">en cours</span>` : ""}</li>`).join("")}</ul>`
+            ? `<ul class="journal">${aVenir.map(({ x: affectation, c: creneau }) => `<li>${esc(jour(creneau.debut))} · ${esc(creneau.nom)} ${esc(heure(creneau.debut))}–${esc(heure(creneau.fin))} · ${esc(affectation.fonction || "fonction ?")}${Socle.champsDe(affectation).length ? ` · ${esc(Socle.champsDe(affectation).join(", "))}` : ""}${creneau.debut <= instant ? ` <span class="pastille ok">en cours</span>` : ""}</li>`).join("")}</ul>`
             : `<p class="aide" style="margin:0">Aucun créneau à venir.</p>`
         }
         <button class="lien-btn" type="button" data-sous-aller="planning">Planning →</button></div>
       <div><div class="groupe">Pages de saisie</div>
-        ${pg.length ? `<ul class="journal">${pg.map((p) => `<li>« ${esc(p.page)} » ${p.pastille}</li>`).join("")}</ul>` : `<p class="aide" style="margin:0">Aucun formulaire établissement publié.</p>`}
+        ${pagesAgent.length ? `<ul class="journal">${pagesAgent.map((page) => `<li>« ${esc(page.page)} » ${page.pastille}</li>`).join("")}</ul>` : `<p class="aide" style="margin:0">Aucun formulaire établissement publié.</p>`}
         ${aFaire ? `<button class="secondaire" type="button" id="eq-pages-agent">Créer et mettre à jour ses pages (${aFaire})</button>` : ""}
         <button class="lien-btn" type="button" data-sous-aller="pages">Toutes les pages →</button></div>
     </div></div>`;
@@ -406,31 +420,38 @@
   // Durée de validité des liens d'invités (clé « acces_invites » de Config) ; un lien expiré ne donne plus aucun accès
   const avecExpiration = () => !colonnesManquantes.includes(Socle.INVITE.expire);
   const dureeInvite = () => ((config && config.valeurs.acces_invites) || {}).duree || "24h";
-  const libelleDuree = (d) => (Socle.DUREES_INVITE.find((x) => x[0] === d) || Socle.DUREES_INVITE[0])[1];
+  const libelleDuree = (duree) =>
+    (Socle.DUREES_INVITE.find((option) => option[0] === duree) || Socle.DUREES_INVITE[0])[1];
   const finValidite = () => {
-    const h = (Socle.DUREES_INVITE.find((x) => x[0] === dureeInvite()) || Socle.DUREES_INVITE[0])[2];
-    return h ? maintenant() + h * 3600 : null;
+    const heures = (Socle.DUREES_INVITE.find((option) => option[0] === dureeInvite()) || Socle.DUREES_INVITE[0])[2];
+    return heures ? maintenant() + heures * 3600 : null;
   };
-  const dateCourte = (t) =>
-    Outils.dates.dateHeure(t, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const expire = (a) => !!(a.lienExpire && a.lienExpire <= maintenant());
-  const etatLien = (a) =>
-    !a.cle
+  const dateCourte = (instant) =>
+    Outils.dates.dateHeure(instant, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  const expire = (agent) => !!(agent.lienExpire && agent.lienExpire <= maintenant());
+  const etatLien = (agent) =>
+    !agent.cle
       ? ""
-      : expire(a)
+      : expire(agent)
         ? `<span class="pastille manque" title="Le lien ne donne plus accès : créez un nouveau lien">lien expiré</span>`
-        : a.lienExpire
-          ? `<span class="pastille ok">lien valable jusqu'au ${esc(dateCourte(a.lienExpire))}</span>`
+        : agent.lienExpire
+          ? `<span class="pastille ok">lien valable jusqu'au ${esc(dateCourte(agent.lienExpire))}</span>`
           : `<span class="pastille">lien sans limite</span>`;
   // Droit de saisie du moment : d'après le planning (Champs_acces, créneau à 7 jours) ; sans créneau, lecture seule
-  const etatSaisie = (a) =>
-    !a.actif || a.champsAcces === null
+  const etatSaisie = (agent) =>
+    !agent.actif || agent.champsAcces === null
       ? ""
-      : a.champsAcces.length
-        ? `<span class="pastille ok" title="Mobilisé au planning entre 7 jours avant et 7 jours après aujourd'hui">saisie ${esc(a.champsAcces.join(", "))}</span>`
+      : agent.champsAcces.length
+        ? `<span class="pastille ok" title="Mobilisé au planning entre 7 jours avant et 7 jours après aujourd'hui">saisie ${esc(agent.champsAcces.join(", "))}</span>`
         : `<span class="pastille manque" title="Pour saisir, l'agent doit avoir un créneau au planning entre 7 jours avant et 7 jours après aujourd'hui">lecture seule : aucun créneau</span>`;
   // Accès par lien personnel (agent invité, sans compte Grist)
-  function blocInvite(a) {
+  function blocInvite(agent) {
     const possible =
       agents &&
       (agents.invitesPossibles ||
@@ -438,16 +459,16 @@
         !colonnesManquantes.includes(Socle.INVITE.cle));
     if (!possible)
       return `<p class="aide">Accès par lien personnel (agent sans compte Grist) : complétez d'abord la table (bandeau en haut de l'onglet).</p>`;
-    const lien = a.id ? (agents.find((x) => x.id === a.id) || {}).lienAcces || "" : "";
+    const lien = agent.id ? (agents.find((candidat) => candidat.id === agent.id) || {}).lienAcces || "" : "";
     return `<div class="eq-invite">
-      <label class="eq-case"><input type="checkbox" id="eq-invite"${a.invite ? " checked" : ""}> <strong>Invité : accès par lien personnel</strong>, sans compte Grist</label>
+      <label class="eq-case"><input type="checkbox" id="eq-invite"${agent.invite ? " checked" : ""}> <strong>Invité : accès par lien personnel</strong>, sans compte Grist</label>
       <p class="aide">À réserver à un agent qui ne peut pas se connecter à Grist avec son adresse. Le lien ouvre sa page de saisie avec les droits d'un agent de l'équipe : lecture des signalements, émargement, et <strong>saisie seulement s'il a un créneau au planning</strong> (entre 7 jours avant et 7 jours après aujourd'hui), comme tout agent.
         <strong>Il vaut mot de passe</strong> : quiconque le détient agit en son nom.${avecExpiration() ? ` Chaque lien expire au bout de <strong>${esc(libelleDuree(dureeInvite()))}</strong> (réglage de l'équipe, ci-dessus) ; un lien transmis à d'autres cesse donc vite de fonctionner.` : ""}
         « Nouveau lien » remplace le lien : l'ancien ne fonctionne plus.</p>
       ${
-        a.invite && a.cle
+        agent.invite && agent.cle
           ? `<div class="eq-lien">${
-              lien && !expire(a)
+              lien && !expire(agent)
                 ? `<input type="text" id="eq-lien" readonly value="${esc(lien)}"><button class="secondaire" id="eq-copier-lien">Copier le lien</button>`
                 : lien
                   ? ""
@@ -455,13 +476,13 @@
             }
         <button class="primaire" id="eq-nouvelle-cle" title="Nouvelle clé : l'ancien lien cesse de fonctionner">Nouveau lien</button>
         ${avecExpiration() && dureeInvite() !== "illimite" ? `<button class="secondaire" id="eq-prolonger" title="Garde le même lien">Prolonger (${esc(libelleDuree(dureeInvite()))})</button>` : ""}
-        ${etatLien(agents.find((x) => x.id === a.id) || a)}</div>`
+        ${etatLien(agents.find((candidat) => candidat.id === agent.id) || agent)}</div>`
           : ""
       }
-      ${a.invite && !a.cle ? `<p class="aide">Le lien sera créé à l'enregistrement.</p>` : ""}
+      ${agent.invite && !agent.cle ? `<p class="aide">Le lien sera créé à l'enregistrement.</p>` : ""}
     </div>`;
   }
-  const resumeFiche = () => `Page de saisie : « ${esc(R.nomPage(edition.nom || "…", {}))} ».`;
+  const resumeFiche = () => `Page de saisie : « ${esc(repartition.nomPage(edition.nom || "…", {}))} ».`;
 
   function carteImport() {
     return `<section class="carte"><details id="eq-import"><summary><strong>Importer une liste d'agents</strong></summary>
@@ -475,8 +496,8 @@
   function lier() {
     lierLignes();
     if ($("eq-cherche"))
-      $("eq-cherche").addEventListener("input", (e) => {
-        liste.q = e.target.value;
+      $("eq-cherche").addEventListener("input", (evenement) => {
+        liste.q = evenement.target.value;
         redessinerListe();
       });
     [
@@ -484,38 +505,40 @@
       ["eq-f-fonction", "fonction"],
     ].forEach(([id, k]) => {
       if ($(id))
-        $(id).addEventListener("change", (e) => {
-          liste[k] = e.target.value;
+        $(id).addEventListener("change", (evenement) => {
+          liste[k] = evenement.target.value;
           memoriserListe();
           redessinerListe();
         });
     });
     if ($("eq-f-inactifs"))
-      $("eq-f-inactifs").addEventListener("change", (e) => {
-        liste.inactifs = e.target.checked;
+      $("eq-f-inactifs").addEventListener("change", (evenement) => {
+        liste.inactifs = evenement.target.checked;
         memoriserListe();
         redessinerListe();
       });
-    racine.querySelectorAll("[data-tri]").forEach((b) =>
-      b.addEventListener("click", () => {
-        liste.sens = liste.tri === b.dataset.tri ? -liste.sens : 1;
-        liste.tri = b.dataset.tri;
+    racine.querySelectorAll("[data-tri]").forEach((bouton) =>
+      bouton.addEventListener("click", () => {
+        liste.sens = liste.tri === bouton.dataset.tri ? -liste.sens : 1;
+        liste.tri = bouton.dataset.tri;
         memoriserListe();
-        const y = window.scrollY;
+        const defilement = window.scrollY;
         dessiner();
-        window.scrollTo(0, y);
-        const n = racine.querySelector(`[data-tri="${liste.tri}"]`);
-        if (n) n.focus();
+        window.scrollTo(0, defilement);
+        const boutonTri = racine.querySelector(`[data-tri="${liste.tri}"]`);
+        if (boutonTri) boutonTri.focus();
       }),
     );
     if ($("eq-renouveler-tous"))
-      $("eq-renouveler-tous").addEventListener("click", () => renouveler(agents.filter((a) => a.cle).map((a) => a.id)));
+      $("eq-renouveler-tous").addEventListener("click", () =>
+        renouveler(agents.filter((agent) => agent.cle).map((agent) => agent.id)),
+      );
     if ($("eq-duree"))
-      $("eq-duree").addEventListener("change", async (e) => {
+      $("eq-duree").addEventListener("change", async (evenement) => {
         try {
           await Socle.ecrireConfig("acces_invites", {
             ...((config && config.valeurs.acces_invites) || {}),
-            duree: e.target.value,
+            duree: evenement.target.value,
           });
           config = await Socle.lireConfig();
         } catch (err) {
@@ -524,7 +547,7 @@
         }
         dire(
           "eq-statut",
-          `Durée des liens d'invités : ${libelleDuree(e.target.value)}. Elle s'applique aux prochains liens créés ou prolongés.`,
+          `Durée des liens d'invités : ${libelleDuree(evenement.target.value)}. Elle s'applique aux prochains liens créés ou prolongés.`,
         );
       });
     $("eq-ajouter").addEventListener("click", () => {
@@ -563,16 +586,16 @@
     if ($("eq-invite"))
       $("eq-invite").addEventListener("change", () => {
         lireChamps();
-        const y = window.scrollY;
+        const defilement = window.scrollY;
         dessiner();
-        window.scrollTo(0, y);
+        window.scrollTo(0, defilement);
       });
     if ($("eq-copier-lien"))
       $("eq-copier-lien").addEventListener("click", async () => {
-        const o = $("eq-lien");
-        o.select();
+        const champLien = $("eq-lien");
+        champLien.select();
         try {
-          await navigator.clipboard.writeText(o.value);
+          await navigator.clipboard.writeText(champLien.value);
         } catch (_) {
           try {
             document.execCommand("copy");
@@ -609,24 +632,26 @@
     });
     racine
       .querySelectorAll("[data-sous-aller]")
-      .forEach((b) => b.addEventListener("click", () => window.OngletEquipeGroupe.afficher(b.dataset.sousAller)));
+      .forEach((bouton) =>
+        bouton.addEventListener("click", () => window.OngletEquipeGroupe.afficher(bouton.dataset.sousAller)),
+      );
     if ($("eq-pages-agent"))
       $("eq-pages-agent").addEventListener("click", async () => {
         $("eq-pages-agent").disabled = true;
         try {
-          const r = await window.PagesAgents.creer({ agent: edition.id });
-          pages = await R.lirePages();
+          const bilan = await window.PagesAgents.creer({ agent: edition.id });
+          pages = await repartition.lirePages();
           await majPagesInvites();
-          const y = window.scrollY;
+          const defilement = window.scrollY;
           dessiner();
-          window.scrollTo(0, y);
+          window.scrollTo(0, defilement);
           window.OngletEquipeGroupe.resume();
           dire(
             "eq-fiche-statut",
-            `${r.crees ? `${r.crees} page(s) créée(s)` : ""}${r.crees && r.maj ? ", " : ""}${r.maj ? `${r.maj} mise(s) à jour` : ""}.`,
+            `${bilan.crees ? `${bilan.crees} page(s) créée(s)` : ""}${bilan.crees && bilan.maj ? ", " : ""}${bilan.maj ? `${bilan.maj} mise(s) à jour` : ""}.`,
           );
-        } catch (e) {
-          dire("eq-fiche-statut", `Opération refusée par Grist (${e.message || e}).`, true);
+        } catch (erreur) {
+          dire("eq-fiche-statut", `Opération refusée par Grist (${erreur.message || erreur}).`, true);
         }
       });
     $("eq-enregistrer").addEventListener("click", () => {
@@ -634,18 +659,18 @@
       enregistrer();
     });
     if ($("eq-supprimer")) $("eq-supprimer").addEventListener("click", supprimer);
-    $("eq-fiche").addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
+    $("eq-fiche").addEventListener("keydown", (evenement) => {
+      if (evenement.key === "Escape") {
         edition = null;
         dessiner();
       }
     });
   }
-  const dire = (id, t, err) => {
-    const st = $(id);
-    if (st) {
-      st.textContent = t;
-      st.className = `statut${err ? " err" : " ok"}`;
+  const dire = (id, texte, err) => {
+    const zone = $(id);
+    if (zone) {
+      zone.textContent = texte;
+      zone.className = `statut${err ? " err" : " ok"}`;
     }
   };
 
@@ -653,27 +678,27 @@
   const nouvelleCle = () =>
     window.crypto && crypto.randomUUID
       ? crypto.randomUUID()
-      : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-  const champs = (a) => {
-    const c = {
-      Nom: a.nom.trim(),
-      Email: a.email.trim(),
-      Telephone: a.telephone.trim(),
-      Actif: !!a.actif,
+      : Array.from(crypto.getRandomValues(new Uint8Array(16)), (octet) => octet.toString(16).padStart(2, "0")).join("");
+  const champs = (agent) => {
+    const valeurs = {
+      Nom: agent.nom.trim(),
+      Email: agent.email.trim(),
+      Telephone: agent.telephone.trim(),
+      Actif: !!agent.actif,
       Modifie_le: maintenant(),
     };
-    if (avecEquipe() && a.equipe !== undefined) c.Equipe = String(a.equipe || "").trim();
-    if (avecFonction() && a.fonction !== undefined) c.Fonction = a.fonction || "";
-    if (!colonnesManquantes.includes(Socle.INVITE.cle) && a.invite !== undefined) {
-      c[Socle.INVITE.cle] = a.invite ? a.cle || nouvelleCle() : "";
-      if (avecExpiration() && (!a.invite || !a.cle || a.renouveler))
-        c[Socle.INVITE.expire] = a.invite ? finValidite() : null;
-      if (a.invite && a.id) {
-        const p = pageDeAgent(a);
-        if (p) c[Socle.INVITE.page] = p;
+    if (avecEquipe() && agent.equipe !== undefined) valeurs.Equipe = String(agent.equipe || "").trim();
+    if (avecFonction() && agent.fonction !== undefined) valeurs.Fonction = agent.fonction || "";
+    if (!colonnesManquantes.includes(Socle.INVITE.cle) && agent.invite !== undefined) {
+      valeurs[Socle.INVITE.cle] = agent.invite ? agent.cle || nouvelleCle() : "";
+      if (avecExpiration() && (!agent.invite || !agent.cle || agent.renouveler))
+        valeurs[Socle.INVITE.expire] = agent.invite ? finValidite() : null;
+      if (agent.invite && agent.id) {
+        const pageId = pageDeAgent(agent);
+        if (pageId) valeurs[Socle.INVITE.page] = pageId;
       }
     }
-    return c;
+    return valeurs;
   };
   // Nouveau lien (nouvelle clé et nouvelle échéance) pour un ou plusieurs invités ; liens affichés pour être copiés
   async function renouveler(ids) {
@@ -690,19 +715,19 @@
       );
       await charger();
       dessiner();
-      const liste = agents.filter((a) => ids.includes(a.id));
+      const liste = agents.filter((agent) => ids.includes(agent.id));
       $("eq-renouveles").innerHTML =
         `<div class="eq-reprise"><strong>Nouveaux liens</strong> (les anciens ne fonctionnent plus) :
-        <ul>${liste.map((a) => `<li>${esc(a.nom)} : ${a.lienAcces ? `<input type="text" readonly value="${esc(a.lienAcces)}" class="eq-lien-copie"> <button class="lien-btn" data-copier="${esc(a.lienAcces)}">Copier</button>` : `<span class="vide">en cours de calcul, rechargez l'onglet</span>`}</li>`).join("")}</ul></div>`;
+        <ul>${liste.map((agent) => `<li>${esc(agent.nom)} : ${agent.lienAcces ? `<input type="text" readonly value="${esc(agent.lienAcces)}" class="eq-lien-copie"> <button class="lien-btn" data-copier="${esc(agent.lienAcces)}">Copier</button>` : `<span class="vide">en cours de calcul, rechargez l'onglet</span>`}</li>`).join("")}</ul></div>`;
       $("eq-renouveles")
         .querySelectorAll("[data-copier]")
-        .forEach((b) =>
-          b.addEventListener("click", async () => {
+        .forEach((bouton) =>
+          bouton.addEventListener("click", async () => {
             try {
-              await navigator.clipboard.writeText(b.dataset.copier);
-              b.textContent = "Copié";
+              await navigator.clipboard.writeText(bouton.dataset.copier);
+              bouton.textContent = "Copié";
             } catch (_) {
-              b.previousElementSibling.select();
+              bouton.previousElementSibling.select();
             }
           }),
         );
@@ -710,8 +735,8 @@
         "eq-statut",
         `${ids.length} nouveau${ids.length > 1 ? "x" : ""} lien${ids.length > 1 ? "s" : ""} créé${ids.length > 1 ? "s" : ""}${fin ? `, valable${ids.length > 1 ? "s" : ""} jusqu'au ${dateCourte(fin)}` : ""}.`,
       );
-    } catch (e) {
-      dire("eq-statut", `Écriture refusée par Grist (${e.message || e}).`, true);
+    } catch (erreur) {
+      dire("eq-statut", `Écriture refusée par Grist (${erreur.message || erreur}).`, true);
     }
   }
   // Auteur des signalements et des émargements : formule qui reconnaît aussi les invités (« Invité : <nom> »)
@@ -719,38 +744,58 @@
     try {
       const meta = await Socle.lireMeta(),
         cfg = await Socle.lireConfig(),
-        g = Socle.general(cfg),
+        reglagesGeneraux = Socle.general(cfg),
         acts = [];
-      const cibles = Socle.espaces(g)
-        .filter((e) => meta[e.reponses])
-        .map((e) => {
-          const rr = Socle.associerColonnes(
+      const cibles = Socle.espaces(reglagesGeneraux)
+        .filter((espace) => meta[espace.reponses])
+        .map((espace) => {
+          const colonnesAssociees = Socle.associerColonnes(
             "reponses",
-            meta[e.reponses],
-            { reponses: e.reponses, referentiel: e.referentiel },
-            e.reponses === g.reponses ? (cfg.valeurs.roles || {}).reponses || {} : {},
+            meta[espace.reponses],
+            { reponses: espace.reponses, referentiel: espace.referentiel },
+            espace.reponses === reglagesGeneraux.reponses ? (cfg.valeurs.roles || {}).reponses || {} : {},
             {},
           );
-          return [e.reponses, rr.Auteur && rr.Auteur.col, rr.Etablissement && rr.Etablissement.col];
+          return [
+            espace.reponses,
+            colonnesAssociees.Auteur && colonnesAssociees.Auteur.col,
+            colonnesAssociees.Etablissement && colonnesAssociees.Etablissement.col,
+          ];
         });
-      cibles.push([g.emargements, meta[g.emargements] && meta[g.emargements].colonnes.Auteur ? "Auteur" : null, null]);
-      for (const [t, c, e] of cibles)
-        if (t && c && meta[t] && Socle.auteurAMettreAJour(meta[t].colonnes[c]))
-          acts.push(["ModifyColumn", t, c, { formula: Socle.formuleAuteur(g, e) }]);
+      cibles.push([
+        reglagesGeneraux.emargements,
+        meta[reglagesGeneraux.emargements] && meta[reglagesGeneraux.emargements].colonnes.Auteur ? "Auteur" : null,
+        null,
+      ]);
+      for (const [identifiantTable, identifiantColonne, colonneEtablissement] of cibles)
+        if (
+          identifiantTable &&
+          identifiantColonne &&
+          meta[identifiantTable] &&
+          Socle.auteurAMettreAJour(meta[identifiantTable].colonnes[identifiantColonne])
+        )
+          acts.push([
+            "ModifyColumn",
+            identifiantTable,
+            identifiantColonne,
+            { formula: Socle.formuleAuteur(reglagesGeneraux, colonneEtablissement) },
+          ]);
       if (acts.length) await Donnees.ecrire(acts);
     } catch (_) {
       /* facultatif : l'auteur d'un invité resterait vide */
     }
   }
   async function enregistrer(messageCle) {
-    const a = edition,
-      nom = a.nom.trim();
+    const agent = edition,
+      nom = agent.nom.trim();
     if (!nom) {
       dire("eq-fiche-statut", "Indiquez le nom de l'agent.", true);
       $("eq-nom").focus();
       return;
     }
-    if (agents.some((x) => x.id !== a.id && Socle.normaliser(x.nom) === Socle.normaliser(nom))) {
+    if (
+      agents.some((candidat) => candidat.id !== agent.id && Socle.normaliser(candidat.nom) === Socle.normaliser(nom))
+    ) {
       dire(
         "eq-fiche-statut",
         `Un agent s'appelle déjà « ${nom} » : ajoutez l'initiale du nom pour distinguer les pages.`,
@@ -759,31 +804,34 @@
       $("eq-nom").focus();
       return;
     }
-    if (a.email && !EMAIL.test(a.email)) {
+    if (agent.email && !EMAIL.test(agent.email)) {
       dire("eq-fiche-statut", "L'adresse électronique n'est pas valide.", true);
       $("eq-email").focus();
       return;
     }
-    if (a.email && agents.some((x) => x.id !== a.id && x.email.toLowerCase() === a.email.toLowerCase())) {
+    if (
+      agent.email &&
+      agents.some((candidat) => candidat.id !== agent.id && candidat.email.toLowerCase() === agent.email.toLowerCase())
+    ) {
       dire("eq-fiche-statut", "Cette adresse est déjà celle d'un autre agent.", true);
       $("eq-email").focus();
       return;
     }
     try {
-      const ancienInvite = a.id && !!(agents.find((x) => x.id === a.id) || {}).cle;
+      const ancienInvite = agent.id && !!(agents.find((candidat) => candidat.id === agent.id) || {}).cle;
       await Donnees.ecrire([
-        a.id ? ["UpdateRecord", table(), a.id, champs(a)] : ["AddRecord", table(), null, champs(a)],
+        agent.id ? ["UpdateRecord", table(), agent.id, champs(agent)] : ["AddRecord", table(), null, champs(agent)],
       ]);
-      if (a.invite) await auteurPourInvites();
-      const ancien = a.id && agents.find((x) => x.id === a.id);
+      if (agent.invite) await auteurPourInvites();
+      const ancien = agent.id && agents.find((candidat) => candidat.id === agent.id);
       const aReporter = ancien && ancien.nom !== nom;
-      const resteOuverte = a.invite && (!ancienInvite || messageCle);
+      const resteOuverte = agent.invite && (!ancienInvite || messageCle);
       edition = null;
       await charger();
       if (resteOuverte) {
-        const n = agents.find((x) => Socle.normaliser(x.nom) === Socle.normaliser(nom));
-        if (n) {
-          edition = JSON.parse(JSON.stringify(n));
+        const agentTrouve = agents.find((candidat) => Socle.normaliser(candidat.nom) === Socle.normaliser(nom));
+        if (agentTrouve) {
+          edition = JSON.parse(JSON.stringify(agentTrouve));
           edition.invite = true;
         }
       }
@@ -798,37 +846,39 @@
       }
       dire(
         "eq-statut",
-        `« ${nom} » ${a.id ? "enregistré" : "ajouté à l'équipe"}.${aReporter ? " Pour renommer sa page de saisie : Équipe › Pages de saisie, « Créer et mettre à jour les pages »." : ""}${a.email ? "" : " Pensez à son adresse électronique."}`,
+        `« ${nom} » ${agent.id ? "enregistré" : "ajouté à l'équipe"}.${aReporter ? " Pour renommer sa page de saisie : Équipe › Pages de saisie, « Créer et mettre à jour les pages »." : ""}${agent.email ? "" : " Pensez à son adresse électronique."}`,
       );
-    } catch (e) {
-      dire("eq-fiche-statut", `Enregistrement refusé par Grist (${e.message || e}).`, true);
+    } catch (erreur) {
+      dire("eq-fiche-statut", `Enregistrement refusé par Grist (${erreur.message || erreur}).`, true);
     }
   }
   async function supprimer() {
-    const a = edition;
+    const agent = edition;
     if (
       !confirm(
-        `Retirer « ${a.nom} » de l'équipe ? Sa page de saisie n'est pas supprimée (à faire dans Grist si besoin). Pour garder la trace de sa participation, préférez décocher « Actif ».`,
+        `Retirer « ${agent.nom} » de l'équipe ? Sa page de saisie n'est pas supprimée (à faire dans Grist si besoin). Pour garder la trace de sa participation, préférez décocher « Actif ».`,
       )
     )
       return;
     try {
-      await Donnees.ecrire([["RemoveRecord", table(), a.id]]);
+      await Donnees.ecrire([["RemoveRecord", table(), agent.id]]);
       edition = null;
       await charger();
       dessiner();
-      dire("eq-statut", `« ${a.nom} » retiré de l'équipe.`);
-    } catch (e) {
-      dire("eq-fiche-statut", `Suppression refusée par Grist (${e.message || e}).`, true);
+      dire("eq-statut", `« ${agent.nom} » retiré de l'équipe.`);
+    } catch (erreur) {
+      dire("eq-fiche-statut", `Suppression refusée par Grist (${erreur.message || erreur}).`, true);
     }
   }
   async function creerTable() {
     const meta = await Socle.lireMeta(),
       plan = Socle.planInstallation(meta, config);
-    const etape = plan.etapes.find((e) => e.id === `table-${table()}` || e.id === `cols-${table()}`);
+    const etape = plan.etapes.find(
+      (etapeCourante) => etapeCourante.id === `table-${table()}` || etapeCourante.id === `cols-${table()}`,
+    );
     // formule Champs_acces : seulement si la table des affectations existe (sinon Équipe › Planning l'ajoutera)
     const formule = meta[general.affectations || "Affectations"]
-      ? plan.etapes.find((e) => e.id === `formule-${table()}`)
+      ? plan.etapes.find((etapeCourante) => etapeCourante.id === `formule-${table()}`)
       : null;
     if (!etape && formule) {
       await Socle.appliquer([formule]);
@@ -841,10 +891,10 @@
       dessiner();
       return;
     }
-    const [r] = await Socle.appliquer([etape]);
-    if (r.ok && formule) await Socle.appliquer([formule]);
-    if (!r.ok) {
-      dire("eq-statut", `Création refusée par Grist (${r.erreur}).`, true);
+    const [resultat] = await Socle.appliquer([etape]);
+    if (resultat.ok && formule) await Socle.appliquer([formule]);
+    if (!resultat.ok) {
+      dire("eq-statut", `Création refusée par Grist (${resultat.erreur}).`, true);
       return;
     }
     await charger();
@@ -852,26 +902,26 @@
   }
   // Pages de saisie existantes (créées avant l'équipe) → agents, avec le nom et le périmètre de la page
   async function reprendrePages() {
-    const vus = new Set(agents.map((a) => Socle.normaliser(a.nom))),
+    const vus = new Set(agents.map((agent) => Socle.normaliser(agent.nom))),
       nouveaux = [];
-    for (const p of pages) {
-      if (R.agentDePage(p, agents)) continue;
-      const nom = (p.libelle || p.page.replace(/^Formulaire\s+/i, "").replace(/\s*\(.*\)\s*$/, "")).trim();
+    for (const page of pages) {
+      if (repartition.agentDePage(page, agents)) continue;
+      const nom = (page.libelle || page.page.replace(/^Formulaire\s+/i, "").replace(/\s*\(.*\)\s*$/, "")).trim();
       if (!nom || vus.has(Socle.normaliser(nom))) continue;
       vus.add(Socle.normaliser(nom));
       nouveaux.push({ nom, email: "", telephone: "", actif: true });
     }
     if (!nouveaux.length) return;
     try {
-      await Donnees.ecrire(nouveaux.map((a) => ["AddRecord", table(), null, champs(a)]));
+      await Donnees.ecrire(nouveaux.map((agent) => ["AddRecord", table(), null, champs(agent)]));
       await charger();
       dessiner();
       dire(
         "eq-statut",
-        `${nouveaux.length} agent(s) ajouté(s) : ${nouveaux.map((a) => a.nom).join(", ")}. Complétez leur adresse électronique.`,
+        `${nouveaux.length} agent(s) ajouté(s) : ${nouveaux.map((agent) => agent.nom).join(", ")}. Complétez leur adresse électronique.`,
       );
-    } catch (e) {
-      dire("eq-statut", `Ajout refusé par Grist (${e.message || e}).`, true);
+    } catch (erreur) {
+      dire("eq-statut", `Ajout refusé par Grist (${erreur.message || erreur}).`, true);
     }
   }
 
@@ -879,16 +929,19 @@
   async function analyserListe(importer) {
     const lignes = $("eq-liste")
       .value.split(/\r?\n/)
-      .map((l) => l.trim())
+      .map((ligne) => ligne.trim())
       .filter(Boolean);
     const lus = [],
       erreurs = [];
-    lignes.forEach((l, i) => {
-      const morceaux = (l.includes("\t") ? l.split("\t") : l.split(/\s*[;|]\s*/)).map((x) => x.trim());
+    lignes.forEach((ligne, i) => {
+      const morceaux = (ligne.includes("\t") ? ligne.split("\t") : ligne.split(/\s*[;|]\s*/)).map((morceau) =>
+        morceau.trim(),
+      );
       // « nom ; adresse ; téléphone ; équipe ; fonction » (les dernières facultatives) ;
       // ancienne forme « nom ; adresse ; fonction ; téléphone » reconnue quand la 3e colonne est une fonction
       const fns = fonctionsConnues(),
-        fonctionDe = (t) => fns.find((f) => Socle.normaliser(f) === Socle.normaliser(t)) || "";
+        fonctionDe = (texte) =>
+          fns.find((nomFonction) => Socle.normaliser(nomFonction) === Socle.normaliser(texte)) || "";
       let [nom, email = "", telephone = "", equipe = "", fonction = ""] =
         morceaux.length === 4 && fonctionDe(morceaux[2]) && !/\d/.test(morceaux[2])
           ? [morceaux[0], morceaux[1], morceaux[3], "", morceaux[2]]
@@ -912,33 +965,35 @@
     });
     const ajouts = [],
       majs = [];
-    for (const x of lus) {
-      const a =
-        (x.email && agents.find((y) => y.email.toLowerCase() === x.email.toLowerCase())) ||
-        agents.find((y) => Socle.normaliser(y.nom) === Socle.normaliser(x.nom));
-      if (a) majs.push({ a, x });
-      else ajouts.push(x);
+    for (const ligneLue of lus) {
+      const agent =
+        (ligneLue.email && agents.find((candidat) => candidat.email.toLowerCase() === ligneLue.email.toLowerCase())) ||
+        agents.find((candidat) => Socle.normaliser(candidat.nom) === Socle.normaliser(ligneLue.nom));
+      if (agent) majs.push({ a: agent, x: ligneLue });
+      else ajouts.push(ligneLue);
     }
-    const doublons = lus.map((x) => Socle.normaliser(x.nom)).filter((n, i, t) => t.indexOf(n) !== i);
+    const doublons = lus
+      .map((ligneLue) => Socle.normaliser(ligneLue.nom))
+      .filter((nom, i, noms) => noms.indexOf(nom) !== i);
     if (doublons.length) erreurs.push(`noms en double dans la liste : ${[...new Set(doublons)].join(", ")}`);
     $("eq-import-bilan").innerHTML = `<ul class="journal">
-      <li>${ajouts.length} agent(s) à ajouter${ajouts.length ? ` : ${ajouts.map((x) => esc(x.nom)).join(", ")}` : ""}</li>
-      <li>${majs.length} agent(s) déjà présent(s), mis à jour${majs.length ? ` : ${majs.map((m) => esc(m.a.nom)).join(", ")}` : ""}</li>
-      ${erreurs.map((e) => `<li class="err">${esc(e)}</li>`).join("")}</ul>`;
+      <li>${ajouts.length} agent(s) à ajouter${ajouts.length ? ` : ${ajouts.map((ligneLue) => esc(ligneLue.nom)).join(", ")}` : ""}</li>
+      <li>${majs.length} agent(s) déjà présent(s), mis à jour${majs.length ? ` : ${majs.map((maj) => esc(maj.a.nom)).join(", ")}` : ""}</li>
+      ${erreurs.map((erreur) => `<li class="err">${esc(erreur)}</li>`).join("")}</ul>`;
     $("eq-importer").disabled = !!erreurs.length || !(ajouts.length + majs.length);
     if (!importer || erreurs.length) return;
     const acts = [
-      ...ajouts.map((x) => ["AddRecord", table(), null, champs({ ...x, actif: true })]),
-      ...majs.map(({ a, x }) => [
+      ...ajouts.map((ligneLue) => ["AddRecord", table(), null, champs({ ...ligneLue, actif: true })]),
+      ...majs.map(({ a: agent, x: ligneLue }) => [
         "UpdateRecord",
         table(),
-        a.id,
+        agent.id,
         {
-          Nom: x.nom,
-          ...(x.email ? { Email: x.email } : {}),
-          ...(x.telephone ? { Telephone: x.telephone } : {}),
-          ...(x.equipe && avecEquipe() ? { Equipe: x.equipe } : {}),
-          ...(x.fonction && avecFonction() ? { Fonction: x.fonction } : {}),
+          Nom: ligneLue.nom,
+          ...(ligneLue.email ? { Email: ligneLue.email } : {}),
+          ...(ligneLue.telephone ? { Telephone: ligneLue.telephone } : {}),
+          ...(ligneLue.equipe && avecEquipe() ? { Equipe: ligneLue.equipe } : {}),
+          ...(ligneLue.fonction && avecFonction() ? { Fonction: ligneLue.fonction } : {}),
           Modifie_le: maintenant(),
         },
       ]),
@@ -951,8 +1006,8 @@
         "eq-statut",
         `${ajouts.length} agent(s) ajouté(s), ${majs.length} mis à jour. Affectez-les maintenant dans Équipe › Planning.`,
       );
-    } catch (e) {
-      dire("eq-import-statut", `Import refusé par Grist (${e.message || e}).`, true);
+    } catch (erreur) {
+      dire("eq-import-statut", `Import refusé par Grist (${erreur.message || erreur}).`, true);
     }
   }
 
@@ -961,8 +1016,8 @@
     racine.innerHTML = `<div class="bandeau info">Lecture de l'équipe…</div>`;
     try {
       await charger();
-    } catch (e) {
-      racine.innerHTML = `<div class="bandeau alerte">Lecture impossible : ${esc(e.message || e)}</div>`;
+    } catch (erreur) {
+      racine.innerHTML = `<div class="bandeau alerte">Lecture impossible : ${esc(erreur.message || erreur)}</div>`;
       return;
     }
     dessiner();
