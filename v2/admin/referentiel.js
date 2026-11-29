@@ -11,7 +11,7 @@
 (function () {
   "use strict";
   const { esc, $ } = Outils;
-  const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
+  const formaterNombre = (nombre) => Number(nombre || 0).toLocaleString("fr-FR");
 
   const API = "https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-annuaire-education";
   const ORIGINE = "Annuaire EN";
@@ -50,37 +50,50 @@
 
   /* ---------- Accès à l'API open data ---------- */
   async function lireJson(url) {
-    let r;
+    let reponse;
     try {
-      r = await fetch(url);
-    } catch (e) {
+      reponse = await fetch(url);
+    } catch (erreur) {
       throw new Error(
         "Le site data.education.gouv.fr est injoignable depuis votre navigateur (réseau, pare-feu ou proxy).",
       );
     }
-    if (!r.ok) {
+    if (!reponse.ok) {
       let detail = "";
       try {
-        detail = (await r.json()).message || "";
+        detail = (await reponse.json()).message || "";
       } catch (_) {}
-      throw new Error(`L'API open data a répondu ${r.status}${detail ? ` : ${detail}` : ""}`);
+      throw new Error(`L'API open data a répondu ${reponse.status}${detail ? ` : ${detail}` : ""}`);
     }
-    return r.json();
+    return reponse.json();
   }
-  const guillemets = (v) => `"${String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+  const guillemets = (valeur) => `"${String(valeur).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
   function clauseWhere(academies, types, ouverts) {
-    const c = [];
-    if (academies.length) c.push(`(${academies.map((a) => `${CHAMPS_ROLES.Academie}=${guillemets(a)}`).join(" OR ")})`);
-    if (types && types.length) c.push(`(${types.map((t) => `${CHAMPS_ROLES.Type}=${guillemets(t)}`).join(" OR ")})`);
-    if (ouverts && champsJeu && champsJeu.some((f) => f.name === CHAMP_ETAT)) c.push(`${CHAMP_ETAT}="OUVERT"`);
-    return c.join(" AND ");
+    const conditions = [];
+    if (academies.length)
+      conditions.push(
+        `(${academies.map((academie) => `${CHAMPS_ROLES.Academie}=${guillemets(academie)}`).join(" OR ")})`,
+      );
+    if (types && types.length)
+      conditions.push(
+        `(${types.map((typeEtablissement) => `${CHAMPS_ROLES.Type}=${guillemets(typeEtablissement)}`).join(" OR ")})`,
+      );
+    if (ouverts && champsJeu && champsJeu.some((champ) => champ.name === CHAMP_ETAT))
+      conditions.push(`${CHAMP_ETAT}="OUVERT"`);
+    return conditions.join(" AND ");
   }
   async function lireChampsJeu() {
     if (champsJeu) return champsJeu;
-    const d = await lireJson(API);
-    const fields = d.fields || (d.dataset && d.dataset.fields) || [];
-    champsJeu = fields.map((f) => ({ name: f.name, label: f.label || f.name, type: f.type }));
-    const manquants = Object.values(CHAMPS_ROLES).filter((n) => !champsJeu.some((f) => f.name === n));
+    const description = await lireJson(API);
+    const fields = description.fields || (description.dataset && description.dataset.fields) || [];
+    champsJeu = fields.map((champApi) => ({
+      name: champApi.name,
+      label: champApi.label || champApi.name,
+      type: champApi.type,
+    }));
+    const manquants = Object.values(CHAMPS_ROLES).filter(
+      (nomChamp) => !champsJeu.some((champ) => champ.name === nomChamp),
+    );
     if (manquants.length) throw new Error(`Le jeu de données a changé : champs introuvables ${manquants.join(", ")}.`);
     return champsJeu;
   }
@@ -88,8 +101,10 @@
     const url =
       `${API}/records?select=${encodeURIComponent(`${champ}, count(*) as n`)}&group_by=${encodeURIComponent(champ)}` +
       `&limit=100${where ? `&where=${encodeURIComponent(where)}` : ""}`;
-    const d = await lireJson(url);
-    return (d.results || []).map((r) => ({ valeur: r[champ], n: r.n })).sort((a, b) => b.n - a.n);
+    const resultat = await lireJson(url);
+    return (resultat.results || [])
+      .map((ligne) => ({ valeur: ligne[champ], n: ligne.n }))
+      .sort((premier, second) => second.n - premier.n);
   }
   async function telecharger(where, champs) {
     const url = `${API}/exports/json?select=${encodeURIComponent(champs.join(","))}${where ? `&where=${encodeURIComponent(where)}` : ""}`;
@@ -102,26 +117,27 @@
       config = await Socle.lireConfig(meta);
     if (!config) throw new Error("La table Config n'existe pas : terminez d'abord l'installation.");
     // annuaire de l'éducation nationale : importé dans le référentiel du champ EN (premier ou second champ du document)
-    const g = Socle.general(config),
-      table = (Socle.espaces(g).find((e) => e.champ === "EN") || { referentiel: g.referentiel }).referentiel,
+    const general = Socle.general(config),
+      table = (Socle.espaces(general).find((espace) => espace.champ === "EN") || { referentiel: general.referentiel })
+        .referentiel,
       tMeta = meta[table];
     if (!tMeta) throw new Error(`La table du référentiel « ${table} » n'existe pas : terminez d'abord l'installation.`);
     const roles = Socle.associerColonnes(
       "referentiel",
       tMeta,
-      { reponses: g.reponses, referentiel: table },
-      table === g.referentiel ? (config.valeurs.roles || {}).referentiel || {} : {},
+      { reponses: general.reponses, referentiel: table },
+      table === general.referentiel ? (config.valeurs.roles || {}).referentiel || {} : {},
       {},
     );
     const reglages = config.valeurs.annuaire_en || {};
-    return { meta, config, g, table, tMeta, roles, reglages };
+    return { meta, config, g: general, table, tMeta, roles, reglages };
   }
 
   /* ---------- Écran ---------- */
   function statut(texte, type) {
-    const e = $("ref-statut");
-    e.textContent = texte || "";
-    e.className = `statut ${type || ""}`;
+    const zoneStatut = $("ref-statut");
+    zoneStatut.textContent = texte || "";
+    zoneStatut.className = `statut ${type || ""}`;
   }
 
   async function afficher() {
@@ -129,18 +145,18 @@
     let ctx;
     try {
       ctx = await contexte();
-    } catch (e) {
-      $("ref-contexte").innerHTML = `<p class="statut err">${esc(e.message)}</p>`;
+    } catch (erreur) {
+      $("ref-contexte").innerHTML = `<p class="statut err">${esc(erreur.message)}</p>`;
       $("ref-etape1").hidden = true;
       return;
     }
     $("ref-etape1").hidden = false;
     const { table, roles, reglages } = ctx;
-    const manquants = ["UAI", "Nom", "Academie"].filter((r) => !(roles[r] && roles[r].col));
+    const manquants = ["UAI", "Nom", "Academie"].filter((role) => !(roles[role] && roles[role].col));
     $("ref-contexte").innerHTML = `
       <p>Table cible : <strong>${esc(table)}</strong>.</p>
       ${manquants.length ? `<p class="statut err">Rôles introuvables dans ${esc(table)} : ${manquants.join(", ")}. Corrigez-les dans l'onglet Installation.</p>` : ""}
-      ${reglages.derniere_mise_a_jour ? `<p class="aide">Dernier import : ${esc(Outils.dates.dateHeure(reglages.derniere_mise_a_jour))}, ${nf(reglages.nb)} établissement(s) de l'annuaire.</p>` : ""}`;
+      ${reglages.derniere_mise_a_jour ? `<p class="aide">Dernier import : ${esc(Outils.dates.dateHeure(reglages.derniere_mise_a_jour))}, ${formaterNombre(reglages.nb)} établissement(s) de l'annuaire.</p>` : ""}`;
     $("ref-ouverts").checked = reglages.ouverts_seulement !== false;
     dessinerAcademies(ctx);
     $("btn-ref-apercu").disabled = !!manquants.length;
@@ -151,50 +167,54 @@
   let academiesAnnuaire = null,
     academiesChoisies = null;
   async function dessinerAcademies(ctx) {
-    const z = $("ref-academies-choix");
+    const zoneAcademies = $("ref-academies-choix");
     if (academiesChoisies === null) academiesChoisies = new Set(ctx.g.academies || []);
     if (!academiesAnnuaire) {
-      z.innerHTML = `<p class="aide">Lecture de la liste des académies dans l'annuaire…</p>`;
+      zoneAcademies.innerHTML = `<p class="aide">Lecture de la liste des académies dans l'annuaire…</p>`;
       try {
         academiesAnnuaire = (await compterPar(CHAMPS_ROLES.Academie, ""))
-          .filter((a) => a.valeur)
-          .sort((a, b) => Socle.normaliser(a.valeur).localeCompare(Socle.normaliser(b.valeur)));
-      } catch (e) {
+          .filter((academie) => academie.valeur)
+          .sort((premiere, seconde) =>
+            Socle.normaliser(premiere.valeur).localeCompare(Socle.normaliser(seconde.valeur)),
+          );
+      } catch (erreur) {
         academiesAnnuaire = [];
       }
     }
     // académies enregistrées absentes de l'annuaire (orthographe) : affichées pour pouvoir les décocher
     const liste = [
-      ...academiesAnnuaire.map((a) => ({ v: a.valeur, n: a.n })),
+      ...academiesAnnuaire.map((entree) => ({ v: entree.valeur, n: entree.n })),
       ...[...academiesChoisies]
-        .filter((a) => !academiesAnnuaire.some((x) => x.valeur === a))
-        .map((a) => ({ v: a, n: null })),
+        .filter((academieChoisie) => !academiesAnnuaire.some((entree) => entree.valeur === academieChoisie))
+        .map((academieChoisie) => ({ v: academieChoisie, n: null })),
     ];
     const enregistrees = new Set(ctx.g.academies || []),
-      modifie = liste.some((a) => academiesChoisies.has(a.v) !== enregistrees.has(a.v));
-    z.innerHTML = `<div class="groupe">Académies couvertes par le document</div>
+      modifie = liste.some((entree) => academiesChoisies.has(entree.v) !== enregistrees.has(entree.v));
+    zoneAcademies.innerHTML = `<div class="groupe">Académies couvertes par le document</div>
       <p class="aide" style="margin:0 0 6px">Elles limitent l'import, les cartes et les critères de répartition. Aucune cochée = toute la France (environ 65 000 établissements).</p>
       ${
         liste.length
           ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 12px">${liste
               .map(
                 (
-                  a,
+                  entree,
                   i,
-                ) => `<label class="etape" style="padding:2px 0;border:0"><input type="checkbox" data-aca="${i}"${academiesChoisies.has(a.v) ? " checked" : ""}>
-          <span>${esc(a.v)}${a.n != null ? ` <span class="pastille">${nf(a.n)}</span>` : ` <span class="pastille manque">absente de l'annuaire</span>`}</span></label>`,
+                ) => `<label class="etape" style="padding:2px 0;border:0"><input type="checkbox" data-aca="${i}"${academiesChoisies.has(entree.v) ? " checked" : ""}>
+          <span>${esc(entree.v)}${entree.n != null ? ` <span class="pastille">${formaterNombre(entree.n)}</span>` : ` <span class="pastille manque">absente de l'annuaire</span>`}</span></label>`,
               )
               .join("")}</div>`
           : `<p class="statut err">Annuaire injoignable : liste des académies indisponible.</p>`
       }
       <div class="boutons"><button class="secondaire" id="ref-aca-enregistrer"${modifie ? "" : " disabled"}>Enregistrer les académies</button>
         <button class="lien-btn" id="ref-aca-aucune" type="button">Tout décocher</button><span class="statut" id="ref-aca-statut" role="status"></span></div>`;
-    z.querySelectorAll("[data-aca]").forEach((c) =>
-      c.addEventListener("change", () => {
-        const v = liste[+c.dataset.aca].v;
-        if (c.checked) academiesChoisies.add(v);
-        else academiesChoisies.delete(v);
-        $("ref-aca-enregistrer").disabled = !liste.some((a) => academiesChoisies.has(a.v) !== enregistrees.has(a.v));
+    zoneAcademies.querySelectorAll("[data-aca]").forEach((caseACocher) =>
+      caseACocher.addEventListener("change", () => {
+        const nomAcademie = liste[+caseACocher.dataset.aca].v;
+        if (caseACocher.checked) academiesChoisies.add(nomAcademie);
+        else academiesChoisies.delete(nomAcademie);
+        $("ref-aca-enregistrer").disabled = !liste.some(
+          (entree) => academiesChoisies.has(entree.v) !== enregistrees.has(entree.v),
+        );
       }),
     );
     $("ref-aca-aucune").addEventListener("click", () => {
@@ -203,8 +223,8 @@
     });
     $("ref-aca-enregistrer").addEventListener("click", async () => {
       if (await enregistrerAcademies()) {
-        const c2 = await contexte();
-        dessinerAcademies(c2);
+        const nouveauContexte = await contexte();
+        dessinerAcademies(nouveauContexte);
       }
     });
   }
@@ -213,22 +233,24 @@
     if (academiesChoisies === null) return true;
     const ctx = await contexte(),
       avant = ctx.g.academies || [];
-    const ordre = academiesAnnuaire ? academiesAnnuaire.map((a) => a.valeur) : [];
-    const apres = [...academiesChoisies].sort((a, b) => (ordre.indexOf(a) + 1 || 999) - (ordre.indexOf(b) + 1 || 999));
-    if (apres.length === avant.length && apres.every((a) => avant.includes(a))) return true;
+    const ordre = academiesAnnuaire ? academiesAnnuaire.map((academie) => academie.valeur) : [];
+    const apres = [...academiesChoisies].sort(
+      (premiere, seconde) => (ordre.indexOf(premiere) + 1 || 999) - (ordre.indexOf(seconde) + 1 || 999),
+    );
+    if (apres.length === avant.length && apres.every((academie) => avant.includes(academie))) return true;
     try {
       await Socle.ecrireConfig("general", {
         ...(ctx.config.valeurs.general || Socle.DEFAUTS_GENERAL),
         academies: apres,
       });
-      const st = $("ref-aca-statut");
-      if (st) {
-        st.textContent = `Académies enregistrées (${apres.length || "toutes"}).`;
-        st.className = "statut ok";
+      const zoneStatut = $("ref-aca-statut");
+      if (zoneStatut) {
+        zoneStatut.textContent = `Académies enregistrées (${apres.length || "toutes"}).`;
+        zoneStatut.className = "statut ok";
       }
       return true;
-    } catch (e) {
-      statut(`Académies non enregistrées (${e.message || e}).`, "err");
+    } catch (erreur) {
+      statut(`Académies non enregistrées (${erreur.message || erreur}).`, "err");
       return false;
     }
   }
@@ -251,36 +273,38 @@
       ]);
       apercu = { types, academies };
       const absentes = ctx.g.academies.filter(
-        (a) => !academies.some((x) => Socle.normaliser(x.valeur) === Socle.normaliser(a)),
+        (academie) => !academies.some((entree) => Socle.normaliser(entree.valeur) === Socle.normaliser(academie)),
       );
       const deja = ctx.reglages.types; // types retenus lors du dernier import
       $("ref-types").innerHTML = types
         .map(
-          (t, i) => `<label class="etape" style="padding:4px 0"><input type="checkbox" data-type="${i}"
-          ${!deja || deja.includes(t.valeur) ? "checked" : ""}><span>${esc(t.valeur || "(sans type)")} <span class="pastille">${nf(t.n)}</span></span></label>`,
+          (typeEtablissement, i) => `<label class="etape" style="padding:4px 0"><input type="checkbox" data-type="${i}"
+          ${!deja || deja.includes(typeEtablissement.valeur) ? "checked" : ""}><span>${esc(typeEtablissement.valeur || "(sans type)")} <span class="pastille">${formaterNombre(typeEtablissement.n)}</span></span></label>`,
         )
         .join("");
       const dejaChamps = new Set(ctx.reglages.champs || []);
       const pris = new Set([...Object.values(CHAMPS_ROLES), ...Object.values(CHAMPS_ROLES_OPTION), CHAMP_ETAT]);
       $("ref-champs").innerHTML = champsJeu
-        .filter((f) => !pris.has(f.name) && TYPES_GRIST[f.type])
+        .filter((champ) => !pris.has(champ.name) && TYPES_GRIST[champ.type])
         .map(
-          (f) =>
-            `<label class="etape" style="padding:2px 0"><input type="checkbox" data-champ="${esc(f.name)}" ${dejaChamps.has(f.name) ? "checked" : ""}>
-          <span>${esc(f.label)} <code>${esc(f.name)}</code></span></label>`,
+          (champ) =>
+            `<label class="etape" style="padding:2px 0"><input type="checkbox" data-champ="${esc(champ.name)}" ${dejaChamps.has(champ.name) ? "checked" : ""}>
+          <span>${esc(champ.label)} <code>${esc(champ.name)}</code></span></label>`,
         )
         .join("");
       $("ref-colonnes").innerHTML = tableauColonnes(ctx);
       $("ref-academies").innerHTML =
-        academies.map((a) => `<span class="pastille ok">${esc(a.valeur)} : ${nf(a.n)}</span>`).join(" ") +
+        academies
+          .map((academie) => `<span class="pastille ok">${esc(academie.valeur)} : ${formaterNombre(academie.n)}</span>`)
+          .join(" ") +
         (absentes.length
           ? `<p class="statut err">Aucun établissement pour : ${absentes.map(esc).join(", ")}. Décochez-les dans la liste des académies ci-dessus.</p>`
           : "");
       $("ref-etape2").hidden = false;
       $("ref-etape3").hidden = true;
       statut("");
-    } catch (e) {
-      statut(e.message, "err");
+    } catch (erreur) {
+      statut(erreur.message, "err");
     }
     $("btn-ref-apercu").disabled = false;
   }
@@ -301,37 +325,40 @@
     Longitude: "Longitude",
   };
   function tableauColonnes(ctx) {
-    const col = (r) => ctx.roles[r] && ctx.roles[r].col;
-    const ligne = (r, champ, oblig) => {
-      const f = champsJeu.find((x) => x.name === champ),
-        c = col(r) || (ctx.tMeta.colonnes[r] ? r : null);
-      const etat = !f
+    const col = (role) => ctx.roles[role] && ctx.roles[role].col;
+    const ligne = (role, champ, oblig) => {
+      const champAnnuaire = champsJeu.find((champJeu) => champJeu.name === champ),
+        colonne = col(role) || (ctx.tMeta.colonnes[role] ? role : null);
+      const etat = !champAnnuaire
         ? `<span class="pastille manque">absent de l'annuaire</span>`
-        : c
-          ? `<span class="pastille ok">colonne ${esc(c)}</span>`
+        : colonne
+          ? `<span class="pastille ok">colonne ${esc(colonne)}</span>`
           : oblig
             ? `<span class="pastille manque">rôle introuvable</span>`
-            : `<span class="pastille">créée : ${esc(r)}</span>`;
-      return `<tr><td>${esc(LIBELLES_ROLES[r] || r)}</td><td><code>${esc(champ)}</code>${f && f.label ? ` <span class="aide">${esc(f.label)}</span>` : ""}</td><td>${etat}</td></tr>`;
+            : `<span class="pastille">créée : ${esc(role)}</span>`;
+      return `<tr><td>${esc(LIBELLES_ROLES[role] || role)}</td><td><code>${esc(champ)}</code>${champAnnuaire && champAnnuaire.label ? ` <span class="aide">${esc(champAnnuaire.label)}</span>` : ""}</td><td>${etat}</td></tr>`;
     };
-    const rg = col("Region_academique"),
-      or = col("Origine");
+    const colonneRegion = col("Region_academique"),
+      colonneOrigine = col("Origine");
     return `<table class="eq-table"><thead><tr><th>Information</th><th>Champ de l'annuaire</th><th>Colonne du référentiel</th></tr></thead><tbody>
       ${Object.entries(CHAMPS_ROLES)
-        .map(([r, c]) => ligne(r, c, true))
+        .map(([role, champ]) => ligne(role, champ, true))
         .join("")}
       ${Object.entries(CHAMPS_ROLES_OPTION)
-        .map(([r, c]) => ligne(r, c, false))
+        .map(([role, champ]) => ligne(role, champ, false))
         .join("")}
-      <tr><td>Région académique</td><td><span class="aide">déduite de l'académie</span></td><td>${rg ? `<span class="pastille ok">colonne ${esc(rg)}</span>` : `<span class="pastille">non remplie (pas de colonne)</span>`}</td></tr>
-      <tr><td>Origine</td><td><span class="aide">« ${esc(ORIGINE)} »</span></td><td>${or ? `<span class="pastille ok">colonne ${esc(or)}</span>` : `<span class="pastille">non remplie (pas de colonne)</span>`}</td></tr>
+      <tr><td>Région académique</td><td><span class="aide">déduite de l'académie</span></td><td>${colonneRegion ? `<span class="pastille ok">colonne ${esc(colonneRegion)}</span>` : `<span class="pastille">non remplie (pas de colonne)</span>`}</td></tr>
+      <tr><td>Origine</td><td><span class="aide">« ${esc(ORIGINE)} »</span></td><td>${colonneOrigine ? `<span class="pastille ok">colonne ${esc(colonneOrigine)}</span>` : `<span class="pastille">non remplie (pas de colonne)</span>`}</td></tr>
       ${$("ref-ouverts").checked ? `<tr><td colspan="3" class="aide">Établissements fermés exclus (champ <code>${CHAMP_ETAT}</code>).</td></tr>` : ""}
     </tbody></table>`;
   }
 
   const typesCoches = () =>
-    [...document.querySelectorAll("#ref-types input:checked")].map((c) => apercu.types[+c.dataset.type].valeur);
-  const champsCoches = () => [...document.querySelectorAll("#ref-champs input:checked")].map((c) => c.dataset.champ);
+    [...document.querySelectorAll("#ref-types input:checked")].map(
+      (caseACocher) => apercu.types[+caseACocher.dataset.type].valeur,
+    );
+  const champsCoches = () =>
+    [...document.querySelectorAll("#ref-champs input:checked")].map((caseACocher) => caseACocher.dataset.champ);
   const nomColonne = (champ) => champ.charAt(0).toUpperCase() + champ.slice(1); // statut_public_prive → Statut_public_prive
 
   // Valeur à écrire dans une colonne de référence : id de la ligne cible dont une colonne texte porte ce libellé
@@ -341,12 +368,13 @@
       const cible = Socle.cibleRef(colMeta.type);
       if (!cible) return valeur;
       if (!caches[cible]) {
-        const t = await Donnees.lire(cible),
+        const tableCible = await Donnees.lire(cible),
           index = new Map();
-        for (const [col, vals] of Object.entries(t))
+        for (const [col, vals] of Object.entries(tableCible))
           if (col !== "id" && Array.isArray(vals))
-            vals.forEach((v, i) => {
-              if (typeof v === "string" && !index.has(Socle.normaliser(v))) index.set(Socle.normaliser(v), t.id[i]);
+            vals.forEach((cellule, i) => {
+              if (typeof cellule === "string" && !index.has(Socle.normaliser(cellule)))
+                index.set(Socle.normaliser(cellule), tableCible.id[i]);
             });
         caches[cible] = index;
       }
@@ -366,40 +394,56 @@
     try {
       const ctx = await contexte();
       const extras = champsCoches();
-      const col = (r) => ctx.roles[r] && ctx.roles[r].col;
+      const col = (role) => ctx.roles[role] && ctx.roles[role].col;
       // rôles facultatifs sans colonne (ex. Nom_circonscription) : colonne créée à l'import, au nom du rôle
       const optionsNeuves = Object.entries(CHAMPS_ROLES_OPTION).filter(
-        ([r, champ]) => !col(r) && !ctx.tMeta.colonnes[r] && champsJeu.some((f) => f.name === champ),
+        ([role, champ]) =>
+          !col(role) && !ctx.tMeta.colonnes[role] && champsJeu.some((champJeu) => champJeu.name === champ),
       );
-      optionsNeuves.forEach(([r]) => {
-        ctx.roles[r] = { col: r };
+      optionsNeuves.forEach(([role]) => {
+        ctx.roles[role] = { col: role };
       });
       const options = Object.entries(CHAMPS_ROLES_OPTION).filter(
-        ([r, champ]) => col(r) && champsJeu.some((f) => f.name === champ),
+        ([role, champ]) => col(role) && champsJeu.some((champJeu) => champJeu.name === champ),
       );
       const champs = [...Object.values(CHAMPS_ROLES), ...options.map(([, champ]) => champ), ...extras];
       const lignes = await telecharger(clauseWhere(ctx.g.academies, types, $("ref-ouverts").checked), champs);
-      statut(`${nf(lignes.length)} établissements téléchargés, comparaison avec ${ctx.table}…`);
+      statut(`${formaterNombre(lignes.length)} établissements téléchargés, comparaison avec ${ctx.table}…`);
 
       // colonnes cibles : rôles résolus + colonnes supplémentaires (créées si besoin)
       const aCreer = [
-        ...optionsNeuves.map(([r, champ]) => ({
-          id: r,
-          type: TYPES_GRIST[champsJeu.find((f) => f.name === champ).type] || "Text",
+        ...optionsNeuves.map(([role, champ]) => ({
+          id: role,
+          type: TYPES_GRIST[champsJeu.find((champJeu) => champJeu.name === champ).type] || "Text",
         })),
         ...extras
-          .filter((c) => !ctx.tMeta.colonnes[nomColonne(c)] && !optionsNeuves.some(([r]) => r === nomColonne(c)))
-          .map((c) => ({ id: nomColonne(c), type: TYPES_GRIST[champsJeu.find((f) => f.name === c).type] || "Text" })),
+          .filter(
+            (champExtra) =>
+              !ctx.tMeta.colonnes[nomColonne(champExtra)] &&
+              !optionsNeuves.some(([role]) => role === nomColonne(champExtra)),
+          )
+          .map((champExtra) => ({
+            id: nomColonne(champExtra),
+            type: TYPES_GRIST[champsJeu.find((champJeu) => champJeu.name === champExtra).type] || "Text",
+          })),
       ];
       const cibles = [
         ...Object.entries(CHAMPS_ROLES)
-          .filter(([r]) => col(r))
-          .map(([r, champ]) => ({ colonne: col(r), lire: (l) => l[champ] })),
-        ...options.map(([r, champ]) => ({ colonne: col(r), lire: (l) => l[champ] })),
+          .filter(([role]) => col(role))
+          .map(([role, champ]) => ({ colonne: col(role), lire: (ligneAnnuaire) => ligneAnnuaire[champ] })),
+        ...options.map(([role, champ]) => ({ colonne: col(role), lire: (ligneAnnuaire) => ligneAnnuaire[champ] })),
         ...(col("Region_academique")
-          ? [{ colonne: col("Region_academique"), lire: (l) => Socle.regionDeAcademie(l[CHAMPS_ROLES.Academie]) }]
+          ? [
+              {
+                colonne: col("Region_academique"),
+                lire: (ligneAnnuaire) => Socle.regionDeAcademie(ligneAnnuaire[CHAMPS_ROLES.Academie]),
+              },
+            ]
           : []),
-        ...extras.map((c) => ({ colonne: nomColonne(c), lire: (l) => l[c] })),
+        ...extras.map((champExtra) => ({
+          colonne: nomColonne(champExtra),
+          lire: (ligneAnnuaire) => ligneAnnuaire[champExtra],
+        })),
       ];
       const colOrigine = col("Origine");
 
@@ -407,10 +451,10 @@
       const colUai = col("UAI"),
         parUai = new Map();
       existant.id.forEach((id, i) => {
-        const u = String(existant[colUai][i] || "")
+        const uaiExistant = String(existant[colUai][i] || "")
           .trim()
           .toUpperCase();
-        if (u && !parUai.has(u)) parUai.set(u, i);
+        if (uaiExistant && !parUai.has(uaiExistant)) parUai.set(uaiExistant, i);
       });
       const ref = await resolveurRefs(ctx);
       const ajouts = [],
@@ -419,23 +463,23 @@
       let inchanges = 0,
         rattaches = 0,
         refsIntrouvables = 0;
-      for (const l of lignes) {
-        const uai = String(l[CHAMPS_ROLES.UAI] || "")
+      for (const ligneAnnuaire of lignes) {
+        const uai = String(ligneAnnuaire[CHAMPS_ROLES.UAI] || "")
           .trim()
           .toUpperCase();
         if (!uai || vus.has(uai)) continue;
         vus.add(uai);
         const fields = {};
-        for (const c of cibles) {
-          let v = c.lire(l);
-          if (v === undefined) v = null;
-          const m = ctx.tMeta.colonnes[c.colonne];
-          if (m && /^Ref:/.test(m.type) && v != null && v !== "") {
-            const id = await ref(m, v);
+        for (const cible of cibles) {
+          let valeur = cible.lire(ligneAnnuaire);
+          if (valeur === undefined) valeur = null;
+          const metaColonne = ctx.tMeta.colonnes[cible.colonne];
+          if (metaColonne && /^Ref:/.test(metaColonne.type) && valeur != null && valeur !== "") {
+            const id = await ref(metaColonne, valeur);
             if (id == null) refsIntrouvables++;
-            v = id;
+            valeur = id;
           }
-          fields[c.colonne] = v;
+          fields[cible.colonne] = valeur;
         }
         if (colOrigine) fields[colOrigine] = ORIGINE;
         const i = parUai.get(uai);
@@ -444,16 +488,16 @@
           continue;
         }
         const diff = {};
-        for (const [k, v] of Object.entries(fields)) {
+        for (const [k, valeur] of Object.entries(fields)) {
           const avant = existant[k] ? existant[k][i] : undefined;
           if (
             !(
-              avant === v ||
-              (avant == null && (v == null || v === "")) ||
-              (typeof avant === "number" && typeof v === "number" && Math.abs(avant - v) < 1e-9)
+              avant === valeur ||
+              (avant == null && (valeur == null || valeur === "")) ||
+              (typeof avant === "number" && typeof valeur === "number" && Math.abs(avant - valeur) < 1e-9)
             )
           )
-            diff[k] = v;
+            diff[k] = valeur;
         }
         if (colOrigine && existant[colOrigine] && existant[colOrigine][i] === "Manuel") rattaches++;
         if (Object.keys(diff).length) majs.push({ id: existant.id[i], fields: diff });
@@ -465,13 +509,13 @@
       let sorties = 0;
       if (colOrigine)
         existant.id.forEach((id, i) => {
-          const u = String(existant[colUai][i] || "")
+          const uaiExistant = String(existant[colUai][i] || "")
             .trim()
             .toUpperCase();
           if (
             existant[colOrigine][i] === ORIGINE &&
-            u &&
-            !vus.has(u) &&
+            uaiExistant &&
+            !vus.has(uaiExistant) &&
             (!acaDoc.size ||
               typeof existant[colAca][i] !== "string" ||
               acaDoc.has(Socle.normaliser(existant[colAca][i])))
@@ -492,13 +536,13 @@
         total: vus.size,
       };
       $("ref-bilan").innerHTML = `<table><tbody>
-        <tr><td>Établissements téléchargés</td><td><strong>${nf(analyse.total)}</strong></td></tr>
-        <tr><td>À ajouter</td><td><strong>${nf(ajouts.length)}</strong></td></tr>
-        <tr><td>À mettre à jour</td><td><strong>${nf(majs.length)}</strong>${rattaches ? ` (dont ${nf(rattaches)} saisis à la main, rattachés à l'annuaire)` : ""}</td></tr>
-        <tr><td>Inchangés</td><td>${nf(inchanges)}</td></tr>
-        <tr><td>Sortis de l'annuaire ou d'un type non retenu</td><td>${nf(sorties)} <span class="aide">(conservés)</span></td></tr>
-        ${aCreer.length ? `<tr><td>Colonnes créées</td><td>${aCreer.map((c) => `<code>${esc(c.id)}</code>`).join(" ")}</td></tr>` : ""}
-        ${refsIntrouvables ? `<tr><td colspan="2" class="statut err">${nf(refsIntrouvables)} valeur(s) sans correspondance dans une colonne de référence : la cellule restera vide.</td></tr>` : ""}
+        <tr><td>Établissements téléchargés</td><td><strong>${formaterNombre(analyse.total)}</strong></td></tr>
+        <tr><td>À ajouter</td><td><strong>${formaterNombre(ajouts.length)}</strong></td></tr>
+        <tr><td>À mettre à jour</td><td><strong>${formaterNombre(majs.length)}</strong>${rattaches ? ` (dont ${formaterNombre(rattaches)} saisis à la main, rattachés à l'annuaire)` : ""}</td></tr>
+        <tr><td>Inchangés</td><td>${formaterNombre(inchanges)}</td></tr>
+        <tr><td>Sortis de l'annuaire ou d'un type non retenu</td><td>${formaterNombre(sorties)} <span class="aide">(conservés)</span></td></tr>
+        ${aCreer.length ? `<tr><td>Colonnes créées</td><td>${aCreer.map((colonneACreer) => `<code>${esc(colonneACreer.id)}</code>`).join(" ")}</td></tr>` : ""}
+        ${refsIntrouvables ? `<tr><td colspan="2" class="statut err">${formaterNombre(refsIntrouvables)} valeur(s) sans correspondance dans une colonne de référence : la cellule restera vide.</td></tr>` : ""}
       </tbody></table>`;
       $("ref-etape3").hidden = false;
       $("btn-ref-importer").disabled = !(ajouts.length || majs.length || aCreer.length);
@@ -506,8 +550,8 @@
         ajouts.length || majs.length ? "" : "Le référentiel est déjà à jour.",
         ajouts.length || majs.length ? "" : "ok",
       );
-    } catch (e) {
-      statut(e.message, "err");
+    } catch (erreur) {
+      statut(erreur.message, "err");
     }
     $("btn-ref-analyser").disabled = false;
   }
@@ -519,24 +563,42 @@
     $("btn-ref-importer").disabled = true;
     try {
       if (aCreer.length)
-        await Donnees.ecrire(aCreer.map((c) => ["AddColumn", ctx.table, c.id, { type: c.type, isFormula: false }]));
-      const colonnes = [...new Set(ajouts.flatMap((f) => Object.keys(f)))];
+        await Donnees.ecrire(
+          aCreer.map((colonneACreer) => [
+            "AddColumn",
+            ctx.table,
+            colonneACreer.id,
+            { type: colonneACreer.type, isFormula: false },
+          ]),
+        );
+      const colonnes = [...new Set(ajouts.flatMap((ligneAjout) => Object.keys(ligneAjout)))];
       for (let i = 0; i < ajouts.length; i += TAILLE_LOT) {
         const lot = ajouts.slice(i, i + TAILLE_LOT);
-        statut(`Ajout : ${nf(Math.min(i + TAILLE_LOT, ajouts.length))} / ${nf(ajouts.length)}…`);
+        statut(
+          `Ajout : ${formaterNombre(Math.min(i + TAILLE_LOT, ajouts.length))} / ${formaterNombre(ajouts.length)}…`,
+        );
         await Donnees.ecrire([
           [
             "BulkAddRecord",
             ctx.table,
             lot.map(() => null),
-            Object.fromEntries(colonnes.map((c) => [c, lot.map((f) => (f[c] === undefined ? null : f[c]))])),
+            Object.fromEntries(
+              colonnes.map((identifiantColonne) => [
+                identifiantColonne,
+                lot.map((ligneAjout) =>
+                  ligneAjout[identifiantColonne] === undefined ? null : ligneAjout[identifiantColonne],
+                ),
+              ]),
+            ),
           ],
         ]);
       }
       for (let i = 0; i < majs.length; i += TAILLE_LOT) {
         const lot = majs.slice(i, i + TAILLE_LOT);
-        statut(`Mise à jour : ${nf(Math.min(i + TAILLE_LOT, majs.length))} / ${nf(majs.length)}…`);
-        await Donnees.ecrire(lot.map((m) => ["UpdateRecord", ctx.table, m.id, m.fields]));
+        statut(
+          `Mise à jour : ${formaterNombre(Math.min(i + TAILLE_LOT, majs.length))} / ${formaterNombre(majs.length)}…`,
+        );
+        await Donnees.ecrire(lot.map((miseAJour) => ["UpdateRecord", ctx.table, miseAJour.id, miseAJour.fields]));
       }
       const config = await Socle.lireConfig();
       await Donnees.ecrire([
@@ -551,10 +613,13 @@
       analyse = null;
       $("ref-etape3").hidden = true;
       await afficher();
-      statut(`Import terminé : ${nf(ajouts.length)} ajout(s), ${nf(majs.length)} mise(s) à jour.`, "ok");
-    } catch (e) {
       statut(
-        `Import interrompu : ${e.message || e}. Relancez l'analyse : les lignes déjà écrites seront reconnues.`,
+        `Import terminé : ${formaterNombre(ajouts.length)} ajout(s), ${formaterNombre(majs.length)} mise(s) à jour.`,
+        "ok",
+      );
+    } catch (erreur) {
+      statut(
+        `Import interrompu : ${erreur.message || erreur}. Relancez l'analyse : les lignes déjà écrites seront reconnues.`,
         "err",
       );
     }
@@ -567,8 +632,8 @@
     $("ref-etape2").hidden = true;
     $("ref-etape3").hidden = true;
   });
-  document.addEventListener("change", (ev) => {
-    if (ev.target.closest && ev.target.closest("#ref-types, #ref-champs")) $("ref-etape3").hidden = true;
+  document.addEventListener("change", (evenement) => {
+    if (evenement.target.closest && evenement.target.closest("#ref-types, #ref-champs")) $("ref-etape3").hidden = true;
   });
 
   window.OngletReferentiel = { afficher };
