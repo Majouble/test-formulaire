@@ -289,6 +289,13 @@ function lierGrille() {
       redessinerGrille(false);
     }),
   );
+  const effacerFiltres = elementDeId("pg-effacer-filtres");
+  if (effacerFiltres)
+    effacerFiltres.addEventListener("click", () => {
+      Object.assign(grilleActive, { filtre: "", equipe: "", fonction: "" });
+      memoriserGrille();
+      redessinerGrille(false);
+    });
   const filtre = elementDeId("pg-filtre");
   filtre.addEventListener("input", () => {
     grilleActive.filtre = filtre.value;

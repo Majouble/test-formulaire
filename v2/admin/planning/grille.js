@@ -133,6 +133,12 @@ function preparerGrille() {
     fonction: (etatPlanning.grille && etatPlanning.grille.fonction) || pref.fonction || "",
     tri: (etatPlanning.grille && etatPlanning.grille.tri) || pref.tri || "nom",
   };
+  // filtre mémorisé devenu sans objet (équipe ou fonction disparue, valeur d'une version antérieure) : oublié,
+  // sinon le menu affiche « toutes » alors que la grille reste filtrée
+  const grilleActive = etatPlanning.grille,
+    connu = (valeur, valeurs) => !valeur || valeur === SANS || valeurs.includes(valeur);
+  if (!connu(grilleActive.equipe, equipesConnues())) grilleActive.equipe = "";
+  if (!connu(grilleActive.fonction, [...codesFonctions().keys()])) grilleActive.fonction = "";
 }
 const memoriserGrille = () => {
   Outils.stockage.ecrireJSON("socle-v2-planning-grille", {
@@ -141,7 +147,9 @@ const memoriserGrille = () => {
     tri: etatPlanning.grille.tri,
   });
 };
-const SANS = "\u0000"; // filtre « sans équipe » / « sans fonction »
+// filtre « sans équipe » / « sans fonction » ; texte imprimable : un caractère nul dans une valeur d'option
+// devient « \uFFFD » à la lecture du HTML, et le filtre ne retrouvait plus aucun agent
+const SANS = "__sans__";
 const equipesConnues = () =>
   [...new Set(etatPlanning.agents.map((agent) => agent.equipe).filter(Boolean))].sort((equipeA, equipeB) =>
     equipeA.localeCompare(equipeB, "fr", { numeric: true }),
@@ -346,7 +354,7 @@ function contenuGrille() {
     </div>
     <div class="pl-defile"><table class="pg-table" id="pg-table">
       <thead><tr><th class="pg-nom" rowspan="2">Agent</th>${tete1}<th rowspan="2" class="pg-tot">Total</th></tr><tr>${tete2}</tr></thead>
-      <tbody>${corps || `<tr><td colspan="${colonnesAffichees.length + 2}" class="vide">Aucun agent${grilleActive.filtre ? " ne correspond au filtre" : " actif : créez-les dans Équipe › Agents"}.</td></tr>`}</tbody>
+      <tbody>${corps || `<tr><td colspan="${colonnesAffichees.length + 2}" class="vide">${grilleActive.filtre || grilleActive.equipe || grilleActive.fonction ? `Aucun agent avec ces filtres. <button type="button" class="lien-btn" id="pg-effacer-filtres">Effacer les filtres</button>` : "Aucun agent actif : créez-les dans Équipe › Agents."}</td></tr>`}</tbody>
       <tfoot><tr><th class="pg-nom" scope="row">Mobilisés</th>${totaux}<td></td></tr></tfoot></table></div>
     <div class="boutons"><button class="primaire" id="pg-enregistrer"${nombreModifs ? "" : " disabled"}>Enregistrer${nombreModifs ? ` (${nombreModifs} case${nombreModifs > 1 ? "s" : ""})` : ""}</button>
       <button class="secondaire" id="pg-annuler"${nombreModifs ? "" : " disabled"}>Annuler les modifications</button>

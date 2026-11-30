@@ -116,6 +116,7 @@
       $("eq-creer-table").addEventListener("click", creerTable);
       return;
     }
+    oublierFiltresPerimes();
     racine.innerHTML = `${
       colonnesManquantes.length
         ? `<div class="bandeau alerte">La table ${esc(table())} date d'une version antérieure : il lui manque ${esc(colonnesManquantes.join(", "))}.
@@ -144,7 +145,17 @@
     [...new Set(agents.map((agent) => agent.equipe).filter(Boolean))].sort((equipeA, equipeB) =>
       equipeA.localeCompare(equipeB, "fr", { numeric: true }),
     );
-  const SANS = "\u0000"; // valeur du filtre « sans équipe » / « sans fonction »
+  // valeur du filtre « sans équipe » / « sans fonction » ; texte imprimable : un caractère nul dans une valeur
+  // d'option devient « \uFFFD » à la lecture du HTML, et le filtre ne retrouvait plus aucun agent
+  const SANS = "__sans__";
+  // filtre mémorisé devenu sans objet (équipe ou fonction disparue, valeur d'une version antérieure) : oublié,
+  // sinon le menu affiche « toutes » alors que la liste reste filtrée
+  function oublierFiltresPerimes() {
+    const connu = (valeur, valeurs) => !valeur || valeur === SANS || valeurs.includes(valeur);
+    if (!connu(liste.equipe, equipesConnues())) liste.equipe = "";
+    if (!connu(liste.fonction, fonctionsConnues())) liste.fonction = "";
+  }
+  const filtresActifs = () => !!(liste.q || liste.equipe || liste.fonction);
   const optionsFiltre = (valeurs, valeurChoisie, tous, sans) =>
     `<option value="">${tous}</option>${valeurs.map((valeur) => `<option${valeur === valeurChoisie ? " selected" : ""}>${esc(valeur)}</option>`).join("")}<option value="${SANS}"${valeurChoisie === SANS ? " selected" : ""}>${sans}</option>`;
   function agentsFiltres() {
@@ -237,7 +248,12 @@
         <td>${agent.telephone ? esc(agent.telephone) : `<span class="vide">—</span>`}</td>
         <td>${pagesAgent.length ? pagesAgent.map((page) => esc(page.page)).join("<br>") : `<span class="vide">—</span>`}</td></tr>`;
         })
-        .join("") || `<tr><td colspan="${nombreColonnes}" class="vide">Aucun agent ne correspond.</td></tr>`
+        .join("") ||
+      `<tr><td colspan="${nombreColonnes}" class="vide">${
+        filtresActifs()
+          ? `Aucun agent avec ces filtres. <button type="button" class="lien-btn" id="eq-effacer-filtres">Effacer les filtres</button>`
+          : "Aucun agent ne correspond."
+      }</td></tr>`
     );
   }
   // corps de la liste seul (recherche, filtres, tri, modification en ligne) : la saisie garde le focus
@@ -283,6 +299,12 @@
     }
   }
   function lierLignes() {
+    if ($("eq-effacer-filtres"))
+      $("eq-effacer-filtres").addEventListener("click", () => {
+        Object.assign(liste, { q: "", equipe: "", fonction: "" });
+        memoriserListe();
+        dessiner();
+      });
     racine.querySelectorAll(".eq-ligne").forEach((ligne) => {
       const ouvrir = () => {
         const agent = agents.find((candidat) => candidat.id === +ligne.dataset.id);

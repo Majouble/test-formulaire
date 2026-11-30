@@ -20,7 +20,7 @@ Quand un changement est voulu, on vérifie l'écart puis on enregistre la nouvel
 
 `secours-mode-veille` enchaîne des étapes chronométrées qui se chevauchent : son déroulé varie d'une exécution à l'autre. Ses écarts sont affichés (« instable ») sans compter comme échec ; il est à réécrire avec des attentes explicites.
 
-Les scénarios qui ouvrent un serveur local (ports 87xx) passent l'un après l'autre ; les autres en parallèle (`PARALLELE=4` par défaut). Les scénarios du planning (`planning-mobilisation-groupee`, `planning-vue-grille`, `equipe-et-planning-fonctions`) figent la date au 21/10/2026, semaine du planning d'essai.
+Les scénarios qui ouvrent un serveur local (ports 87xx) passent l'un après l'autre ; les autres en parallèle (`PARALLELE=4` par défaut). Les scénarios du planning (`planning-mobilisation-groupee`, `planning-vue-grille`, `equipe-et-planning-fonctions`, `equipe-filtres-memorises`) figent la date au 21/10/2026, semaine du planning d'essai.
 
 ## Fuseaux horaires : `fuseaux.js`
 
@@ -46,6 +46,7 @@ Un fichier `nom.spec.js` par scénario, nommé d'après ce qu'il vérifie ; son 
 | `installation-colonnes-de-suivi` | Installation : colonnes Etat_plus_grave et Nb_jours_mobilisation proposées et créées |
 | `planning-vue-grille` | Planning : vue Grille (saisie clavier, bloc, champ, coller Excel, enregistrement) |
 | `equipe-et-planning-fonctions` | Équipe et fonction habituelle des agents : liste (filtre, tri, modification en ligne, import), planning (filtre, tri, groupes, Espace) |
+| `equipe-filtres-memorises` | Filtres mémorisés de l'équipe et de la grille du planning : « sans équipe » après rechargement, filtre périmé oublié, « Effacer les filtres » |
 | `atlas-etablissements-sous-table` | Atlas : établissements cités dans une sous-table (référence au référentiel) : points propres, pages, encarts, étiquettes |
 | `a-verifier-anomalies` | Onglet « À vérifier » : sections (SEGPA), doublons, établissements, qualifications, saisies d'essai |
 | `saisie-segpa` | Saisie : SEGPA choisie à la création → alerte et bascule sur le collège |
