@@ -15,14 +15,17 @@
     minuterie = null,
     pages = [],
     pagesCarte = [],
-    pagesExtr = [];
+    pagesExtr = [],
+    pagesPj = [];
   const URL_TDB = /\/tableau-de-bord\/?(index\.html)?(\?.*)?$/i;
   const URL_CARTE = /\/cartographie\/?(index\.html)?(\?.*)?$/i;
   const URL_EXTR = /\/extractions\/?(index\.html)?(\?.*)?$/i;
+  const URL_PJ = /\/pieces-jointes\/?(index\.html)?(\?.*)?$/i;
   const MODULES = {
     tdb: { dossier: "tableau-de-bord", nom: "Tableau de bord", re: URL_TDB },
     carte: { dossier: "cartographie", nom: "Cartographie", re: URL_CARTE },
     extr: { dossier: "extractions", nom: "Extractions", re: URL_EXTR },
+    pj: { dossier: "pieces-jointes", nom: "Pièces jointes", re: URL_PJ },
   };
 
   /* ---------- Page dédiée : vue Grist affichant le widget du tableau de bord ---------- */
@@ -63,6 +66,7 @@
     pages = lire(URL_TDB);
     pagesCarte = lire(URL_CARTE);
     pagesExtr = lire(URL_EXTR);
+    pagesPj = lire(URL_PJ);
   }
   function dessinerPages() {
     const zone = $("tdb-pages"),
@@ -77,7 +81,10 @@
         : `<button role="menuitem" id="carte-page-creer" title="Page Grist avec le widget de cartographie (carte et export GeoJSON, KML, GPX, CSV, Shapefile)">Créer la page Cartographie</button>`) +
       (pagesExtr.length
         ? `<div class="tdb-menu-info">Extractions : ${pagesExtr.map((page) => `« ${esc(page.nom)} »`).join(", ")}</div><button role="menuitem" id="extr-page-autre">Créer une autre page Extractions</button>`
-        : `<button role="menuitem" id="extr-page-creer" title="Page Grist avec le widget d'extraction : une ligne par établissement, filtres (jours de mobilisation, qualification, valeur d'une colonne), export Excel">Créer la page Extractions</button>`);
+        : `<button role="menuitem" id="extr-page-creer" title="Page Grist avec le widget d'extraction : une ligne par établissement, filtres (jours de mobilisation, qualification, valeur d'une colonne), export Excel">Créer la page Extractions</button>`) +
+      (pagesPj.length
+        ? `<div class="tdb-menu-info">Pièces jointes : ${pagesPj.map((page) => `« ${esc(page.nom)} »`).join(", ")}</div><button role="menuitem" id="pj-page-autre">Créer une autre page Pièces jointes</button>`
+        : `<button role="menuitem" id="pj-page-creer" title="Page Grist avec la galerie des photos et documents joints aux signalements : filtres, visionneuse avec le contexte du signalement, téléchargement groupé (ZIP)">Créer la page Pièces jointes</button>`);
     const creerPageTableau = () => {
         fermerMenu();
         creerPage("tdb");
@@ -96,11 +103,20 @@
     };
     if ($("extr-page-creer")) $("extr-page-creer").addEventListener("click", goE);
     if ($("extr-page-autre")) $("extr-page-autre").addEventListener("click", goE);
+    const goPj = () => {
+      fermerMenu();
+      creerPage("pj");
+    };
+    if ($("pj-page-creer")) $("pj-page-creer").addEventListener("click", goPj);
+    if ($("pj-page-autre")) $("pj-page-autre").addEventListener("click", goPj);
   }
   // Nom libre : « Tableau de bord », puis « Tableau de bord (2) »… (renommable ensuite dans Grist)
   async function creerPage(type = "tdb") {
     const descriptionPage = MODULES[type],
-      existantes = type === "tdb" ? pagesDe(pages, tableauCourant) : type === "extr" ? pagesExtr : pagesCarte;
+      existantes =
+        type === "tdb"
+          ? pagesDe(pages, tableauCourant)
+          : { extr: pagesExtr, pj: pagesPj, carte: pagesCarte }[type] || [];
     const base = type === "tdb" ? tableauCourant.nom || descriptionPage.nom : descriptionPage.nom;
     const nom = existantes.length ? `${base} (${existantes.length + 1})` : base;
     try {

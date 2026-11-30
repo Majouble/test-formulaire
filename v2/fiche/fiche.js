@@ -58,6 +58,9 @@ let optionsDePage = {},
   source = null;
 const FC = window.FiltresColonnes;
 const ouvertes = new Set();
+// pièces jointes du détail des tuiles (commun/pieces-jointes.js) ; lien de partenaire : paramètres de son lien
+let parametresPJ = "";
+const lecteurPJ = window.PiecesJointes ? PiecesJointes.lecteur({ parametres: () => parametresPJ }) : null;
 const actuelle = () => brouillon || config || M.normaliserConfig(null);
 
 function message(texte, type = "erreur") {
@@ -294,7 +297,7 @@ function htmlTuile(tuile, k) {
     ? `<table><thead><tr>${tuile.colonnesDetail.map((intitule) => `<th>${esc(intitule)}</th>`).join("")}</tr></thead><tbody>${tuile.detail
         .map(
           (ligne) =>
-            `<tr${ligne.nouveau ? ' class="nouveau"' : ""}>${ligne.cellules.map((cellule, i) => `<td>${i === 0 && ligne.nouveau ? '<span class="mot-nouveau">Nouveau · </span>' : ""}${escGras(cellule)}</td>`).join("")}</tr>`,
+            `<tr${ligne.nouveau ? ' class="nouveau"' : ""}>${ligne.cellules.map((cellule, i) => `<td>${i === 0 && ligne.nouveau ? '<span class="mot-nouveau">Nouveau · </span>' : ""}${escGras(cellule)}${htmlPieces(ligne.pieces && ligne.pieces[i])}</td>`).join("")}</tr>`,
         )
         .join(
           "",
@@ -356,6 +359,32 @@ function afficher() {
     return;
   }
   zone.innerHTML = htmlFiche(M.construireFiche(cfg, lecteur, etabId, base), true);
+  chargerVignettesPJ(zone);
+}
+/* Pièces jointes d'une cellule du détail : un bouton par pièce, qui l'ouvre (photo, PDF) ou la télécharge (autres types) ;
+   vignette chargée pour les tuiles ouvertes seulement (4 à la fois) */
+function htmlPieces(numeros) {
+  if (!numeros || !numeros.length || !lecteurPJ) return "";
+  return `<span class="pj-mini">${numeros.map((numero) => `<button type="button" class="pj-mini-piece pas-imprime" data-pj="${numero}" title="Ouvrir la pièce jointe">📎</button>`).join("")}</span>`;
+}
+function chargerVignettesPJ(zone) {
+  if (!lecteurPJ) return;
+  const file = [...zone.querySelectorAll(".tuile.ouverte [data-pj]")];
+  const suivante = () => {
+    const bouton = file.shift();
+    if (!bouton) return;
+    lecteurPJ
+      .vignette(Number(bouton.dataset.pj), 160)
+      .then((url) => (bouton.innerHTML = `<img src="${esc(url)}" alt="">`))
+      .catch(() => {})
+      .finally(() => {
+        const lue = lecteurPJ.pret(Number(bouton.dataset.pj));
+        if (lue && lue.nom) bouton.title = `Ouvrir ${lue.nom}`;
+        lecteurPJ.oublier(Number(bouton.dataset.pj));
+        suivante();
+      });
+  };
+  for (let i = 0; i < 4; i++) suivante();
 }
 // « Libellé » ou « Libellé : non » (oui / non) ; « Libellé : valeur » ou « Libellé : — » (valeur de la colonne)
 const texteBadge = (badge) =>
@@ -402,6 +431,13 @@ function appliquerMiseEnPage() {
 }
 $("miseEnPage").addEventListener("change", appliquerMiseEnPage);
 $("fiche").addEventListener("click", (evenement) => {
+  const piece = evenement.target.closest("[data-pj]");
+  if (piece) {
+    lecteurPJ
+      .ouvrir(Number(piece.dataset.pj), "", true)
+      .catch((erreur) => message(`Pièce jointe illisible : ${erreur.message}`));
+    return;
+  }
   const tuile = evenement.target.closest("[data-tuile]");
   if (!tuile) return;
   const k = Number(tuile.dataset.tuile);
@@ -579,6 +615,11 @@ async function lirePartenaires() {
   try {
     const donneesPartenaires = await grist.docApi.fetchTable(PART.table),
       col = (k) => donneesPartenaires[k] || [];
+    // partenaire ouvert par son lien (sa seule ligne) : Grist ne lui sert une pièce jointe qu'avec les paramètres du lien
+    parametresPJ =
+      !proprietaire && donneesPartenaires.id.length === 1 && window.PiecesJointes
+        ? PiecesJointes.parametresDuLien(col(PART.lien)[0])
+        : "";
     partenaires = donneesPartenaires.id
       .map((id, i) => {
         let contenu = {};
@@ -1422,7 +1463,7 @@ function htmlCarteTuile(tuile, i, nombreTuiles) {
       <button class="petit" data-action="ajouter-filtre" data-i="${i}">+ filtre</button>
     </div>
     ${champ("Synthèse", `<select data-champ="${chemin}.synthese.mode" data-recharge="1">${M.MODES.map(([valeur, libelle]) => opt(valeur, libelle, tuile.synthese.mode)).join("")}</select>`)}
-    ${champ("Colonne de la synthèse", selColonne(`${chemin}.synthese.colonne`, tab, tuile.synthese.colonne), "Pour une somme ou la valeur la plus récente.")}
+    ${champ("Colonne de la synthèse", selColonne(`${chemin}.synthese.colonne`, tab, tuile.synthese.colonne), "Pour une somme, la valeur la plus récente ou le nombre de pièces jointes.")}
     ${
       tuile.synthese.mode === "valeur"
         ? champ(

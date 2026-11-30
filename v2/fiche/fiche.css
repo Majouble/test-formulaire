@@ -1025,3 +1025,28 @@ body.impression.mp-seule .tuile.a-detail .titre::after {
     background: #fff;
   }
 }
+/* pièces jointes du détail (colonne Pièces jointes) : un bouton par pièce, vignette pour les photos */
+.pj-mini {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.pj-mini-piece {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--bord);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+  font-size: 18px;
+}
+.pj-mini-piece img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}

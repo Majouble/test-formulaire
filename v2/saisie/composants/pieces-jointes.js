@@ -8,7 +8,8 @@
      fondations/configuration : colonnesEtab.
      fondations/outils : typeBase.
      fondations/etat : etatSaisie.
-     composants/conditions-formules : appliquerConditions. */
+     composants/conditions-formules : appliquerConditions.
+     commun/pieces-jointes : PiecesJointes (lecture, ouverture sûre, refus des SVG et HTML). */
 // Pièces jointes et copie des colonnes (liens d'établissement) : si la copie date d'avant l'adaptation d'une question
 // Pièces jointes, la colonne y figure encore comme simple colonne alors qu'elle est devenue une formule. Les colonnes
 // réelles de la table disent si sa colonne d'envoi existe : le formulaire écrit alors dans celle-ci.
@@ -68,154 +69,63 @@ async function completerPjCopie(tid, meta) {
    document Grist (API /attachments, jeton du widget) ; la cellule reçoit la liste de leurs numéros à l'enregistrement.
    Photos lourdes réduites avant l'envoi (2 048 px au plus, JPEG) : rapide sur réseau mobile. Une mise à jour garde les
    pièces de la version précédente (retirables pour cette version) ; « Reprendre » un signalement d'un jour précédent ne
-   les reprend pas. Sans jeton (mode secours hors ligne…) : ajout indisponible, pièces déjà jointes listées. */
+   les reprend pas. Sans jeton (mode secours hors ligne…) : ajout indisponible, pièces déjà jointes listées.
+   SVG, HTML et XML refusés à l'envoi ; une pièce ne s'ouvre dans un onglet que si son type ne peut pas exécuter de
+   script (commun/pieces-jointes.js), sinon elle est téléchargée. */
 const piecesJointes = (() => {
   const etat = {},
     infos = new Map(); // champ → { ids, envois, msg, err } ; numéro → { nom, taille, image, empreinte }
-  let lecture = null,
-    metaLue = null;
+  let metaLue = null;
   const ACCEPTE =
     "image/*,application/pdf,.pdf,.doc,.docx,.odt,.xls,.xlsx,.ods,.ppt,.pptx,.odp,.txt,.csv,.eml,.msg,.zip";
-  const taille = (octets) =>
-    octets == null
-      ? ""
-      : octets < 1024 * 1024
-        ? `${Math.max(1, Math.round(octets / 1024))} Ko`
-        : `${(octets / 1048576).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Mo`;
+  const { taille } = PiecesJointes;
   const etatDuChamp = (id) => etat[id] || (etat[id] = { ids: [], envois: 0, msg: "", err: false });
-  // Jeton d'accès : jamais en lecture seule — Grist traiterait un propriétaire comme simple lecteur, que les règles
-  // d'accès privent des signalements (« Cannot access attachment »). Il ne figure jamais dans la page : les pièces
-  // sont lues par fetch puis affichées depuis la mémoire du navigateur.
-  async function jeton() {
-    if (!grist.docApi.getAccessToken) throw new Error("pièces jointes indisponibles ici");
-    if (lecture && Date.now() - lecture.le < 60000) return lecture;
-    const jetonAcces = await grist.docApi.getAccessToken({ readOnly: false });
-    lecture = { ...jetonAcces, le: Date.now() };
-    return jetonAcces;
-  }
   // Établissement ouvert par son lien : Grist ne le reconnaît, pour un téléchargement, que si l'adresse porte les
   // paramètres de son lien (« Etab_=… »), repris de la colonne Lien de sa ligne (lisible par lui seul).
   function parametresLien() {
     if (typeof etatSaisie.modeEtab === "undefined" || !etatSaisie.modeEtab || !etatSaisie.etabs || !etatSaisie.etabs[0])
       return "";
-    const lien = String(etatSaisie.etabs[0][colonnesEtab.lien] || "");
-    return [...lien.matchAll(/[?&]([A-Za-z][A-Za-z0-9_]*_)=([^&#\s"'<>]+)/g)]
-      .filter((parametre) => !/^aclAs/i.test(parametre[1]))
-      .map((parametre) => `&${parametre[1]}=${parametre[2]}`)
-      .join("");
+    return PiecesJointes.parametresDuLien(etatSaisie.etabs[0][colonnesEtab.lien]);
   }
-  // contenu d'une pièce (Blob), gardé en mémoire ; adresse locale (blob:) pour l'afficher ou l'ouvrir
-  const contenus = new Map(),
-    prets = new Map(); // numéro → Promise<{ url, type, nom }> ; contenus déjà lus
+  // lecture des pièces (jeton, téléchargement, ouverture sûre) : commun/pieces-jointes.js
+  const lecteur = PiecesJointes.lecteur({ parametres: parametresLien });
+  const prete = (numero) => !!lecteur.pret(numero);
+  // contenu d'une pièce ; complète au passage le nom et le type quand _grist_Attachments est fermée (lien d'établissement)
   function contenu(numero) {
-    if (!contenus.has(numero))
-      contenus.set(
-        numero,
-        (async () => {
-          const jetonAcces = await jeton();
-          const reponse = await fetch(
-            `${jetonAcces.baseUrl}/attachments/${numero}/download?auth=${encodeURIComponent(jetonAcces.token)}${parametresLien()}`,
-          );
-          if (!reponse.ok) {
-            let detailErreur = "";
-            try {
-              detailErreur = (await reponse.json()).error || "";
-            } catch (_) {
-              /* corps illisible */
-            }
-            throw new Error(
-              reponse.status === 403
-                ? `accès refusé par Grist${etatSaisie.modeEtab && !parametresLien() ? " (lien de l'établissement illisible : règles d'accès à réappliquer)" : ""}`
-                : `${reponse.status}${detailErreur ? ` : ${detailErreur}` : ""}`,
-            );
-          }
-          const blob = await reponse.blob();
-          // nom d'origine (en-tête de Grist, s'il est lisible) : utile quand _grist_Attachments est fermée (lien d'établissement)
-          let nom = "";
-          try {
-            const enTeteDisposition = reponse.headers.get("content-disposition") || "";
-            const correspondance =
-              /filename\*=UTF-8''([^;]+)/i.exec(enTeteDisposition) || /filename="?([^";]+)"?/i.exec(enTeteDisposition);
-            nom = correspondance ? decodeURIComponent(correspondance[1]) : "";
-          } catch (_) {
-            nom = "";
-          }
-          const pieceLue = { url: URL.createObjectURL(blob), type: blob.type || "", nom };
-          const infosPiece = infos.get(numero) || {};
-          if (!infosPiece.nom || /^pièce \d+$/.test(infosPiece.nom) || infosPiece.image == null)
-            infos.set(numero, {
-              ...infosPiece,
-              nom:
-                infosPiece.nom && !/^pièce \d+$/.test(infosPiece.nom)
-                  ? infosPiece.nom
-                  : nom || infosPiece.nom || `pièce ${numero}`,
-              image: infosPiece.image || /^image\//.test(pieceLue.type),
-            });
-          prets.set(numero, pieceLue);
-          return pieceLue;
-        })().catch((erreur) => {
-          contenus.delete(numero);
-          throw erreur;
-        }),
-      );
-    return contenus.get(numero);
+    return lecteur
+      .contenu(numero)
+      .then((pieceLue) => {
+        const infosPiece = infos.get(numero) || {},
+          sansNom = !infosPiece.nom || /^pièce \d+$/.test(infosPiece.nom);
+        if (sansNom || infosPiece.image == null)
+          infos.set(numero, {
+            ...infosPiece,
+            nom: sansNom ? pieceLue.nom || infosPiece.nom || `pièce ${numero}` : infosPiece.nom,
+            image: infosPiece.image || PiecesJointes.estPhoto("", pieceLue.type),
+          });
+        return pieceLue;
+      })
+      .catch((erreur) => {
+        throw expliquer(erreur);
+      });
   }
-  const affichableType = (typeContenu) => /^(image\/|application\/pdf|text\/plain)/i.test(typeContenu || "");
-  async function ouvrir(numero, id) {
+  const expliquer = (erreur) =>
+    erreur && erreur.message === "accès refusé par Grist" && etatSaisie.modeEtab && !parametresLien()
+      ? new Error("accès refusé par Grist (lien de l'établissement illisible : règles d'accès à réappliquer)")
+      : erreur;
+  // ouverture : l'onglet s'ouvre dans le geste de l'agent (lecteur.ouvrir, avant toute attente)
+  function ouvrir(numero, id) {
     const infosPiece = infos.get(numero) || {},
       nom = infosPiece.nom || `pièce ${numero}`,
-      deja = prets.get(numero);
-    // contenu déjà lu : ouverture immédiate (le navigateur l'accepte, le geste est encore « frais »)
-    if (deja && affichableType(deja.type)) {
-      if (window.open(deja.url, "_blank")) return;
-    }
-    const affichable = deja
-      ? affichableType(deja.type)
-      : infosPiece.image ||
-        /\.(pdf|txt|jpe?g|png|gif|webp|heic)$/i.test(nom) ||
-        !infosPiece.nom ||
-        /^pièce \d+$/.test(nom);
-    let fenetre = null;
-    if (affichable && !deja) {
-      try {
-        fenetre = window.open("", "_blank");
-      } catch (_) {
-        fenetre = null;
-      }
-    } // ouverte tout de suite : sinon bloquée après l'attente
-    try {
-      const pieceLue = await contenu(numero);
-      if (fenetre) {
-        if (affichableType(pieceLue.type)) {
-          fenetre.location.href = pieceLue.url;
-          return;
-        }
-        try {
-          fenetre.close();
-        } catch (_) {
-          /* déjà fermée */
-        }
-        fenetre = null;
-      }
-      const lienTelechargement = document.createElement("a");
-      lienTelechargement.href = pieceLue.url;
-      lienTelechargement.download = (infos.get(numero) || {}).nom || pieceLue.nom || nom;
-      lienTelechargement.rel = "noopener";
-      document.body.appendChild(lienTelechargement);
-      lienTelechargement.click();
-      lienTelechargement.remove();
-    } catch (erreur) {
-      if (fenetre)
-        try {
-          fenetre.close();
-        } catch (_) {
-          /* fenêtre déjà fermée */
-        }
+      nomConnu = infosPiece.nom && !/^pièce \d+$/.test(infosPiece.nom) ? infosPiece.nom : "";
+    const presumee = infosPiece.image || /\.(pdf|txt|jpe?g|png|gif|webp)$/i.test(nom) || !nomConnu;
+    contenu(numero).catch(() => {}); // complète nom et type (même lecture que l'ouverture)
+    return lecteur.ouvrir(numero, nomConnu, presumee).catch((erreur) => {
       const etatChamp = etatDuChamp(id);
-      etatChamp.msg = `Ouverture de « ${nom} » impossible : ${erreur.message || erreur}.`;
+      etatChamp.msg = `Ouverture de « ${nom} » impossible : ${expliquer(erreur).message || erreur}.`;
       etatChamp.err = true;
       dessiner(id);
-    }
+    });
   }
   // noms et tailles des pièces déjà jointes : table _grist_Attachments (lue une fois)
   async function lireMeta() {
@@ -290,11 +200,7 @@ const piecesJointes = (() => {
       etatChamp.ids
         .filter((numero) => {
           const infosPiece = infos.get(numero);
-          return (
-            (!infosPiece || !infosPiece.nom || /^pièce \d+$/.test(infosPiece.nom)) &&
-            !prets.has(numero) &&
-            !contenus.has(numero)
-          );
+          return (!infosPiece || !infosPiece.nom || /^pièce \d+$/.test(infosPiece.nom)) && !prete(numero);
         })
         .forEach((numero) =>
           contenu(numero)
@@ -339,8 +245,10 @@ const piecesJointes = (() => {
       const echecs = [];
       for (const fichier of fichiers) {
         try {
+          const motifRefus = PiecesJointes.refusee(fichier);
+          if (motifRefus) throw new Error(motifRefus);
           const fichierReduit = await reduire(fichier),
-            jetonAcces = await jeton(),
+            jetonAcces = await lecteur.jeton(),
             formulaireEnvoi = new FormData();
           formulaireEnvoi.append("upload", fichierReduit, fichierReduit.name || "fichier");
           const reponse = await fetch(
