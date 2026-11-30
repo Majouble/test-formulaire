@@ -1,0 +1,9 @@
+FILTRES PÉRIMÉS OUBLIÉS 4 ligne(s) |  /  | 4 agents actifs. Cliquez sur une ligne pour ouvrir la fiche.
+SANS ÉQUIPE 4 ligne(s)
+SANS ÉQUIPE après rechargement 4 ligne(s) | menu : sans équipe
+VIDE Aucun agent avec ces filtres. Effacer les filtres
+APRÈS EFFACER 4 ligne(s) |  /
+GRILLE filtres périmés oubliés 4 ligne(s) |  /
+GRILLE sans équipe 4 ligne(s)
+GRILLE vide Aucun agent avec ces filtres. Effacer les filtres
+GRILLE après effacer 4 ligne(s) |  /
