@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>PRISME · Pièces jointes</title>
+    <!-- Widget « Pièces jointes » du socle v2 (2.63) : galerie des photos et documents joints aux signalements, filtres,
+         visionneuse avec le contexte du signalement, téléchargement groupé (ZIP). Page créée depuis l'administration
+         (onglet Tableau de bord). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
+    <script src="../commun/outils.js?v=2.63.0-alpha.2"></script>
+    <script src="../commun/donnees.js?v=2.63.0-alpha.2"></script>
+    <script src="../commun/theme.js?v=2.63.0-alpha.2"></script>
+    <script src="../commun/marque.js?v=2.63.0-alpha.2"></script>
+    <script src="../commun/socle.js?v=2.63.0-alpha.2"></script>
+    <script src="../commun/pieces-jointes.js?v=2.63.0-alpha.2"></script>
+    <script src="inventaire.js?v=2.63.0-alpha.2"></script>
+    <link rel="stylesheet" href="pieces-jointes.css?v=2.63.0-alpha.2" />
+  </head>
+  <body>
+    <header>
+      <h1><span class="prisme-logo" data-variante="compact"></span>Pièces jointes</h1>
+      <span class="version" id="version"></span>
+      <span class="spacer"></span>
+      <span id="compte" class="compte" aria-live="polite"></span>
+      <button type="button" id="relire" title="Relire les signalements du document">↻ Relire</button>
+      <button type="button" id="theme" class="icone"></button>
+    </header>
+    <div id="nouveautes" class="nouveautes" hidden>
+      Des signalements ont changé depuis l'ouverture. <button type="button" id="relire-nouveautes">↻ Relire</button>
+    </div>
+    <form id="filtres" class="filtres" autocomplete="off" onsubmit="return false">
+      <label id="bloc-table" hidden
+        >Champ
+        <select id="f-table"></select
+      ></label>
+      <label>Du <input type="date" id="f-du" /></label>
+      <label>au <input type="date" id="f-au" /></label>
+      <label
+        >Académie
+        <select id="f-academie"></select
+      ></label>
+      <label
+        >Département
+        <select id="f-departement"></select
+      ></label>
+      <label
+        >Qualification
+        <select id="f-qualification"></select
+      ></label>
+      <label
+        >Type
+        <select id="f-genre">
+          <option value="">Toutes les pièces</option>
+          <option value="photo">Photos</option>
+          <option value="document">Documents</option>
+        </select>
+      </label>
+      <label id="bloc-question" hidden
+        >Question
+        <select id="f-question"></select
+      ></label>
+      <label class="large"
+        >Recherche <input type="search" id="f-texte" placeholder="Établissement, UAI, commune, nom de fichier…"
+      /></label>
+      <label
+        >Regrouper par
+        <select id="f-regroupement">
+          <option value="jour">jour</option>
+          <option value="etablissement">établissement</option>
+        </select>
+      </label>
+      <label class="case"><input type="checkbox" id="f-retirees" /> Pièces retirées des dossiers</label>
+      <button type="button" id="f-effacer">Effacer les filtres</button>
+    </form>
+    <div class="barre-selection">
+      <button type="button" id="tout-choisir">Tout sélectionner</button>
+      <button type="button" id="rien-choisir" hidden>Désélectionner</button>
+      <button type="button" id="zip" class="principal" disabled>Télécharger la sélection (ZIP)</button>
+      <span id="etat-selection" aria-live="polite"></span>
+    </div>
+    <div id="message" class="message"></div>
+    <main id="galerie" aria-label="Pièces jointes des signalements"></main>
+
+    <div id="visionneuse" class="visionneuse" hidden role="dialog" aria-modal="true" aria-labelledby="vis-titre">
+      <div class="vis-scene">
+        <button type="button" id="vis-prec" class="vis-nav" aria-label="Pièce précédente" title="Précédente (←)">
+          ‹
+        </button>
+        <div id="vis-media" class="vis-media"></div>
+        <button type="button" id="vis-suiv" class="vis-nav" aria-label="Pièce suivante" title="Suivante (→)">›</button>
+      </div>
+      <aside class="vis-infos">
+        <div class="vis-entete">
+          <h2 id="vis-titre"></h2>
+          <button type="button" id="vis-fermer" class="icone" aria-label="Fermer" title="Fermer (Échap)">✕</button>
+        </div>
+        <p id="vis-position" class="vis-position"></p>
+        <dl id="vis-details"></dl>
+        <div class="vis-actions">
+          <button type="button" id="vis-telecharger" class="principal">Télécharger</button>
+          <button type="button" id="vis-onglet">Ouvrir dans un onglet</button>
+        </div>
+        <p id="vis-erreur" class="vis-erreur" aria-live="polite"></p>
+      </aside>
+    </div>
+    <script src="pieces-jointes.js?v=2.63.0-alpha.2"></script>
+  </body>
+</html>

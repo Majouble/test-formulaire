@@ -81,6 +81,8 @@ const PARTAGES = [
   "SocleMarque",
   "Geo",
   "FicheEtab",
+  "PiecesJointes",
+  "InventairePJ",
   "QualiteMoteur",
   "QualiteEdition",
   "PointMoteur",
@@ -155,7 +157,12 @@ module.exports = [
   },
   {
     // moteurs purs aussi chargés par Node dans les tests (« if (typeof module !== "undefined") module.exports = … »)
-    files: ["v2/commun/filtres-colonnes.js", "v2/fiche/fiche-moteur.js", "v2/tableau-de-bord/episodes.js"],
+    files: [
+      "v2/commun/filtres-colonnes.js",
+      "v2/fiche/fiche-moteur.js",
+      "v2/tableau-de-bord/episodes.js",
+      "v2/pieces-jointes/inventaire.js",
+    ],
     languageOptions: { globals: { module: "readonly" } },
   },
   {

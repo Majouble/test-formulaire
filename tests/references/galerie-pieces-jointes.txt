@@ -1,0 +1,32 @@
+CRÉATION : Page « Pièces jointes » créée : elle apparaît dans la liste des pages de Grist, à gauche (renommable dans Grist). | Pièces jointes → …/v2/pieces-jointes/ (accès full)
+VERSION : socle <VERSION> (<DATE>) | COMPTE : 4 pièces · 3 dossiers
+GALERIE :
+  mercredi 21 octobre 2026 1 pièce : IMG_0013.jpg [vignette]
+  mardi 20 octobre 2026 2 pièces : ancienne.jpg [vignette], rapport.pdf
+  jeudi 15 octobre 2026 1 pièce : IMG_0001.jpg [vignette]
+TÉLÉCHARGÉES POUR LES VIGNETTES : 7, 11, 13 | jeton non limité à la lecture : true
+AVEC LES RETIRÉES : 5 pièces · 3 dossiers
+  mercredi 21 octobre 2026 2 pièces : IMG_0013.jpg [vignette], dessin.svg [retirée]
+  mardi 20 octobre 2026 2 pièces : ancienne.jpg [vignette], rapport.pdf
+  jeudi 15 octobre 2026 1 pièce : IMG_0001.jpg [vignette]
+SVG EN VIGNETTE : 0 | exécuté : false
+DOCUMENTS : dessin.svg, rapport.pdf
+RECHERCHE « rapport » : rapport.pdf
+QUALIFICATION « Blocage partiel » : IMG_0013.jpg, dessin.svg
+PAR ÉTABLISSEMENT :
+  Collège Jean Moulin · 0781234A 5 pièces : IMG_0013.jpg [vignette], dessin.svg [retirée], ancienne.jpg [vignette], rapport.pdf, IMG_0001.jpg [vignette]
+VISIONNEUSE : Collège Jean Moulin | Pièce 4 sur 5 | IFRAME | onglet : true
+  CONTEXTE : Établissement ¦ Collège Jean Moulin · 0781234A ¦ Commune ¦ Versailles ¦ Département · académie ¦ Yvelines · Versailles ¦ Date des faits ¦ mardi 20 octobre 2026 ¦ Ajoutée ¦ le <DATE> <HEURE> ¦ Qualification ¦ Blocage total ¦ Question ¦ Photos et documents ¦ Dossier ¦ n° 3 ¦ Fichier ¦ rapport.pdf · 1 Ko ¦ Description ¦ Mouvement
+VISIONNEUSE PHOTO : Collège Jean Moulin | Pièce 1 sur 5 | IMG | onglet : true
+→ : Collège Jean Moulin | Pièce 2 sur 5 | DIV (Aperçu impossible pour ce type de fichier : téléchargez-le pour l'ouvrir.) | onglet : false
+← : Collège Jean Moulin | Pièce 1 sur 5 | IMG | onglet : true
+VISIONNEUSE SVG : Collège Jean Moulin | Pièce 2 sur 5 | DIV (Aperçu impossible pour ce type de fichier : téléchargez-le pour l'ouvrir.) | onglet : false | exécuté : false
+  TÉLÉCHARGER : dessin.svg | exécuté : false
+FERMÉE : true
+SÉLECTION : 5 pièces sélectionnées
+ZIP : pieces-jointes_<date>.zip | 2026-10-15/0781234A_IMG_0001.jpg, 2026-10-20/0781234A_ancienne.jpg, 2026-10-20/0781234A_rapport.pdf, 2026-10-21/0781234A_IMG_0013.jpg, 2026-10-21/0781234A_dessin.svg
+JETON DANS LA PAGE : false
+SAISIE, SVG : Envoi impossible : dessin.svg (type de fichier refusé (SVG, HTML ou XML : ils peuvent contenir du code)). | envoyé à Grist : false
+FICHE, TUILE : Pièces jointes 41 nouveau photos et documents Du <DATE> au <DATE>
+FICHE, DÉTAIL : ["Nouveau · <DATE> ¦ 2 pièces jointes [13:vignette 14]","<DATE> ¦ 1 pièce jointe [13:vignette]","<DATE> ¦  []","<DATE> ¦ 1 pièce jointe [12]","<DATE> ¦  []","<DATE> ¦ 1 pièce jointe [11:vignette]"]
+FICHE, PDF OUVERT : true | SVG : false

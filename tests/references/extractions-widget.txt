@@ -1,4 +1,4 @@
-MENU : Aucune page n'affiche encore ce tableau.Créer la page dédiéeCréer la page CartographieCréer la page Extractions
+MENU : Aucune page n'affiche encore ce tableau.Créer la page dédiéeCréer la page CartographieCréer la page ExtractionsCréer la page Pièces jointes
 CRÉATION : Page « Extractions » créée : elle apparaît dans la liste des pages de Grist, à gauche (renommable dans Grist). | Extractions → …/v2/extractions/ (accès full)
 VERSION : socle <VERSION> (<DATE>) | TABLES : Reponses, Etablissements
 RÉGLAGES PROPOSÉS : {"cle":"UAI","date":"Date_faits","qual":"Qualification","id":["Nom_etablissement","Departement","Academie"],"exclure":"RAS","gravite":["RAS","Perturbé","Fermé"]}

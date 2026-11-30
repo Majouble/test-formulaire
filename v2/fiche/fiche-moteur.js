@@ -47,6 +47,7 @@
     ["somme", "Somme d'une colonne"],
     ["total", "Total des colonnes comparées (ventilation par colonnes)"],
     ["valeur", "Valeur la plus récente d'une colonne"],
+    ["pieces", "Nombre de pièces jointes (colonne Pièces jointes)"],
   ];
   const TUILE_VIDE = {
     titre: "Nouvelle tuile",
@@ -144,6 +145,16 @@
     hour: "2-digit",
     minute: "2-digit",
   });
+  // numéros distincts des pièces jointes d'une colonne, sur plusieurs lignes (une mise à jour reprend les pièces précédentes)
+  function numerosPieces(lignes, identifiantColonne) {
+    const numeros = new Set();
+    for (const ligne of lignes) {
+      const valeur = ligne[identifiantColonne];
+      if (Array.isArray(valeur))
+        valeur.slice(valeur[0] === "L" ? 1 : 0).forEach((n) => typeof n === "number" && numeros.add(n));
+    }
+    return [...numeros];
+  }
   function jourISO(valeur, type) {
     if (valeur == null || valeur === "") return "";
     if (typeof valeur === "number")
@@ -300,7 +311,7 @@
       });
       if (["jours", "episodes"].includes(tuile.synthese.mode) && !tuile.date)
         alertes.push(`Tuile « ${tuile.titre} » : le nombre de jours demande une colonne date.`);
-      if (["somme", "valeur"].includes(tuile.synthese.mode) && !tuile.synthese.colonne)
+      if (["somme", "valeur", "pieces"].includes(tuile.synthese.mode) && !tuile.synthese.colonne)
         alertes.push(`Tuile « ${tuile.titre} » : choisissez la colonne de la synthèse.`);
       if (tuile.synthese.mode === "total" && !tuile.ventilationColonnes.length)
         alertes.push(`Tuile « ${tuile.titre} » : le total demande des colonnes à comparer (ventilation par colonnes).`);
@@ -505,6 +516,7 @@
       grand = lignes.length ? `${nombreFr(nombre(synthese.colonne))}${unite}` : "—"; // aucune ligne : pas de donnée, pas zéro
     else if (synthese.mode === "total") grand = lignes.length ? `${nombreFr(total)}${unite}` : "—";
     else if (synthese.mode === "valeur") grand = premiere ? `${valeurDe(synthese.colonne) || "—"}${unite}` : "—";
+    else if (synthese.mode === "pieces") grand = `${numerosPieces(lignes, synthese.colonne).length}${unite}`;
     else grand = `${lignes.length}${unite}`;
     let trous = 0,
       remplis = 0; // légende dont tous les trous sont vides : non affichée (« Thème principal : » seul)
@@ -549,13 +561,24 @@
 
     // couche 3 : détail des lignes
     const limite = Math.max(1, Number(tuile.limite) || 15);
+    // colonne Pièces jointes : « 2 pièces jointes » ; numéros dans « pieces » (position de la cellule → numéros), pour
+    // les vignettes de la fiche
+    const estPieces = (identifiantColonne) =>
+      /^Attachments/.test((lecteur.colonne(tab, identifiantColonne) || {}).type || "");
     const detail = tuile.detail.length
-      ? lignes.slice(0, limite).map((ligne) => ({
-          cellules: tuile.detail.map((identifiantColonne) =>
-            lecteur.texte(tab, identifiantColonne, ligne[identifiantColonne]),
-          ),
-          nouveau: estNouvelle(ligne),
-        }))
+      ? lignes.slice(0, limite).map((ligne) => {
+          const pieces = {};
+          const cellules = tuile.detail.map((identifiantColonne, position) => {
+            if (!estPieces(identifiantColonne))
+              return lecteur.texte(tab, identifiantColonne, ligne[identifiantColonne]);
+            const numeros = numerosPieces([ligne], identifiantColonne);
+            if (numeros.length) pieces[position] = numeros;
+            return numeros.length
+              ? `${numeros.length} pièce${numeros.length > 1 ? "s" : ""} jointe${numeros.length > 1 ? "s" : ""}`
+              : "";
+          });
+          return { cellules, pieces, nouveau: estNouvelle(ligne) };
+        })
       : [];
 
     // couche 4 : date de mise à jour (la plus récente des saisies, sinon des dates)
