@@ -414,7 +414,7 @@
      Un choix renommé depuis l'onglet Formulaires est reporté d'office dans les tableaux de bord. Renommé directement
      dans Grist (ou avant la 2.63.0-alpha.4), il reste cité sous son ancien nom par les conditions, couleurs, ordre des
      colonnes… qui ne comptent alors plus rien : ces intitulés absents des choix de la colonne sont signalés ici et
-     remplacés en un clic, dans tous les tableaux de bord de la table (brouillon et version publiée). */
+     remplacés en un clic, dans tous les réglages de PRISME qui les citent (Socle.reporterIntitule). */
   // brouillon : recopié dans tableauCourant à chaque modification (enregistreurPour), avant même son écriture dans Config
   const configurationCourante = () => tableauCourant.brouillon || tableauCourant.publie || {};
   async function intitulesAbsentsDuTableau() {
@@ -430,7 +430,12 @@
       try {
         choix = (JSON.parse(colonne.widgetOptions || "{}") || {}).choices || [];
       } catch (_) {}
-      const cible = { table, colonne: colonne.colId, qualification: colonne.colId === colonneQualification };
+      const cible = {
+        table,
+        colonne: colonne.colId,
+        libelle: colonne.label,
+        qualification: colonne.colId === colonneQualification,
+      };
       for (const ancien of Socle.intitulesAbsents(config, cible, table, choix))
         resultat.push({ ...cible, label: colonne.label, ancien, choix });
     }
@@ -469,7 +474,7 @@
       return;
     }
     zone.innerHTML = `<strong>Remplacer un intitulé renommé</strong>
-      <p class="aide">Intitulés cités par le tableau de bord mais absents des choix de leur colonne. Choisissez leur nouvel intitulé : conditions, filtres communs, couleurs, ordre des colonnes et regroupements sont mis à jour dans tous les tableaux de bord de la table <b>${esc(table)}</b>, brouillon et version publiée.</p>
+      <p class="aide">Intitulés cités par le tableau de bord mais absents des choix de leur colonne. Choisissez leur nouvel intitulé : il remplace l'ancien dans tous les réglages de PRISME qui le citent pour cette colonne de la table <b>${esc(table)}</b> (tableaux de bord, formulaires publiés, point de situation, extractions, fiche établissement, cartographie, atlas), brouillons et versions publiées.</p>
       ${absents
         .map(
           (a, k) => `<label>« ${esc(a.ancien)} » <span class="aide">(${esc(a.label)})</span> →
@@ -487,25 +492,28 @@
         $("tdb-p-statut").textContent = "Choisissez au moins un nouvel intitulé.";
         return;
       }
-      clearTimeout(minuterie); // le brouillon en attente d'écriture part avec la liste ci-dessous
-      let liste = tableaux.map((tableau) => (tableau.id === tableauCourant.id ? tableauCourant : tableau)),
-        changements = 0;
-      for (const remplacement of remplacements) {
-        const resultat = Socle.renommerValeurDansTableauxDeBord(liste, remplacement);
-        liste = resultat.liste;
-        changements += resultat.changements;
-      }
+      // brouillon en attente d'écriture enregistré d'abord, puis report dans tous les widgets (commun/metier/intitules.js)
+      clearTimeout(minuterie);
+      let changements = 0;
+      const endroits = new Set();
       try {
-        await Socle.ecrireConfig("tableau_de_bord", Socle.valeurTableauxDeBord(liste));
+        await ecrire();
+        for (const remplacement of remplacements) {
+          const resultat = await Socle.reporterIntitule(remplacement, remplacement.ancien, remplacement.nouveau);
+          changements += resultat.changements;
+          resultat.endroits.forEach((endroit) => endroits.add(endroit));
+        }
       } catch (erreur) {
         $("tdb-p-statut").textContent = `Enregistrement refusé : ${erreur.message || erreur}`;
         return;
       }
-      tableaux = liste;
+      const config = await Socle.lireConfig();
+      tableaux = Socle.tableauxDeBord(config.valeurs.tableau_de_bord, general);
+      tableauCourant = tableaux.find((tableau) => tableau.id === tableauCourant.id) || tableaux[0];
       zone.hidden = true;
       monterTableau(tableauCourant.id);
       statut(
-        `${changements} réglage${changements > 1 ? "s" : ""} mis à jour (${remplacements.map((r) => `« ${r.ancien} » → « ${r.nouveau} »`).join(", ")}).`,
+        `${changements} réglage${changements > 1 ? "s" : ""} mis à jour (${remplacements.map((r) => `« ${r.ancien} » → « ${r.nouveau} »`).join(", ")}) : ${[...endroits].join(", ")}.`,
         "ok",
       );
     });

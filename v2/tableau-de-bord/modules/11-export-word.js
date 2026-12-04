@@ -260,14 +260,14 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
 
   // ---- Copie d'un tableau pour collage dans Word (tableau Word natif) ----
   function tableHtml(b) {
-    const t = blockTable(b);
+    const t = tableauDeBord.blockTable(b);
     if (!t) return "";
     const th = (s) =>
       `<th style="border:1px solid #bfbfbf;background:#f2f2f2;padding:3px 6px;text-align:left;font-weight:bold">${tableauDeBord.rich(s)}</th>`;
     const td = (s, i, bold) =>
       `<td style="border:1px solid #bfbfbf;padding:3px 6px;text-align:${i ? "right" : "left"}${bold ? ";font-weight:bold" : ""}">${tableauDeBord.rich(s)}</td>`;
     return `<p style="font-family:Marianne,Arial;font-size:10pt"><b>${tableauDeBord.rich(b.title || tableauDeBord.measureText(b.measure))}</b></p>
-    ${b.hideDesc ? "" : `<p style="font-family:Marianne,Arial;font-size:10pt">${tableauDeBord.rich(blockDesc(b))}</p>`}
+    ${b.hideDesc ? "" : `<p style="font-family:Marianne,Arial;font-size:10pt">${tableauDeBord.rich(tableauDeBord.blockDesc(b))}</p>`}
     <table style="border-collapse:collapse;font-family:Marianne,Arial;font-size:10pt">
     <tr>${t.head.map(th).join("")}</tr>
     ${t.rows.map((r) => `<tr>${r.map((c, i) => td(c, i)).join("")}</tr>`).join("")}
@@ -275,9 +275,9 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
     ${t.hidden ? `<p style="font-family:Marianne,Arial;font-size:10pt">${t.hidden} autre(s) ligne(s) non reprise(s).</p>` : ""}`;
   }
   async function copyForWord(b, btn) {
-    const html = tableHtml(b),
+    const html = tableauDeBord.tableHtml(b),
       text = (() => {
-        const t = blockTable(b);
+        const t = tableauDeBord.blockTable(b);
         return t ? [t.head, ...t.rows, t.total].map((r) => r.map(tableauDeBord.plain).join("\t")).join("\n") : "";
       })();
     let ok = false;
@@ -828,7 +828,7 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
       const cp = tableauDeBord.cardParts(b, base);
       return `<w:tc><w:tcPr><w:tcW w:w="${cw}" w:type="dxa"/><w:tcBorders>${border}</w:tcBorders></w:tcPr>
       ${para(b.title || tableauDeBord.measureText(b.measure), { bold: true, size: 20 })}
-      ${b.hideDesc ? "" : para(blockDesc(b), { size: 20 })}
+      ${b.hideDesc ? "" : para(tableauDeBord.blockDesc(b), { size: 20 })}
       ${para(main, { bold: true, size: 40, before: 80, after: sub || cp.sub ? 20 : 40 })}
       ${sub ? para(sub, { size: 20 }) : ""}${cp.sub ? para(cp.sub.text, { size: 20 }) : ""}
       ${cp.prev || cp.ref ? wCardFoot(cp, cw - 340) + `<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:rPr><w:sz w:val="4"/></w:rPr></w:pPr></w:p>` : ""}</w:tc>`;
@@ -898,7 +898,7 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
                 withDesc
                   .map(
                     ([b]) =>
-                      `${tableauDeBord.plain(b.title || tableauDeBord.measureText(b.measure))} : ${tableauDeBord.plain(blockDesc(b))}`,
+                      `${tableauDeBord.plain(b.title || tableauDeBord.measureText(b.measure))} : ${tableauDeBord.plain(tableauDeBord.blockDesc(b))}`,
                   )
                   .join(" — "),
                 { size: 20, before: 60, after: 240 },
@@ -911,8 +911,8 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
         body.push(
           wP(b.title || tableauDeBord.measureText(b.measure), { bold: true, size: 20, before: 240, keep: true }),
         );
-        if (!b.hideDesc) body.push(wP(blockDesc(b), { size: 20, keep: true }));
-        const t = blockTable(b);
+        if (!b.hideDesc) body.push(wP(tableauDeBord.blockDesc(b), { size: 20, keep: true }));
+        const t = tableauDeBord.blockTable(b);
         if (!t || t.empty) {
           body.push(wP("Aucune donnée pour ces conditions.", { size: 20 }));
           continue;

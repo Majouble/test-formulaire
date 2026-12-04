@@ -37,7 +37,7 @@ v2/                      développement (prod/ = copie figée, voir « Mise en p
 ├── commun/outils.js     petits outils communs, chargés en premier par chaque page : esc (texte → HTML sûr), $ (élément par identifiant), stockage (préférences du navigateur)
 ├── commun/donnees.js    accès au document : toutes les lectures (Donnees.lire) et écritures (Donnees.ecrire) passent par là ; cache de l'administration, écouteurs d'écriture, compteurs de lectures
 ├── commun/socle.js      contrat entre le document et les widgets : noms des tables, colonnes attendues et leur association aux colonnes du document, champs suivis (EN, ESR), lecture et écriture de Config
-├── commun/metier/       règles métier partagées par plusieurs widgets, ajoutées à window.Socle : etablissements.js (sections SEGPA…, régions académiques), planning.js, validation.js, veille.js, campagnes.js, tableaux-de-bord.js, point-de-situation.js
+├── commun/metier/       règles métier partagées par plusieurs widgets, ajoutées à window.Socle : etablissements.js (sections SEGPA…, régions académiques), planning.js, validation.js, veille.js, campagnes.js, tableaux-de-bord.js, point-de-situation.js, intitules.js (intitulés de choix cités par les réglages de tous les widgets : report d'un renommage, intitulés périmés)
 ├── commun/theme.js      thème clair ou sombre de tous les widgets (data-theme sur <html>)
 ├── commun/marque.js     logo PRISME en haut à gauche de tous les widgets (variantes bloc, compact, spectre, centre)
 ├── commun/geo-fond.js   données du fond de carte : départements et académies (Lambert-93, encarts)

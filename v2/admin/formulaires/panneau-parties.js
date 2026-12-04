@@ -168,7 +168,7 @@ function panneauCommun(colId) {
   panneau.innerHTML = `<h2>${esc(colonne ? colonne.libelle : colId)}</h2><p class="sous">Champ commun du questionnaire établissement · colonne ${esc(colId)}</p><p class="note">${esc(textes[colId] || "")}</p>
   ${
     colId === "Qualification" && colonne
-      ? `<div class="groupe"><div class="t">Choix proposés</div><div id="pa-choix"></div><button type="button" class="ajout-lien" id="pa-ajout-choix">+ Ajouter un choix</button></div>
+      ? `<div class="groupe"><div class="t">Choix proposés</div><div id="pa-choix"></div><button type="button" class="ajout-lien" id="pa-ajout-choix">+ Ajouter un choix</button><div id="pa-perimes" class="perimes" hidden></div></div>
     <div class="groupe"><div class="t">Couleur du formulaire</div><label class="interrupteur">Colorer le formulaire selon la qualification <input type="checkbox" id="pq-couleur"${/\[\s*couleurs?\b/i.test(colonne.description) ? " checked" : ""}></label>
     <p class="note" style="margin:0">Enregistré tout de suite dans la colonne (repère [couleur]). Donnez une couleur à chaque choix ci-dessus (carré de couleur).</p></div>`
       : ""
