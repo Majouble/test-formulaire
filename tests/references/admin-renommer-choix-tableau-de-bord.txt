@@ -1,0 +1,12 @@
+CHOIX AVANT : Fermeture | Perturbation | RAS
+MESSAGE : « Fermeture » renommé « Fermeture totale » ; tableau de bord mis à jour (12 réglages, brouillon et version publiée) : Tableau de bord.
+RÉPONSES : Fermeture totale, Perturbation
+BROUILLON : filtre ne Fermeture totale ; b1: Qualification eq Fermeture totale ; b2: Qualification in Fermeture totale ; Perturbation ; b3: - | ordre Perturbation,Fermeture totale | couleurs Fermeture totale ; b4: Qualification eq Fermeture totale ; b5: Nature eq Fermeture
+PUBLIÉ    : filtre ne Fermeture totale ; b1: Qualification eq Fermeture totale ; b2: Qualification in Fermeture totale ; Perturbation ; b3: - | ordre Perturbation,Fermeture totale | couleurs Fermeture totale ; b4: Qualification eq Fermeture totale ; b5: Nature eq Fermeture
+PUBLIÉ LE inchangé : true
+ALERTE : ⚠ Ce tableau de bord cite des intitulés qui ne sont plus des choix de leur colonne (renommés ?), ses blocs ne les comptent donc plus : « Fermeture » (Nature), « Perturbation » (Qualification). Remplacer…
+PANNEAU : Remplacer un intitulé renommé | Intitulés cités par le tableau de bord mais absents des choix de leur colonne. Choisissez leur nouvel intitulé : conditions, filtres communs, couleurs, ordre des colonnes et regroupements sont mis à jour dans tous les tableaux de bord de la table Reponses, brouillon et version publiée. | « Fermeture » (Nature) → | laisser tel quel | Nouveau signalement | Mise à jour | « Perturbation » (Qualification) → | laisser tel quel | Fermeture totale | Perturbation forte | RAS | Remplacer | Annuler
+STATUT : 4 réglages mis à jour (« Perturbation » → « Perturbation forte »).
+BROUILLON : filtre ne Fermeture totale ; b1: Qualification eq Fermeture totale ; b2: Qualification in Fermeture totale ; Perturbation forte ; b3: - | ordre Perturbation forte,Fermeture totale | couleurs Fermeture totale ; b4: Qualification eq Fermeture totale ; b5: Nature eq Fermeture
+PUBLIÉ    : filtre ne Fermeture totale ; b1: Qualification eq Fermeture totale ; b2: Qualification in Fermeture totale ; Perturbation forte ; b3: - | ordre Perturbation forte,Fermeture totale | couleurs Fermeture totale ; b4: Qualification eq Fermeture totale ; b5: Nature eq Fermeture
+ALERTE APRÈS : ⚠ Ce tableau de bord cite des intitulés qui ne sont plus des choix de leur colonne (renommés ?), ses blocs ne les comptent donc plus : « Fermeture » (Nature). Remplacer…

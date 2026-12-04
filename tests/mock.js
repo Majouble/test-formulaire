@@ -19,6 +19,9 @@ const actions = {
   AddColumn:(tid,colId,info)=>{ if(!T.tableId.includes(tid)) throw new Error('no table '+tid); if(info&&Array.isArray(info.recalcDeps)) throw new Error('[Sandbox] AssertionError '); addCol(tid,colId,info); },
   RemoveColumn:(tid,colId)=>{ const r=tref(tid); const i=C.id.findIndex((_,k)=>C.parentId[k]===r&&C.colId[k]===colId); if(i<0) throw new Error('no col'); for(const k of Object.keys(C)) C[k].splice(i,1); },
   ModifyColumn:(tid,colId,info)=>{ if(info&&Array.isArray(info.recalcDeps)) throw new Error('[Sandbox] AssertionError '); const r=tref(tid); const i=C.id.findIndex((_,k)=>C.parentId[k]===r&&C.colId[k]===colId); if(i<0) throw new Error('no col '+colId); for(const [k,v] of Object.entries(info)) { if (k==='untieColIdFromLabel') continue; if(!C[k]) C[k]=C.id.map(()=>''); C[k][i]=v; } },
+  // RenameChoices de Grist : les cellules (Choice ou ChoiceList) qui portent l'ancien choix prennent le nouveau
+  RenameChoices:(tid,colId,renames)=>{ const t=data[tid]; if(!t) throw new Error('no table '+tid); const col=t[colId]||[];
+    col.forEach((v,k)=>{ if(Array.isArray(v)&&v[0]==='L') col[k]=v.map((x,j)=>j&&renames[x]!==undefined?renames[x]:x); else if(renames[v]!==undefined) col[k]=renames[v]; }); },
   // comme Grist : pas de valeur écrite dans une colonne formule (variable FORMULES_STRICTES pour les essais qui le vérifient)
   _verifFormules:(tid,f)=>{ if(!window.__FORMULES_STRICTES__) return; const r=tref(tid); for(const k of Object.keys(f)){ const i=C.id.findIndex((_,j)=>C.parentId[j]===r&&C.colId[j]===k); if(i>=0&&C.isFormula[i]&&C.formula[i]) throw new Error(`[Sandbox] ValueError Can't save value to formula column ${k}`); } },
   AddRecord:(tid,_,f)=>{ actions._verifFormules(tid,f); const t=data[tid]; if(!t) throw new Error('no table '+tid); const id=(t.id.length?Math.max(...t.id):0)+1; t.id.push(id); for(const [k,v] of Object.entries(f)){ (t[k]=t[k]||[])[t.id.length-1]=v; } return id; },

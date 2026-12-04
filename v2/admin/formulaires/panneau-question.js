@@ -8,13 +8,14 @@
    demarrage.js branche les événements et publie l'onglet. */
 /* Définit, Utilise : calculés d'après le code (outils de relecture), à refaire après une modification.
    Définit : formulePiecesJointes, majCopieLiens, adapterPiecesJointes, dessinerPanneau, brancherEvenementsPanneau,
-       dessinerPanneauBase, dessinerChoix, texteSur, modifierOptions, renommerChoix, changerTypeNombre,
+       dessinerPanneauBase, dessinerChoix, texteSur, modifierOptions, renommerChoix, reporterDansTableauxDeBord,
+       changerTypeNombre,
        dessinerCondition, dessinerCouleur.
    Utilise :
      fondations : $, COULEURS, copie, esc, etatFormulaires, message, normaliser, typeBase,
      donnees : actions, colonnesDe, creerColonne, lireMeta, modifierLigneFormulaire,
      formulaire-courant : blocDe, blocs, colonneDeRef, libelleQuestion, partieDe, sauver,
-     colonnes-roles : groupeColonnesHtml, lierRoles, metaCourante,
+     colonnes-roles : groupeColonnesHtml, lierRoles, metaCourante, rolesEffectifs,
      apercu : choisir, deplacer, dessinerApercu, retirerBloc, typeAffiche,
      mode-test : dessinerPanneauTest,
      panneau-parties : compterReponses, majBloc, optionsParties, panneauCommun, panneauDecor, panneauPartie,
@@ -220,7 +221,7 @@ function dessinerPanneauBase() {
   ${
     choixPossibles
       ? `<div class="groupe"><div class="t">Choix proposés</div><div id="pa-choix"></div><button type="button" class="ajout-lien" id="pa-ajout-choix">+ Ajouter un choix</button>
-    <p class="note" style="margin:6px 0 0">Les choix et leurs couleurs sont enregistrés tout de suite dans la colonne Grist. Renommer un choix met à jour les réponses déjà saisies.</p></div>`
+    <p class="note" style="margin:6px 0 0">Les choix et leurs couleurs sont enregistrés tout de suite dans la colonne Grist. Renommer un choix met à jour les réponses déjà saisies et les tableaux de bord qui le citent.</p></div>`
       : ""
   }
   ${
@@ -482,12 +483,45 @@ async function renommerChoix(bloc, ancien, nouveau) {
         condition.valeurs = (condition.valeurs || []).map((valeur) => (valeur === ancien ? nouveau : valeur));
     }
     sauver();
+    const compteRendu = await reporterDansTableauxDeBord(colonne.colId, ancien, nouveau);
     await lireMeta();
     etatFormulaires.meta = metaCourante();
     dessinerApercu();
     dessinerPanneau();
+    if (compteRendu) message(compteRendu.texte, compteRendu.type);
   } catch (erreur) {
     message(`Renommage refusé : ${erreur.message || erreur}`, "err");
+  }
+}
+// Choix renommé : les tableaux de bord qui citaient l'ancien intitulé (conditions, filtres, couleurs, ordre…) suivent,
+// brouillon et version publiée, puisque les réponses déjà saisies portent désormais le nouvel intitulé.
+// Renvoie le compte rendu à afficher ({ texte, type }), ou null si aucun tableau de bord ne citait ce choix.
+async function reporterDansTableauxDeBord(colId, ancien, nouveau) {
+  try {
+    const config = await Socle.lireConfig();
+    if (!config || !config.valeurs.tableau_de_bord) return null;
+    const resultat = Socle.renommerValeurDansTableauxDeBord(
+      Socle.tableauxDeBord(config.valeurs.tableau_de_bord, Socle.general(config)),
+      {
+        table: etatFormulaires.courant.table,
+        colonne: colId,
+        ancien,
+        nouveau,
+        qualification: colId === (rolesEffectifs().Qualification || "Qualification"),
+      },
+    );
+    if (!resultat.changements) return null;
+    await Socle.ecrireConfig("tableau_de_bord", Socle.valeurTableauxDeBord(resultat.liste));
+    if (window.OngletTableauDeBord && window.OngletTableauDeBord.relire) window.OngletTableauDeBord.relire();
+    return {
+      texte: `« ${ancien} » renommé « ${nouveau} » ; tableau de bord mis à jour (${resultat.changements} réglage${resultat.changements > 1 ? "s" : ""}, brouillon et version publiée) : ${resultat.noms.join(", ")}.`,
+      type: "ok",
+    };
+  } catch (erreur) {
+    return {
+      texte: `Choix renommé, mais les tableaux de bord n'ont pas pu être mis à jour (${erreur.message || erreur}) : corrigez leurs conditions à la main.`,
+      type: "err",
+    };
   }
 }
 async function changerTypeNombre(bloc, type) {
