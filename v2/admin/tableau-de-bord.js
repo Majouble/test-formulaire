@@ -317,10 +317,12 @@
             <button role="menuitem" data-module="sauvegarder">Sauvegarder (fichier .json)</button>
             <button role="menuitem" data-module="restaurer">Restaurer un fichier…</button>
             <button role="menuitem" data-module="recuperer">Récupérer d'un autre widget (v1)…</button>
+            <button role="menuitem" id="tdb-intitules">Remplacer un intitulé renommé…</button>
           </div></span></div>
       <div id="tdb-panneau" class="tdb-panneau" hidden></div>
       <p class="tdb-aide" id="tdb-aide"></p>
       <p class="tdb-aide" id="tdb-etab" hidden></p>
+      <p class="tdb-aide" id="tdb-intitules-alerte" hidden></p>
       <div id="tdb-zone"></div>`;
     proposerColonnesEtab(config);
     try {
@@ -355,13 +357,14 @@
       const bouton = evenement.target.closest("button");
       if (!bouton) return;
       if (bouton.dataset.module && module) module.action(bouton.dataset.module);
-      if (bouton.dataset.module || bouton.id === "tdb-nouveau" || bouton.id === "tdb-gerer") fermerMenu();
+      if (bouton.dataset.module || ["tdb-nouveau", "tdb-gerer", "tdb-intitules"].includes(bouton.id)) fermerMenu();
     });
     document.addEventListener("click", (evenement) => {
       if (!evenement.target.closest(".tdb-menu-ancre")) fermerMenu();
     });
     $("tdb-nouveau").addEventListener("click", () => panneau("nouveau"));
     $("tdb-gerer").addEventListener("click", () => panneau("gerer"));
+    $("tdb-intitules").addEventListener("click", () => panneauIntitules());
     monterTableau(tableaux[0].id);
   }
   function fermerMenu() {
@@ -403,6 +406,108 @@
       },
       configuration: () => tableauCourant.brouillon || tableauCourant.publie || null,
       enregistrer: enregistreurPour(tableauCourant.id),
+    });
+    signalerIntitulesAbsents();
+  }
+
+  /* ---------- Intitulés renommés ----------
+     Un choix renommé depuis l'onglet Formulaires est reporté d'office dans les tableaux de bord. Renommé directement
+     dans Grist (ou avant la 2.63.0-alpha.4), il reste cité sous son ancien nom par les conditions, couleurs, ordre des
+     colonnes… qui ne comptent alors plus rien : ces intitulés absents des choix de la colonne sont signalés ici et
+     remplacés en un clic, dans tous les tableaux de bord de la table (brouillon et version publiée). */
+  // brouillon : recopié dans tableauCourant à chaque modification (enregistreurPour), avant même son écriture dans Config
+  const configurationCourante = () => tableauCourant.brouillon || tableauCourant.publie || {};
+  async function intitulesAbsentsDuTableau() {
+    const meta = await Socle.lireMeta(),
+      colonnes = Object.values((meta[table] || {}).colonnes || {}).filter((colonne) =>
+        /^Choice(List)?$/.test(colonne.type),
+      ),
+      config = configurationCourante(),
+      colonneQualification = (config.episodes && config.episodes.qualif) || "Qualification";
+    const resultat = [];
+    for (const colonne of colonnes) {
+      let choix = [];
+      try {
+        choix = (JSON.parse(colonne.widgetOptions || "{}") || {}).choices || [];
+      } catch (_) {}
+      const cible = { table, colonne: colonne.colId, qualification: colonne.colId === colonneQualification };
+      for (const ancien of Socle.intitulesAbsents(config, cible, table, choix))
+        resultat.push({ ...cible, label: colonne.label, ancien, choix });
+    }
+    return resultat;
+  }
+  async function signalerIntitulesAbsents() {
+    const paragraphe = $("tdb-intitules-alerte"),
+      monte = tableauCourant.id;
+    paragraphe.hidden = true;
+    let absents = [];
+    try {
+      absents = await intitulesAbsentsDuTableau();
+    } catch (_) {
+      return;
+    }
+    if (tableauCourant.id !== monte || !absents.length) return;
+    paragraphe.innerHTML = `⚠ Ce tableau de bord cite des intitulés qui ne sont plus des choix de leur colonne (renommés ?), ses blocs ne les comptent donc plus : ${absents.map((a) => `« ${esc(a.ancien)} » (${esc(a.label)})`).join(", ")}. <button class="secondaire" id="tdb-intitules-ouvrir">Remplacer…</button>`;
+    paragraphe.hidden = false;
+    $("tdb-intitules-ouvrir").addEventListener("click", () => panneauIntitules());
+  }
+  async function panneauIntitules() {
+    const zone = $("tdb-panneau");
+    let absents;
+    try {
+      absents = await intitulesAbsentsDuTableau();
+    } catch (erreur) {
+      statut(`Lecture des colonnes impossible : ${erreur.message || erreur}`, "err");
+      return;
+    }
+    zone.hidden = false;
+    if (!absents.length) {
+      zone.innerHTML = `<strong>Remplacer un intitulé renommé</strong>
+        <p class="aide">Tous les intitulés cités par « ${esc(tableauCourant.nom)} » (conditions, filtres communs, couleurs, ordre des colonnes…) sont des choix actuels de leur colonne : rien à remplacer.</p>
+        <button class="secondaire" id="tdb-p-annuler">Fermer</button>`;
+      $("tdb-p-annuler").addEventListener("click", () => (zone.hidden = true));
+      return;
+    }
+    zone.innerHTML = `<strong>Remplacer un intitulé renommé</strong>
+      <p class="aide">Intitulés cités par le tableau de bord mais absents des choix de leur colonne. Choisissez leur nouvel intitulé : conditions, filtres communs, couleurs, ordre des colonnes et regroupements sont mis à jour dans tous les tableaux de bord de la table <b>${esc(table)}</b>, brouillon et version publiée.</p>
+      ${absents
+        .map(
+          (a, k) => `<label>« ${esc(a.ancien)} » <span class="aide">(${esc(a.label)})</span> →
+            <select data-intitule="${k}"><option value="">laisser tel quel</option>${a.choix.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select></label>`,
+        )
+        .join("")}
+      <button class="primaire" id="tdb-p-ok">Remplacer</button><button class="secondaire" id="tdb-p-annuler">Annuler</button>
+      <span class="statut" id="tdb-p-statut"></span>`;
+    $("tdb-p-annuler").addEventListener("click", () => (zone.hidden = true));
+    $("tdb-p-ok").addEventListener("click", async () => {
+      const remplacements = absents
+        .map((a, k) => ({ ...a, nouveau: zone.querySelector(`[data-intitule="${k}"]`).value }))
+        .filter((a) => a.nouveau);
+      if (!remplacements.length) {
+        $("tdb-p-statut").textContent = "Choisissez au moins un nouvel intitulé.";
+        return;
+      }
+      clearTimeout(minuterie); // le brouillon en attente d'écriture part avec la liste ci-dessous
+      let liste = tableaux.map((tableau) => (tableau.id === tableauCourant.id ? tableauCourant : tableau)),
+        changements = 0;
+      for (const remplacement of remplacements) {
+        const resultat = Socle.renommerValeurDansTableauxDeBord(liste, remplacement);
+        liste = resultat.liste;
+        changements += resultat.changements;
+      }
+      try {
+        await Socle.ecrireConfig("tableau_de_bord", Socle.valeurTableauxDeBord(liste));
+      } catch (erreur) {
+        $("tdb-p-statut").textContent = `Enregistrement refusé : ${erreur.message || erreur}`;
+        return;
+      }
+      tableaux = liste;
+      zone.hidden = true;
+      monterTableau(tableauCourant.id);
+      statut(
+        `${changements} réglage${changements > 1 ? "s" : ""} mis à jour (${remplacements.map((r) => `« ${r.ancien} » → « ${r.nouveau} »`).join(", ")}).`,
+        "ok",
+      );
     });
   }
   // Panneau : nouveau tableau de bord, ou renommer / changer de table / supprimer
@@ -551,5 +656,12 @@
       paragraphe.hidden = true;
     }
   }
-  window.OngletTableauDeBord = { afficher };
+  // Config modifiée ailleurs (choix renommé dans l'onglet Formulaires) : le tableau monté et son brouillon en mémoire
+  // seraient périmés ; il sera relu de Config au prochain affichage de l'onglet
+  function relire() {
+    clearTimeout(minuterie);
+    module = null;
+    recharger = null;
+  }
+  window.OngletTableauDeBord = { afficher, relire };
 })();

@@ -1,0 +1,6 @@
+ÉCRAN (tiles) : Signalements = 18 ; Fermetures = 9 ; Encore touchés = 2 ; Épisodes de fermeture = 2 ; Établissements du référentiel = 3
+WORD  (tiles) : Signalements = 18 ; Fermetures = 9 ; Encore touchés = 2 ; Épisodes de fermeture = 2 ; Établissements du référentiel = 3
+IDENTIQUES (tiles) : true
+ÉCRAN (table) : Signalements = 18 ; Fermetures = 9 ; Encore touchés = 2 ; Épisodes de fermeture = 2 ; Établissements du référentiel = 3
+WORD  (table) : Signalements = 18 ; Fermetures = 9 ; Encore touchés = 2 ; Épisodes de fermeture = 2 ; Établissements du référentiel = 3
+IDENTIQUES (table) : true

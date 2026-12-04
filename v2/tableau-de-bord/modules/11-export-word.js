@@ -251,7 +251,7 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
     return tileValueBase(b) + (extra.length ? " — " + extra.join(" ; ") : "");
   }
   function tileValueBase(b) {
-    const t = tileNumbers(b);
+    const t = tableauDeBord.tileNumbers(b);
     if (!(b.showShare || tableauDeBord.isCover(b)) || isNaN(t.share)) return tableauDeBord.fmtNum(t.v);
     return b.shareMain
       ? `${tableauDeBord.fmtNum(t.share)} % (${tableauDeBord.fmtNum(t.v)} sur ${tableauDeBord.fmtNum(t.all)})`
@@ -813,7 +813,8 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
     const cellIn = (b) => {
       if (!b)
         return `<w:tc><w:tcPr><w:tcW w:w="${cw}" w:type="dxa"/><w:tcBorders>${none}</w:tcBorders></w:tcPr><w:p/></w:tc>`;
-      const t = tileNumbers(b, base),
+      // tableauDeBord.tileNumbers (module 14) : lignes de la source du bloc, et non celles de la table du widget (base)
+      const t = tableauDeBord.tileNumbers(b, base),
         hasShare = (b.showShare || tableauDeBord.isCover(b)) && !isNaN(t.share),
         unit = shareUnit(b);
       const main = hasShare && b.shareMain ? `${tableauDeBord.fmtNum(t.share)} %` : tableauDeBord.fmtNum(t.v);
@@ -886,7 +887,7 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
           body.push(
             wTable(
               ["Indicateur", "Valeur"],
-              tiles.map(([b]) => [b.title || tableauDeBord.measureText(b.measure), tileValue(b)]),
+              tiles.map(([b]) => [b.title || tableauDeBord.measureText(b.measure), tableauDeBord.tileValue(b)]),
               null,
             ),
           );
