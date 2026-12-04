@@ -2753,3 +2753,18 @@
   --maj-clair: #2a1a10;
   --maj-encre: #f8c3a6;
 }
+/* intitulés encore cités par des réglages mais absents des choix (commun/metier/intitules.js) */
+#formulaires .perimes {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--vigil);
+  background: var(--vigil-bg);
+}
+#formulaires .perimes .perime + .perime {
+  margin-top: 8px;
+}
+#formulaires .perimes select {
+  width: auto;
+  margin: 4px 4px 0 0;
+}

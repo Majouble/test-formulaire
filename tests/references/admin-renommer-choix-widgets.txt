@@ -1,0 +1,35 @@
+MESSAGE : « Fermeture » renommé « Fermeture totale » ; 40 réglages mis à jour : formulaire « Signalements », formulaire « Signalements bis », tableau de bord, point de situation, modèles d'extraction, profils d'atlas, page « Extractions » (extractions), page « Fiche » (fiche établissement), page « Carte » (cartographie), fiche du partenaire « DSDEN 91 », modèles communs de la fiche établissement.
+RÉPONSES : Fermeture totale, Perturbation
+APRÈS « Fermeture » → « Fermeture totale » :
+  FORMULAIRE COURANT : brouillon Fermeture totale | publié Fermeture totale
+  FORMULAIRE BIS (publié) : Fermeture totale|RAS
+  TABLEAU DE BORD (brouillon) : Fermeture totale ; Fermeture totale ; Fermeture totale ; Perturbation ; Perturbation/Fermeture totale Fermeture totale ; Fermeture totale ; Fermeture
+  TABLEAU DE BORD (publié) : Fermeture totale ; Fermeture totale ; Fermeture totale ; Perturbation ; Perturbation/Fermeture totale Fermeture totale ; Fermeture totale ; Fermeture
+  POINT DE SITUATION : Qualification = Fermeture totale et Nature != Mise à jour || Qualification contient Fermeture totale ou Qualification = « Perturbation » | tri Fermeture totale/Perturbation
+  EXTRACTIONS (document) : exclure RAS | gravité Fermeture totale/Perturbation/RAS | retenues Fermeture totale | filtre Fermeture totale ; Perturbation | modèle ESR Fermeture/Perturbation/RAS
+  EXTRACTIONS (page) : gravité Fermeture totale/Perturbation/RAS | filtre Fermeture totale ; Perturbation
+  FICHE (page) : tuile Fermeture totale ; Perturbation | ignorer RAS ; Fermeture totale | autre table Fermeture | rapides Fermeture totale/RAS | avancés Fermeture totale/Fermeture
+  FICHE (partenaire) : tuile Fermeture totale ; Perturbation | ignorer RAS ; Fermeture totale | autre table Fermeture | rapides Fermeture totale/RAS | avancés Fermeture totale/Fermeture | modèle Fermeture totale/RAS
+  FICHE (modèles communs) : rapides Fermeture totale/RAS | avancés Fermeture totale/Fermeture
+  CARTOGRAPHIE (page) : Qualification Fermeture totale/RAS | Nature Fermeture
+  ATLAS : exclues RAS | retenues Fermeture totale
+SOUS LES CHOIX : Intitulés à remplacer | Ces intitulés sont encore cités par des réglages, mais ne sont plus des choix de la colonne : ce qu'ils filtrent ne compte plus rien. | « Perturbation » (tableau de bord, point de situation, modèles d'extraction, page « Extractions » (extractions), page « Fiche » (fiche établissement), fiche du partenaire « DSDEN 91 ») | remplacer par | choisir… | Fermeture totale | Perturbation forte | RAS | Remplacer
+MESSAGE : « Perturbation » renommé « Perturbation forte » ; 14 réglages mis à jour : tableau de bord, point de situation, modèles d'extraction, page « Extractions » (extractions), page « Fiche » (fiche établissement), fiche du partenaire « DSDEN 91 ».
+APRÈS « Perturbation » → « Perturbation forte » :
+  FORMULAIRE COURANT : brouillon Fermeture totale | publié Fermeture totale
+  FORMULAIRE BIS (publié) : Fermeture totale|RAS
+  TABLEAU DE BORD (brouillon) : Fermeture totale ; Fermeture totale ; Fermeture totale ; Perturbation forte ; Perturbation forte/Fermeture totale Fermeture totale ; Fermeture totale ; Fermeture
+  TABLEAU DE BORD (publié) : Fermeture totale ; Fermeture totale ; Fermeture totale ; Perturbation forte ; Perturbation forte/Fermeture totale Fermeture totale ; Fermeture totale ; Fermeture
+  POINT DE SITUATION : Qualification = Fermeture totale et Nature != Mise à jour || Qualification contient Fermeture totale ou Qualification = « Perturbation forte » | tri Fermeture totale/Perturbation forte
+  EXTRACTIONS (document) : exclure RAS | gravité Fermeture totale/Perturbation forte/RAS | retenues Fermeture totale | filtre Fermeture totale ; Perturbation forte | modèle ESR Fermeture/Perturbation/RAS
+  EXTRACTIONS (page) : gravité Fermeture totale/Perturbation forte/RAS | filtre Fermeture totale ; Perturbation forte
+  FICHE (page) : tuile Fermeture totale ; Perturbation forte | ignorer RAS ; Fermeture totale | autre table Fermeture | rapides Fermeture totale/RAS | avancés Fermeture totale/Fermeture
+  FICHE (partenaire) : tuile Fermeture totale ; Perturbation forte | ignorer RAS ; Fermeture totale | autre table Fermeture | rapides Fermeture totale/RAS | avancés Fermeture totale/Fermeture | modèle Fermeture totale/RAS
+  FICHE (modèles communs) : rapides Fermeture totale/RAS | avancés Fermeture totale/Fermeture
+  CARTOGRAPHIE (page) : Qualification Fermeture totale/RAS | Nature Fermeture
+  ATLAS : exclues RAS | retenues Fermeture totale
+SOUS LES CHOIX ENSUITE : (rien)
+ALERTE TABLEAU DE BORD : ⚠ Ce tableau de bord cite des intitulés qui ne sont plus des choix de leur colonne (renommés ?), ses blocs ne les comptent donc plus : « Fermeture » (Nature). Remplacer…
+STATUT : 3 réglages mis à jour (« Fermeture » → « Mise à jour ») : tableau de bord, page « Carte » (cartographie).
+CARTOGRAPHIE, Nature : Mise à jour
+ALERTE ENSUITE : (masquée)

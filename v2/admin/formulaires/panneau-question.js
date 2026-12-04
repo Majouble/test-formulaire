@@ -8,12 +8,12 @@
    demarrage.js branche les événements et publie l'onglet. */
 /* Définit, Utilise : calculés d'après le code (outils de relecture), à refaire après une modification.
    Définit : formulePiecesJointes, majCopieLiens, adapterPiecesJointes, dessinerPanneau, brancherEvenementsPanneau,
-       dessinerPanneauBase, dessinerChoix, texteSur, modifierOptions, renommerChoix, reporterDansTableauxDeBord,
-       changerTypeNombre,
+       dessinerPanneauBase, dessinerChoix, texteSur, modifierOptions, renommerChoix, cibleDe, reporterAilleurs,
+       dessinerPerimes, changerTypeNombre,
        dessinerCondition, dessinerCouleur.
    Utilise :
-     fondations : $, COULEURS, copie, esc, etatFormulaires, message, normaliser, typeBase,
-     donnees : actions, colonnesDe, creerColonne, lireMeta, modifierLigneFormulaire,
+     fondations : $, COULEURS, copie, esc, etatFormulaires, maintenant, message, normaliser, typeBase,
+     donnees : actions, colonnesDe, creerColonne, lireFormulaires, lireMeta, modifierLigneFormulaire,
      formulaire-courant : blocDe, blocs, colonneDeRef, libelleQuestion, partieDe, sauver,
      colonnes-roles : groupeColonnesHtml, lierRoles, metaCourante, rolesEffectifs,
      apercu : choisir, deplacer, dessinerApercu, retirerBloc, typeAffiche,
@@ -220,8 +220,8 @@ function dessinerPanneauBase() {
   </div>
   ${
     choixPossibles
-      ? `<div class="groupe"><div class="t">Choix proposés</div><div id="pa-choix"></div><button type="button" class="ajout-lien" id="pa-ajout-choix">+ Ajouter un choix</button>
-    <p class="note" style="margin:6px 0 0">Les choix et leurs couleurs sont enregistrés tout de suite dans la colonne Grist. Renommer un choix met à jour les réponses déjà saisies et les tableaux de bord qui le citent.</p></div>`
+      ? `<div class="groupe"><div class="t">Choix proposés</div><div id="pa-choix"></div><button type="button" class="ajout-lien" id="pa-ajout-choix">+ Ajouter un choix</button><div id="pa-perimes" class="perimes" hidden></div>
+    <p class="note" style="margin:6px 0 0">Les choix et leurs couleurs sont enregistrés tout de suite dans la colonne Grist. Renommer un choix met à jour les réponses déjà saisies et les réglages des widgets qui le citent (formulaires publiés, tableaux de bord, point de situation, extractions…).</p></div>`
       : ""
   }
   ${
@@ -371,6 +371,7 @@ function dessinerChoix(bloc) {
     <button type="button" class="icone" data-ch="suppr" aria-label="Supprimer le choix ${esc(texteChoix)}">✕</button></div>`;
       })
       .join("") || `<p class="note">Aucun choix.</p>`;
+  dessinerPerimes(bloc);
   $("pa-choix")
     .querySelectorAll(".choix-edit")
     .forEach((blocChoix) => {
@@ -482,8 +483,19 @@ async function renommerChoix(bloc, ancien, nouveau) {
       if (condition && colonneDeRef(condition.ref) === colonne)
         condition.valeurs = (condition.valeurs || []).map((valeur) => (valeur === ancien ? nouveau : valeur));
     }
+    // brouillon écrit tout de suite (sans attendre sauver) : le report ci-dessous relit les formulaires dans Grist
+    clearTimeout(etatFormulaires.minuterie);
+    await etatFormulaires.enregistrementEnCours;
+    await actions([
+      [
+        "UpdateRecord",
+        etatFormulaires.tableFormulaires,
+        etatFormulaires.courant.id,
+        { Brouillon: JSON.stringify(etatFormulaires.courant.conf), Modifie_le: maintenant() },
+      ],
+    ]);
+    const compteRendu = await reporterAilleurs(colonne, ancien, nouveau);
     sauver();
-    const compteRendu = await reporterDansTableauxDeBord(colonne.colId, ancien, nouveau);
     await lireMeta();
     etatFormulaires.meta = metaCourante();
     dessinerApercu();
@@ -493,36 +505,78 @@ async function renommerChoix(bloc, ancien, nouveau) {
     message(`Renommage refusé : ${erreur.message || erreur}`, "err");
   }
 }
-// Choix renommé : les tableaux de bord qui citaient l'ancien intitulé (conditions, filtres, couleurs, ordre…) suivent,
-// brouillon et version publiée, puisque les réponses déjà saisies portent désormais le nouvel intitulé.
-// Renvoie le compte rendu à afficher ({ texte, type }), ou null si aucun tableau de bord ne citait ce choix.
-async function reporterDansTableauxDeBord(colId, ancien, nouveau) {
+// Choix renommé : les réglages des widgets qui citaient l'ancien intitulé suivent (autres formulaires de la table et
+// versions publiées, tableaux de bord, point de situation, extractions, fiche établissement, cartographie, atlas…), puisque
+// les réponses déjà saisies portent désormais le nouvel intitulé (règles : commun/metier/intitules.js).
+// Renvoie le compte rendu à afficher ({ texte, type }), ou null si aucun réglage ne citait ce choix.
+const cibleDe = (colonne) => ({
+  table: etatFormulaires.courant.table,
+  colonne: colonne.colId,
+  libelle: colonne.libelle,
+  qualification: colonne.colId === (rolesEffectifs().Qualification || "Qualification"),
+});
+async function reporterAilleurs(colonne, ancien, nouveau) {
   try {
-    const config = await Socle.lireConfig();
-    if (!config || !config.valeurs.tableau_de_bord) return null;
-    const resultat = Socle.renommerValeurDansTableauxDeBord(
-      Socle.tableauxDeBord(config.valeurs.tableau_de_bord, Socle.general(config)),
-      {
-        table: etatFormulaires.courant.table,
-        colonne: colId,
-        ancien,
-        nouveau,
-        qualification: colId === (rolesEffectifs().Qualification || "Qualification"),
-      },
-    );
+    const resultat = await Socle.reporterIntitule(cibleDe(colonne), ancien, nouveau);
     if (!resultat.changements) return null;
-    await Socle.ecrireConfig("tableau_de_bord", Socle.valeurTableauxDeBord(resultat.liste));
+    // version publiée du formulaire courant relue (le report a pu la modifier)
+    await lireFormulaires();
+    const relu = etatFormulaires.formulaires.find((formulaire) => formulaire.id === etatFormulaires.courant.id);
+    if (relu) etatFormulaires.courant.publie = relu.publie;
     if (window.OngletTableauDeBord && window.OngletTableauDeBord.relire) window.OngletTableauDeBord.relire();
     return {
-      texte: `« ${ancien} » renommé « ${nouveau} » ; tableau de bord mis à jour (${resultat.changements} réglage${resultat.changements > 1 ? "s" : ""}, brouillon et version publiée) : ${resultat.noms.join(", ")}.`,
+      texte: `« ${ancien} » renommé « ${nouveau} » ; ${resultat.changements} réglage${resultat.changements > 1 ? "s" : ""} mis à jour : ${resultat.endroits.join(", ")}.`,
       type: "ok",
     };
   } catch (erreur) {
     return {
-      texte: `Choix renommé, mais les tableaux de bord n'ont pas pu être mis à jour (${erreur.message || erreur}) : corrigez leurs conditions à la main.`,
+      texte: `Choix renommé, mais les réglages des autres widgets n'ont pas pu être mis à jour (${erreur.message || erreur}) : utilisez « Intitulés à remplacer » sous les choix.`,
       type: "err",
     };
   }
+}
+// Intitulés cités par les réglages des widgets pour cette colonne mais absents de ses choix (renommés dans Grist, ou
+// avant la 2.63.0-alpha.4) : listés sous les choix, chacun remplaçable par un choix actuel
+async function dessinerPerimes(bloc) {
+  const zone = $("pa-perimes"),
+    colonne = etatFormulaires.meta[bloc.colonne];
+  if (!zone || !colonne) return;
+  let perimes = [];
+  try {
+    perimes = await Socle.intitulesPerimes(cibleDe(colonne), colonne.opts.choices || []);
+  } catch (_) {
+    perimes = [];
+  }
+  if (!zone.isConnected) return; // panneau redessiné entre-temps
+  zone.hidden = !perimes.length;
+  if (!perimes.length) return;
+  const choix = colonne.opts.choices || [];
+  zone.innerHTML = `<div class="t">Intitulés à remplacer</div>
+    <p class="note" style="margin:0 0 6px">Ces intitulés sont encore cités par des réglages, mais ne sont plus des choix de la colonne : ce qu'ils filtrent ne compte plus rien.</p>
+    ${perimes
+      .map(
+        (
+          perime,
+          i,
+        ) => `<div class="perime" data-i="${i}"><b>« ${esc(perime.valeur)} »</b> <span class="note">(${esc(perime.endroits.join(", "))})</span><br>
+      remplacer par <select aria-label="Nouvel intitulé de « ${esc(perime.valeur)} »"><option value="">choisir…</option>${choix.map((texteChoix) => `<option value="${esc(texteChoix)}">${esc(texteChoix)}</option>`).join("")}</select>
+      <button type="button" class="secondaire petit">Remplacer</button></div>`,
+      )
+      .join("")}`;
+  zone.querySelectorAll(".perime").forEach((ligne) =>
+    ligne.querySelector("button").addEventListener("click", async () => {
+      const perime = perimes[+ligne.dataset.i],
+        nouveau = ligne.querySelector("select").value;
+      if (!nouveau) return message("Choisissez le nouvel intitulé.", "err");
+      const compteRendu = await reporterAilleurs(colonne, perime.valeur, nouveau);
+      // le formulaire courant a pu changer (conditions) : relu depuis sa ligne
+      const relu = etatFormulaires.formulaires.find((formulaire) => formulaire.id === etatFormulaires.courant.id);
+      if (relu && relu.brouillon) etatFormulaires.courant.conf = JSON.parse(relu.brouillon);
+      dessinerApercu();
+      dessinerPanneau();
+      if (compteRendu) message(compteRendu.texte, compteRendu.type);
+    }),
+  );
 }
 async function changerTypeNombre(bloc, type) {
   const colonne = etatFormulaires.meta[bloc.colonne];

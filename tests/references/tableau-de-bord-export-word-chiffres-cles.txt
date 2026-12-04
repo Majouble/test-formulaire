@@ -4,3 +4,6 @@ IDENTIQUES (tiles) : true
 ÉCRAN (table) : Signalements = 18 ; Fermetures = 9 ; Encore touchés = 2 ; Épisodes de fermeture = 2 ; Établissements du référentiel = 3
 WORD  (table) : Signalements = 18 ; Fermetures = 9 ; Encore touchés = 2 ; Épisodes de fermeture = 2 ; Établissements du référentiel = 3
 IDENTIQUES (table) : true
+TABLEAU, ÉCRAN : Classe de durée | Somme de Jours touchés / 4 à 7 jours | 11 / 2 à 3 jours | 4 / Total | 15
+TABLEAU, WORD : Classe de durée | Somme de Jours touchés / 4 à 7 jours | 11 / 2 à 3 jours | 4 / Total | 15
+TABLEAU, DESCRIPTION WORD : Durées par établissement (calculées) · Somme

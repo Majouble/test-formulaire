@@ -5,7 +5,8 @@
    Ancienne forme (un seul) : { brouillon, publie, publie_le, modifie_le } → premier tableau, id « principal ».
    Chargé par chaque page, après commun/socle.js.
 
-   Définit (sur window.Socle) : tableauxDeBord, valeurTableauxDeBord, renommerValeurDansTableauxDeBord, intitulesAbsents.
+   Définit (sur window.Socle) : tableauxDeBord, valeurTableauxDeBord, renommerValeurDansTableauxDeBord, intitulesAbsents,
+     parcourirIntitulesTableauDeBord (utilisé par commun/metier/intitules.js).
    Utilise (window.Socle) : DEFAUTS_GENERAL.
    ===================================================================== */
 (function () {
@@ -165,5 +166,6 @@
     valeurTableauxDeBord,
     renommerValeurDansTableauxDeBord,
     intitulesAbsents,
+    parcourirIntitulesTableauDeBord: parcourirIntitules,
   });
 })();

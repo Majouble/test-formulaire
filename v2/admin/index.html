@@ -5,24 +5,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Administration des signalements</title>
     <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
-    <script src="../commun/outils.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/donnees.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/theme.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/marque.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/menu-deroulant.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/socle.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/metier/etablissements.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/metier/planning.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/metier/validation.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/metier/veille.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/metier/campagnes.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/metier/tableaux-de-bord.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/metier/point-de-situation.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/metier/formulaire.js?v=2.63.0-alpha.4"></script>
-    <script src="metier/agents.js?v=2.63.0-alpha.4"></script>
-    <script src="metier/actions.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/metier/schema-public.js?v=2.63.0-alpha.4"></script>
-    <script src="metier/plan-installation.js?v=2.63.0-alpha.4"></script>
+    <script src="../commun/outils.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/donnees.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/theme.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/marque.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/menu-deroulant.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/socle.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/metier/etablissements.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/metier/planning.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/metier/validation.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/metier/veille.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/metier/campagnes.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/metier/tableaux-de-bord.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/metier/intitules.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/metier/point-de-situation.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/metier/formulaire.js?v=2.63.0-alpha.5"></script>
+    <script src="metier/agents.js?v=2.63.0-alpha.5"></script>
+    <script src="metier/actions.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/metier/schema-public.js?v=2.63.0-alpha.5"></script>
+    <script src="metier/plan-installation.js?v=2.63.0-alpha.5"></script>
     <script>
       Donnees.activerCache();
       // ce qui est fait directement dans Grist (page supprimée, colonne ajoutée…) n'est pas signalé au widget : la structure
@@ -32,13 +33,13 @@
         if (!document.hidden) Donnees.oublierStructure();
       });
     </script>
-    <script src="../commun/geo-fond.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/geo.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/point-moteur.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/tableur.js?v=2.63.0-alpha.4"></script>
-    <link rel="stylesheet" href="formulaires.css?v=2.63.0-alpha.4" />
-    <link rel="stylesheet" href="../tableau-de-bord/tableau.css?v=2.63.0-alpha.4" />
-    <link rel="stylesheet" href="admin.css?v=2.63.0-alpha.4" />
+    <script src="../commun/geo-fond.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/geo.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/point-moteur.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/tableur.js?v=2.63.0-alpha.5"></script>
+    <link rel="stylesheet" href="formulaires.css?v=2.63.0-alpha.5" />
+    <link rel="stylesheet" href="../tableau-de-bord/tableau.css?v=2.63.0-alpha.5" />
+    <link rel="stylesheet" href="admin.css?v=2.63.0-alpha.5" />
   </head>
   <body>
     <header>
@@ -328,79 +329,79 @@
     <main id="point-situation" hidden></main>
     <main id="onglet-tdb" hidden></main>
     <main id="qualite" hidden></main>
-    <script src="repartition.js?v=2.63.0-alpha.4"></script>
-    <script src="installation.js?v=2.63.0-alpha.4"></script>
-    <script src="reglages-saisie.js?v=2.63.0-alpha.4"></script>
-    <script src="configuration.js?v=2.63.0-alpha.4"></script>
-    <script src="secours.js?v=2.63.0-alpha.4"></script>
-    <script src="point-situation.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/episodes.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/tableau.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/01-outils.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/02-donnees.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/03-fond-de-carte.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/04-conditions.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/05-references.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/06-sources.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/07-configuration.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/08-rendu.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/09-graphiques.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/16-cartes-animees.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/17-eleves-concernes.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/10-evenements.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/11-export-word.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/12-filtres-rapides.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/13-detail.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/14-source-des-blocs.js?v=2.63.0-alpha.4"></script>
-    <script src="../tableau-de-bord/modules/15-grist.js?v=2.63.0-alpha.4"></script>
-    <script src="tableau-de-bord.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/fondations.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/donnees.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/formulaire-courant.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/colonnes-roles.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/apercu.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/mode-test.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/panneau-question.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/panneau-parties.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/panneau-sous-colonnes.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/sites-esr.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/tableaux.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/gestion.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/description.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/saisie-etablissement.js?v=2.63.0-alpha.4"></script>
-    <script src="formulaires/demarrage.js?v=2.63.0-alpha.4"></script>
-    <script src="referentiel.js?v=2.63.0-alpha.4"></script>
-    <script src="equipe.js?v=2.63.0-alpha.4"></script>
-    <script src="planning/fondations.js?v=2.63.0-alpha.4"></script>
-    <script src="planning/donnees.js?v=2.63.0-alpha.4"></script>
-    <script src="planning/tableau-semaine.js?v=2.63.0-alpha.4"></script>
-    <script src="planning/creneaux-affectations.js?v=2.63.0-alpha.4"></script>
-    <script src="planning/cellule-du-jour.js?v=2.63.0-alpha.4"></script>
-    <script src="planning/reglages.js?v=2.63.0-alpha.4"></script>
-    <script src="planning/grille.js?v=2.63.0-alpha.4"></script>
-    <script src="planning/grille-saisie.js?v=2.63.0-alpha.4"></script>
-    <script src="planning/ecritures.js?v=2.63.0-alpha.4"></script>
-    <script src="planning/demarrage.js?v=2.63.0-alpha.4"></script>
-    <script src="pages-agents.js?v=2.63.0-alpha.4"></script>
-    <script src="acces.js?v=2.63.0-alpha.4"></script>
-    <script src="actions.js?v=2.63.0-alpha.4"></script>
-    <script src="liens.js?v=2.63.0-alpha.4"></script>
-    <script src="campagnes.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/demandes.js?v=2.63.0-alpha.4"></script>
-    <script src="demandes.js?v=2.63.0-alpha.4"></script>
-    <script src="fermetures.js?v=2.63.0-alpha.4"></script>
-    <script src="validation.js?v=2.63.0-alpha.4"></script>
-    <script src="veille.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/qualite-moteur.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/qualite-edition.js?v=2.63.0-alpha.4"></script>
-    <script src="qualite.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/fiche-etab.js?v=2.63.0-alpha.4"></script>
-    <script src="../commun/references.js?v=2.63.0-alpha.4"></script>
-    <script src="referentiel-esr.js?v=2.63.0-alpha.4"></script>
-    <script src="sites.js?v=2.63.0-alpha.4"></script>
-    <script src="effectifs.js?v=2.63.0-alpha.4"></script>
-    <script src="structurel.js?v=2.63.0-alpha.4"></script>
-    <script src="partenaires.js?v=2.63.0-alpha.4"></script>
+    <script src="repartition.js?v=2.63.0-alpha.5"></script>
+    <script src="installation.js?v=2.63.0-alpha.5"></script>
+    <script src="reglages-saisie.js?v=2.63.0-alpha.5"></script>
+    <script src="configuration.js?v=2.63.0-alpha.5"></script>
+    <script src="secours.js?v=2.63.0-alpha.5"></script>
+    <script src="point-situation.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/episodes.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/tableau.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/01-outils.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/02-donnees.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/03-fond-de-carte.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/04-conditions.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/05-references.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/06-sources.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/07-configuration.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/08-rendu.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/09-graphiques.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/16-cartes-animees.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/17-eleves-concernes.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/10-evenements.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/11-export-word.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/12-filtres-rapides.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/13-detail.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/14-source-des-blocs.js?v=2.63.0-alpha.5"></script>
+    <script src="../tableau-de-bord/modules/15-grist.js?v=2.63.0-alpha.5"></script>
+    <script src="tableau-de-bord.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/fondations.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/donnees.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/formulaire-courant.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/colonnes-roles.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/apercu.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/mode-test.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/panneau-question.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/panneau-parties.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/panneau-sous-colonnes.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/sites-esr.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/tableaux.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/gestion.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/description.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/saisie-etablissement.js?v=2.63.0-alpha.5"></script>
+    <script src="formulaires/demarrage.js?v=2.63.0-alpha.5"></script>
+    <script src="referentiel.js?v=2.63.0-alpha.5"></script>
+    <script src="equipe.js?v=2.63.0-alpha.5"></script>
+    <script src="planning/fondations.js?v=2.63.0-alpha.5"></script>
+    <script src="planning/donnees.js?v=2.63.0-alpha.5"></script>
+    <script src="planning/tableau-semaine.js?v=2.63.0-alpha.5"></script>
+    <script src="planning/creneaux-affectations.js?v=2.63.0-alpha.5"></script>
+    <script src="planning/cellule-du-jour.js?v=2.63.0-alpha.5"></script>
+    <script src="planning/reglages.js?v=2.63.0-alpha.5"></script>
+    <script src="planning/grille.js?v=2.63.0-alpha.5"></script>
+    <script src="planning/grille-saisie.js?v=2.63.0-alpha.5"></script>
+    <script src="planning/ecritures.js?v=2.63.0-alpha.5"></script>
+    <script src="planning/demarrage.js?v=2.63.0-alpha.5"></script>
+    <script src="pages-agents.js?v=2.63.0-alpha.5"></script>
+    <script src="acces.js?v=2.63.0-alpha.5"></script>
+    <script src="actions.js?v=2.63.0-alpha.5"></script>
+    <script src="liens.js?v=2.63.0-alpha.5"></script>
+    <script src="campagnes.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/demandes.js?v=2.63.0-alpha.5"></script>
+    <script src="demandes.js?v=2.63.0-alpha.5"></script>
+    <script src="fermetures.js?v=2.63.0-alpha.5"></script>
+    <script src="validation.js?v=2.63.0-alpha.5"></script>
+    <script src="veille.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/qualite-moteur.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/qualite-edition.js?v=2.63.0-alpha.5"></script>
+    <script src="qualite.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/fiche-etab.js?v=2.63.0-alpha.5"></script>
+    <script src="../commun/references.js?v=2.63.0-alpha.5"></script>
+    <script src="referentiel-esr.js?v=2.63.0-alpha.5"></script>
+    <script src="sites.js?v=2.63.0-alpha.5"></script>
+    <script src="effectifs.js?v=2.63.0-alpha.5"></script>
+    <script src="structurel.js?v=2.63.0-alpha.5"></script>
+    <script src="partenaires.js?v=2.63.0-alpha.5"></script>
     <script>
       if (window.SocleTheme) window.SocleTheme.bouton(document.getElementById("theme-bouton"));
     </script>
