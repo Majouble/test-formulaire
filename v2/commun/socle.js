@@ -25,7 +25,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2.63.0-alpha.5 (04/12/2026)";
+  const VERSION = "2.63.0-alpha.6 (08/12/2026)";
 
   /* ---------- version publiée ----------
      GitHub Pages laisse les navigateurs garder chaque fichier 10 minutes. Au chargement, la page lit version.json sans

@@ -1,8 +1,8 @@
 /* PRISME — tableau de bord, module 09/17 : Graphiques : description commune (écran et Word), dessin SVG, cartes, frise (Gantt).
    Les cartes animées sont au module 16 et le graphique « Élèves concernés » au module 17 (chargés après celui-ci).
    Publie sur tableauDeBord : topOf, chartSpec, labelText, pointLabel, totalLabel, inkOn, maxValue, renderChart,
-     mapEditor, pointsEditor, render, friseImages, friseSpec, friseEditor, CHART_TYPES, STACK_MODES, PIE_MAX,
-     LABEL_MODES, labelsOn, showTotals, cibleDe, colDeBloc, tableDeBloc, aCoordonnees, ptsTable, FRISE_IMAGE,
+     mapEditor, pointsEditor, render, friseImages, friseSpec, friseEditor, planFrise, CHART_TYPES, STACK_MODES, PIE_MAX,
+     LABEL_MODES, labelsOn, showTotals, cibleDe, colDeBloc, tableDeBloc, aCoordonnees, ptsTable, FRISE_IMAGE, MISE_LIBRE,
      niceTicks, svgWrap, mapLevel.
    Utilise (tableauDeBord.) : accessLevel, ADDITIVE, animation, animCache, animEditor, animNote, attachedTo, baseRows,
      classeCouleur, colOptions, columnIds, columns, config, contexte, couleurDe, crossData, dateLabel, dayOf,
@@ -33,6 +33,7 @@ TableauDeBord.modules["graphiques"] = function (tableauDeBord) {
     friseImages,
     friseSpec,
     friseEditor,
+    planFrise,
   });
   // =============================================================================
   // Graphiques : description commune (écran + Word), puis rendu SVG
@@ -543,18 +544,17 @@ TableauDeBord.modules["graphiques"] = function (tableauDeBord) {
     return `<div class="chart">${svg}${legende}${note}</div>`;
   }
   // Dessin de la frise (écran et images) : axe des dates en haut et en bas, un trait par jour, un filet entre deux lignes.
-  // o.bi : écran (infobulles, détail au clic) ; o.image : image à enregistrer (plus grande, titre, légende en haut et en bas,
-  // couleurs claires) ; o.partie : « 1 sur 3 » quand la frise est découpée en plusieurs images.
+  // o.bi : écran (infobulles, détail au clic) ; o.mise : image à enregistrer (mise en page : voir MISE_LIBRE ; couleurs
+  // claires) ; o.partie : « 1 sur 3 » quand la frise est découpée en plusieurs images.
   function friseSvg(b, d, F, lignes, o) {
-    const img = !!o.image,
-      W = o.W,
+    const mise = o.mise,
+      img = !!mise,
+      W = img ? mise.W : o.W,
       { min, max } = F,
       n = max - min + 1;
-    const T = img
-      ? { pas: 32, barH: 22, axe: 28, police: 15, car: 8.4 }
-      : { pas: 22, barH: 14, axe: 22, police: 13.33, car: 7.3 };
-    const labelW = Math.min(img ? 330 : 240, Math.round(W * 0.32)),
-      valW = img ? 70 : 56,
+    const T = img ? mesuresFrise(mise.police) : { pas: 22, barH: 14, axe: 22, police: 13.33, car: 7.3 };
+    const labelW = Math.min(img ? T.police * 22 : 240, Math.round(W * 0.32)),
+      valW = img ? Math.round(T.police * 4.6) : 56,
       plotW = W - labelW - valW,
       dw = plotW / n;
     const saut = F.saut(dw),
@@ -581,11 +581,11 @@ TableauDeBord.modules["graphiques"] = function (tableauDeBord) {
     };
     let y = 0,
       m = "";
-    if (img) {
+    if (img && mise.titre) {
       m += `<text x="0" y="${T.police + 4}" style="font-weight:700;font-size:${T.police + 2}px">${esc(o.titre)}${o.partie ? ` (${esc(o.partie)})` : ""}</text>`;
       y = T.police + 16;
     }
-    if (img && items.length) {
+    if (img && items.length && /haut|deux/.test(mise.legende)) {
       const L = legende(y);
       m += L.svg;
       y += L.h;
@@ -647,27 +647,51 @@ TableauDeBord.modules["graphiques"] = function (tableauDeBord) {
       for (let j = min + 1; j <= max; j++)
         m += `<line x1="${x(j).toFixed(1)}" x2="${x(j).toFixed(1)}" y1="${haut}" y2="${bas}" stroke="var(--surface)" stroke-width="1" pointer-events="none"></line>`;
     y = bas + T.axe + 6;
-    if (img && items.length) {
+    if (img && items.length && /bas|deux/.test(mise.legende)) {
       const L = legende(y);
       m += L.svg;
       y += L.h;
     }
-    const H = Math.ceil(y + 4);
+    // hauteur imposée (format de diapositive) : bas de l'image laissé blanc
+    const H = Math.max(Math.ceil(y + 4), img && mise.H ? mise.H : 0);
     return { svg: svgWrap(W, H, m, o.titre), W, H };
   }
-  // Images de la frise : FRISE_IMAGE lignes par image (même axe des dates), en grand, couleurs claires
+  // Mesures d'une image de frise, proportionnelles à la taille du texte (en px)
+  const mesuresFrise = (police) => ({
+    police,
+    pas: police * 2.13,
+    barH: police * 1.47,
+    axe: police * 1.87,
+    car: police * 0.56,
+  });
+  // Mise en page des images (choisie à l'export) : W, H (vide : hauteur libre) en px, police en px, titre, légende
+  // (« deux » : en haut et en bas, « haut », « bas », « aucune »), lignes : lignes par image quand la hauteur est libre.
+  // MISE_LIBRE : images en grand, de hauteur libre, aussi utilisées dans Word.
   const FRISE_IMAGE = 25;
-  async function friseImages(b) {
+  const MISE_LIBRE = { W: 1000, H: 0, police: 15, titre: true, legende: "deux", lignes: FRISE_IMAGE, dpi: 192 };
+  // Découpage : lignes par image (selon la hauteur, si elle est imposée) et nombre d'images
+  function planFrise(b, mise = MISE_LIBRE) {
     const d = tableauDeBord.crossData(b),
       F = friseDonnees(b, d);
-    if (F.erreur) return [];
-    const parts = [];
-    for (let i = 0; i < F.lignes.length; i += FRISE_IMAGE) parts.push(F.lignes.slice(i, i + FRISE_IMAGE));
+    if (F.erreur) return { erreur: F.erreur };
+    let parImage = mise.lignes || FRISE_IMAGE;
+    if (mise.H) {
+      const o = { mise, titre: tableauDeBord.plain(b.title || "Frise"), partie: "9 sur 9" };
+      const vide = friseSvg(b, d, F, [], { ...o, mise: { ...mise, H: 0 } }).H; // titre, légendes et axes sans aucune ligne
+      parImage = Math.max(1, Math.floor((mise.H - vide) / mesuresFrise(mise.police).pas));
+    }
+    return { d, F, parImage, images: Math.ceil(F.lignes.length / parImage), lignes: F.lignes.length };
+  }
+  async function friseImages(b, mise = MISE_LIBRE) {
+    const P = planFrise(b, mise);
+    if (P.erreur) return [];
+    const { d, F } = P,
+      parts = [];
+    for (let i = 0; i < F.lignes.length; i += P.parImage) parts.push(F.lignes.slice(i, i + P.parImage));
     const out = [];
     for (const [k, lignes] of parts.entries()) {
       const { svg, W, H } = friseSvg(b, d, F, lignes, {
-        W: 1000,
-        image: true,
+        mise,
         titre: tableauDeBord.plain(b.title || "Frise"),
         partie: parts.length > 1 ? `${k + 1} sur ${parts.length}` : "",
       });
@@ -680,7 +704,8 @@ TableauDeBord.modules["graphiques"] = function (tableauDeBord) {
           tableauDeBord.lightVars(inner).replace(/<text(?![^>]*fill=)/g, '<text fill="#000000"'),
           W,
           H,
-          15,
+          mise.police,
+          mise.dpi / 96,
         )),
         partie: parts.length > 1 ? `${k + 1} sur ${parts.length}` : "",
       });
@@ -1595,6 +1620,7 @@ TableauDeBord.modules["graphiques"] = function (tableauDeBord) {
     aCoordonnees,
     ptsTable,
     FRISE_IMAGE,
+    MISE_LIBRE,
     niceTicks,
     svgWrap,
     mapLevel,

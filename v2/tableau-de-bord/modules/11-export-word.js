@@ -1,7 +1,7 @@
 /* PRISME — tableau de bord, module 11/17 : Export : images PNG, copie des tableaux, document Word.
    Publie sur tableauDeBord : triggerDownload, blockTable, blockDesc, autoDesc, tileNumbers, tileValue, tableHtml,
      copyForWord, exportWord, downloadPng, LIGHT, fileSafe, coverNote, shareUnit, hexOf, lightVars, rasteriser, stamp.
-   Utilise (tableauDeBord.) : ADDITIVE, FRISE_IMAGE, aggregate, animCache, attachedTo, baseRows, cardParts, cellRatio,
+   Utilise (tableauDeBord.) : ADDITIVE, FRISE_IMAGE, MISE_LIBRE, planFrise, racine, aggregate, animCache, attachedTo, baseRows, cardParts, cellRatio,
      chartSpec, condsText, config, coverInfo, crossData, curSrc, expectCells, fmtNum, friseImages, friseSpec, inSrc,
      isCover, isMainSrc, keyLabel, labelOf, labelText, labelsOn, maxValue, measureText, nf, nomSource, passAll, plain,
      pointLabel, quickText, rich, rowDim, rowHead, showMsg, showTotals, topOf, totalLabel, withRatio.
@@ -131,13 +131,12 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
     return rasteriser(inner + leg, W, H);
   }
   // Dessin SVG (contenu, en couleurs claires) -> PNG sur fond blanc, à 2x pour une impression nette
-  function rasteriser(inner, W, H, police = 13.33) {
+  function rasteriser(inner, W, H, police = 13.33, k = 2) {
     const src = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
     <style>text{font-family:Marianne,Arial,Helvetica,sans-serif;font-size:${police}px}</style>
     <rect width="100%" height="100%" fill="#ffffff"/>${inner}</svg>`;
     return new Promise((resolve, reject) => {
-      const img = new Image(),
-        k = 2;
+      const img = new Image();
       img.onload = () => {
         const c = document.createElement("canvas");
         c.width = W * k;
@@ -155,6 +154,169 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
         "data:image/svg+xml;charset=utf-8," +
         encodeURIComponent(src.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, ""));
     });
+  }
+
+  // ---- Images de la frise : format choisi à l'enregistrement (dimensions d'une zone de diapositive, taille du texte,
+  // titre, légende). Le dernier choix est gardé dans ce navigateur, pas dans le tableau de bord.
+  const CM = 96 / 2.54,
+    PT = 96 / 72; // px (à 96 ppp) par centimètre et par point
+  const FORMATS_FRISE = [
+    ["libre", "Hauteur libre : 25 lignes par image, en grand"],
+    ["16:9", "Diapositive 16:9 entière (33,87 × 19,05 cm)"],
+    ["4:3", "Diapositive 4:3 entière (25,4 × 19,05 cm)"],
+    ["cm", "Dimensions au choix"],
+  ];
+  const DIMENSIONS = { "16:9": [33.87, 19.05], "4:3": [25.4, 19.05] };
+  const CLE_EXPORT = "prisme.tableau-de-bord.frise-images";
+  const REGLAGE_FRISE = { format: "libre", largeur: 25, hauteur: 12, texte: 11, titre: true, legende: "deux" };
+  function lireReglageFrise() {
+    try {
+      return { ...REGLAGE_FRISE, ...JSON.parse(localStorage.getItem(CLE_EXPORT) || "{}") };
+    } catch (e) {
+      return { ...REGLAGE_FRISE };
+    }
+  }
+  function garderReglageFrise(r) {
+    try {
+      localStorage.setItem(CLE_EXPORT, JSON.stringify(r));
+    } catch (e) {} // stockage indisponible : le choix vaut pour cette fois
+  }
+  const dimensionsFrise = (r) =>
+    r.format === "cm" ? [Number(r.largeur) || 25, Number(r.hauteur) || 12] : DIMENSIONS[r.format] || null;
+  // réglage -> mise en page lue par friseImages (voir MISE_LIBRE, module 09) ; 288 ppp pour un format en cm
+  function miseFrise(r) {
+    const base = { titre: !!r.titre, legende: r.legende };
+    const dim = dimensionsFrise(r);
+    if (!dim) return { ...tableauDeBord.MISE_LIBRE, ...base };
+    return {
+      ...base,
+      W: Math.round(dim[0] * CM),
+      H: Math.round(dim[1] * CM),
+      police: (Number(r.texte) || 11) * PT,
+      lignes: 0,
+      dpi: 288,
+    };
+  }
+  const cmTexte = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
+  function ouvrirExportFrise(b) {
+    let boite = tableauDeBord.racine.querySelector("#friseExport");
+    if (!boite) {
+      boite = document.createElement("div");
+      boite.id = "friseExport";
+      boite.className = "drill-overlay";
+      tableauDeBord.racine.appendChild(boite);
+      boite.addEventListener("change", (e) => {
+        const t = e.target.closest("[data-fx-k]");
+        if (!t) return;
+        const r = lireReglageFrise();
+        r[t.dataset.fxK] = t.type === "checkbox" ? t.checked : t.type === "number" ? Number(t.value) : t.value;
+        garderReglageFrise(r);
+        dessinerExportFrise(boite, boite.bloc);
+      });
+      boite.addEventListener("click", (e) => {
+        const a = e.target.closest("[data-fx]");
+        if (e.target === boite || (a && a.dataset.fx === "fermer")) boite.hidden = true;
+        else if (a && a.dataset.fx === "ok") {
+          boite.hidden = true;
+          enregistrerFrise(boite.bloc, miseFrise(lireReglageFrise()));
+        }
+      });
+      boite.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          boite.hidden = true;
+        }
+      });
+    }
+    boite.bloc = b;
+    dessinerExportFrise(boite, b);
+    boite.hidden = false;
+    const f = boite.querySelector("[data-fx-k]");
+    if (f) f.focus();
+  }
+  function dessinerExportFrise(boite, b) {
+    const r = lireReglageFrise(),
+      dim = dimensionsFrise(r),
+      P = tableauDeBord.planFrise(b, miseFrise(r));
+    const opt = (l, v) =>
+      l
+        .map(([k, t]) => `<option value="${esc(k)}"${String(k) === String(v) ? " selected" : ""}>${esc(t)}</option>`)
+        .join("");
+    const plan = P.erreur
+      ? esc(P.erreur)
+      : `${P.parImage} ligne${P.parImage > 1 ? "s" : ""} par image · ${P.images} image${P.images > 1 ? "s" : ""} pour ${P.lignes} ligne${P.lignes > 1 ? "s" : ""}` +
+        (dim ? ` · ${cmTexte(dim[0])} × ${cmTexte(dim[1])} cm chacune` : " · hauteur selon le nombre de lignes") +
+        (dim && P.parImage < 4
+          ? ` <b>— texte trop grand pour cette hauteur : réduisez-le ou retirez titre et légende</b>`
+          : "");
+    boite.innerHTML = `<div class="drill-panel" role="dialog" aria-modal="true" aria-labelledby="fxTitre" style="max-width:620px">
+    <div class="card-head"><div class="t"><h2 id="fxTitre">Enregistrer la frise en images</h2>
+      <div class="desc">${tableauDeBord.rich(b.title || "Frise")} · pour une diapositive, indiquez les dimensions de la zone où l'image sera posée</div></div>
+      <button class="ghost" data-fx="fermer" aria-label="Fermer">✕</button></div>
+    <div style="display:grid;gap:10px;margin:10px 0">
+      <label>Format <select data-fx-k="format">${opt(FORMATS_FRISE, r.format)}</select></label>
+      ${
+        r.format === "cm"
+          ? `<div style="display:flex;gap:12px;flex-wrap:wrap">
+        <label>Largeur <input type="number" data-fx-k="largeur" min="5" max="60" step="0.1" value="${esc(r.largeur)}" style="width:80px"> cm</label>
+        <label>Hauteur <input type="number" data-fx-k="hauteur" min="3" max="60" step="0.1" value="${esc(r.hauteur)}" style="width:80px"> cm</label></div>`
+          : ""
+      }
+      ${
+        dim
+          ? `<label>Taille du texte <select data-fx-k="texte">${opt(
+              [8, 9, 10, 11, 12, 14, 16, 18].map((n) => [n, n + " pt"]),
+              r.texte,
+            )}</select></label>`
+          : ""
+      }
+      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+        <label><input type="checkbox" data-fx-k="titre"${r.titre ? " checked" : ""}> Titre dans l'image</label>
+        <label>Légende <select data-fx-k="legende">${opt(
+          [
+            ["deux", "en haut et en bas"],
+            ["bas", "en bas"],
+            ["haut", "en haut"],
+            ["aucune", "aucune"],
+          ],
+          r.legende,
+        )}</select></label></div>
+      <p class="hint" id="fxPlan" aria-live="polite">${plan}</p></div>
+    <div class="bar"><button class="primary" data-fx="ok"${P.erreur ? " disabled" : ""}>Enregistrer ${P.images > 1 ? `les ${P.images} images` : "l'image"}</button><button data-fx="fermer">Annuler</button></div></div>`;
+  }
+  // PNG : résolution inscrite dans le fichier (bloc pHYs), pour que PowerPoint et Word l'insèrent à la taille prévue
+  // (somme de contrôle : crc32, plus bas, partagée avec les fichiers Word)
+  async function avecResolution(blob, dpi) {
+    const png = new Uint8Array(await blob.arrayBuffer()),
+      ppm = Math.round(dpi / 0.0254),
+      bloc = new Uint8Array(21),
+      v = new DataView(bloc.buffer);
+    v.setUint32(0, 9);
+    bloc.set([112, 72, 89, 115], 4); // « pHYs »
+    v.setUint32(8, ppm);
+    v.setUint32(12, ppm);
+    bloc[16] = 1; // unité : mètre
+    v.setUint32(17, crc32(bloc.subarray(4, 17)));
+    return new Blob([png.subarray(0, 33), bloc, png.subarray(33)], { type: "application/octet-stream" }); // après l'en-tête IHDR
+  }
+  async function enregistrerFrise(b, mise) {
+    try {
+      const imgs = await tableauDeBord.friseImages(b, mise);
+      if (!imgs.length) {
+        tableauDeBord.showMsg("warn", "Frise vide : rien à enregistrer.");
+        return;
+      }
+      for (const [k, im] of imgs.entries()) {
+        if (k) await new Promise((r) => setTimeout(r, 600)); // les navigateurs refusent des téléchargements trop rapprochés
+        triggerDownload(
+          await avecResolution(im.blob, mise.dpi),
+          `${fileSafe(b.title || "frise")}${im.partie ? ` ${k + 1} sur ${imgs.length}` : ""}.png`,
+        );
+      }
+      if (imgs.length > 1) tableauDeBord.showMsg("ok", `Frise enregistrée en ${imgs.length} images.`);
+    } catch (e) {
+      tableauDeBord.showMsg("err", "Images impossibles : " + (e && e.message ? e.message : e));
+    }
   }
 
   // Contenu tabulaire d'un bloc, tel qu'affiché (lignes limitées à « Lignes affichées »)
@@ -1043,24 +1205,7 @@ TableauDeBord.modules["export-word"] = function (tableauDeBord) {
   async function downloadPng(b, i) {
     try {
       if (b.chart === "gantt" && (b.view || "both") !== "table") {
-        // frise : une image par tranche de FRISE_IMAGE lignes
-        const imgs = await tableauDeBord.friseImages(b);
-        if (!imgs.length) {
-          tableauDeBord.showMsg("warn", "Frise vide : rien à enregistrer.");
-          return;
-        }
-        for (const [k, im] of imgs.entries()) {
-          if (k) await new Promise((r) => setTimeout(r, 600)); // les navigateurs refusent des téléchargements trop rapprochés
-          triggerDownload(
-            new Blob([im.blob], { type: "application/octet-stream" }),
-            `${fileSafe(b.title || "frise")}${im.partie ? ` ${k + 1} sur ${imgs.length}` : ""}.png`,
-          );
-        }
-        if (imgs.length > 1)
-          tableauDeBord.showMsg(
-            "ok",
-            `Frise enregistrée en ${imgs.length} images de ${tableauDeBord.FRISE_IMAGE} lignes au plus.`,
-          );
+        ouvrirExportFrise(b); // frise : format des images choisi à l'enregistrement
         return;
       }
       const png = await chartToPng(document.querySelector(`[data-card="${i}"]`));
