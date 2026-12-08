@@ -1,7 +1,8 @@
 /* PRISME — tableau de bord, module 14/17 : Fonctions de bloc exécutées dans la table source du bloc ; relecture des autres tables.
    Remplace sur tableauDeBord les fonctions d'affichage publiées par les modules 08 à 13 (voir le commentaire ci-dessous).
    Utilise (tableauDeBord.) : baseRows, blockDesc, blockEditor, blockTable, chartSpec, config, crossData, downloadCsv,
-     drillCsv, drillFilter, drillRows, drillState, editing, ensureRefs, estVirtuelle, hasRelConds, inSrc, isMainSrc, openDrill,
+     drillCsv, drillFilter, drillRows, drillState, editing, ensureRefs, estVirtuelle, friseImages, friseSpec, hasRelConds, inSrc,
+     isMainSrc, openDrill, planFrise,
      racine, refCache, render, renderChart, renderCross, renderDrill, renderTile, tableHtml, tileNumbers, tileValue.
    tableauDeBord et l'ordre des modules : voir tableau-de-bord/tableau.js. */
 
@@ -47,6 +48,7 @@ TableauDeBord.modules["source-des-blocs"] = function (tableauDeBord) {
     tableauDeBord.renderChart = withB(tableauDeBord.renderChart);
     tableauDeBord.friseSpec = withB(tableauDeBord.friseSpec);
     tableauDeBord.friseImages = withB(tableauDeBord.friseImages);
+    tableauDeBord.planFrise = withB(tableauDeBord.planFrise);
     tableauDeBord.openDrill = withI(tableauDeBord.openDrill);
     tableauDeBord.drillRows = withI(tableauDeBord.drillRows);
     tableauDeBord.renderDrill = withDrill(tableauDeBord.renderDrill);

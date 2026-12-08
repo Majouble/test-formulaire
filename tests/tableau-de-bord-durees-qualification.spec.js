@@ -1,4 +1,4 @@
-// 2.62.0-alpha.43 à .51 : durées de qualification — sources calculées « Épisodes de qualification » et « Durées par
+// 2.62.0-alpha.43 à .51, 2.63.0-alpha.6 : durées de qualification — sources calculées « Épisodes de qualification » et « Durées par
 // établissement » (jours avec un signalement seulement, qualification la plus grave du jour, RAS exclu), frise (Gantt),
 // typologie par classe de durée, filtre commun appliqué avant le calcul, ajout des blocs dans l'atelier, export Word (image)
 const __C = require('./chemins');
@@ -138,8 +138,26 @@ if (require.main === module) (async () => {
     console.log('ÉCRAN, FRISE DE 34 LIGNES :', svg.filets, 'filets horizontaux |', svg.jours, 'traits de jour sur les barres |', svg.dates, 'dates (axe en haut et en bas)');
     const noms = [], fichiers = [];
     page.on('download', async dl => { noms.push(dl.suggestedFilename()); const f = path.join(__C.sorties, `run148-image-${noms.length}.png`); fichiers.push(f); await dl.saveAs(f); });
-    await page.click('[data-card="0"] [data-act="png"]'); await page.waitForTimeout(2500);
-    console.log('IMAGES :', noms.join(' ; '), '| tailles :', fichiers.map(f => { const b = fs.readFileSync(f); return b.readUInt32BE(16) + '×' + b.readUInt32BE(20); }).join(' ; '));
+    // le bouton ouvre le choix du format (2.63.0-alpha.6) : « Hauteur libre » par défaut, comme avant
+    const taille = f => { const b = fs.readFileSync(f), i = b.indexOf('pHYs'); return b.readUInt32BE(16) + '×' + b.readUInt32BE(20) + (i > 0 ? ` à ${Math.round(b.readUInt32BE(i + 4) * 0.0254)} ppp` : ''); };
+    await page.click('[data-card="0"] [data-act="png"]'); await page.waitForTimeout(500);
+    console.log('FORMAT, PAR DÉFAUT :', await page.$eval('#friseExport', x => x.hidden ? 'fermé' : [...x.querySelectorAll('[data-fx-k]')].map(c => `${c.dataset.fxK}=${c.type === 'checkbox' ? c.checked : c.value}`).join(' ; ') + ' | ' + x.querySelector('#fxPlan').textContent));
+    await page.click('#friseExport [data-fx="ok"]'); await page.waitForTimeout(2500);
+    console.log('IMAGES :', noms.join(' ; '), '| tailles :', fichiers.map(taille).join(' ; '));
+    // format au choix pour une diapositive : 23,5 × 10,5 cm, texte de 11 pt, sans titre, légende en bas ; choix gardé dans le navigateur
+    noms.length = 0; fichiers.length = 0;
+    await page.click('[data-card="0"] [data-act="png"]'); await page.waitForTimeout(300);
+    await page.selectOption('#friseExport [data-fx-k="format"]', 'cm'); await page.waitForTimeout(200);
+    await page.fill('#friseExport [data-fx-k="largeur"]', '23.5'); await page.press('#friseExport [data-fx-k="largeur"]', 'Tab');
+    await page.fill('#friseExport [data-fx-k="hauteur"]', '10.5'); await page.press('#friseExport [data-fx-k="hauteur"]', 'Tab');
+    await page.uncheck('#friseExport [data-fx-k="titre"]'); await page.selectOption('#friseExport [data-fx-k="legende"]', 'bas'); await page.waitForTimeout(300);
+    console.log('FORMAT 23,5 × 10,5 cm :', await page.$eval('#fxPlan', x => x.textContent), '|', await page.$eval('#friseExport [data-fx="ok"]', x => x.textContent));
+    await page.click('#friseExport [data-fx="ok"]'); await page.waitForTimeout(4000);
+    console.log('IMAGES 23,5 × 10,5 cm :', noms.join(' ; '), '| tailles :', [...new Set(fichiers.map(taille))].join(' ; '), '(', fichiers.map(f => { const b = fs.readFileSync(f); return (b.readUInt32BE(16) / 288 * 2.54).toFixed(2) + ' × ' + (b.readUInt32BE(20) / 288 * 2.54).toFixed(2) + ' cm'; })[0], ')');
+    await page.click('[data-card="0"] [data-act="png"]'); await page.waitForTimeout(300);
+    console.log('FORMAT GARDÉ :', await page.$eval('#friseExport', x => [...x.querySelectorAll('[data-fx-k]')].map(c => `${c.dataset.fxK}=${c.type === 'checkbox' ? c.checked : c.value}`).join(' ; ')));
+    await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+    console.log('ÉCHAP :', await page.$eval('#friseExport', x => x.hidden ? 'fermé' : 'ouvert'));
     page.removeAllListeners('download'); }
 
   // 3 septies. regroupements de qualifications (2.62.0-alpha.51) : Fermeture + Fonctionnement dégradé -> « Fermeture ou dégradé »

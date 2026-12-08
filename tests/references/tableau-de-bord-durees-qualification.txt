@@ -44,7 +44,12 @@ FRISE DU 16 AU <JJ/MM> : Collège Les Pins (Sète) · Fermeture → du <DATE> au
 FRISE, 3 DERNIERS JOURS : Collège Les Pins (Sète) · Fermeture → du <DATE> au <DATE> · 6 jours · en cours ; Lycée Jean-Moulin (Béziers) · Fonctionnement dégradé → du <DATE> au <DATE> · 2 jours ; École Pasteur (Agde) · Fonctionnement dégradé → le <DATE> · 1 jour · en cours
 WORD, 34 LIGNES : 2 graphiques | 25 + 9 lignes | tous les noms : true | mention : (suite : lignes 26 à 34 sur 34) | légendes : 1
 ÉCRAN, FRISE DE 34 LIGNES : 35 filets horizontaux | 8 traits de jour sur les barres | 18 dates (axe en haut et en bas)
-IMAGES : Duree des qualifications 1 sur 2.png ; Duree des qualifications 2 sur 2.png | tailles : 2000×1894 ; 2000×870
+FORMAT, PAR DÉFAUT : format=libre ; titre=true ; legende=deux | 25 lignes par image · 2 images pour 34 lignes · hauteur selon le nombre de lignes
+IMAGES : Duree des qualifications 1 sur 2.png ; Duree des qualifications 2 sur 2.png | tailles : 2000×1892 à 192 ppp ; 2000×870 à 192 ppp
+FORMAT 23,5 × 10,5 cm : 9 lignes par image · 4 images pour 34 lignes · 23,5 × 10,5 cm chacune | Enregistrer les 4 images
+IMAGES 23,5 × 10,5 cm : Duree des qualifications 1 sur 4.png ; Duree des qualifications 2 sur 4.png ; Duree des qualifications 3 sur 4.png ; Duree des qualifications 4 sur 4.png | tailles : 2664×1191 à 288 ppp ( 23.50 × 10.50 cm )
+FORMAT GARDÉ : format=cm ; largeur=23.5 ; hauteur=10.5 ; texte=11 ; titre=false ; legende=bas
+ÉCHAP : fermé
 GROUPES, FRISE : Collège Les Pins (Sète) · Fermeture ou dégradé → du <DATE> au <DATE> · 6 jours · en cours [#E24B4A] ; Lycée Jean-Moulin (Béziers) · Fermeture ou dégradé → du <DATE> au <DATE> · 5 jours [#E24B4A] ; École Pasteur (Agde) · Fermeture ou dégradé → le <DATE> · 1 jour [#E24B4A] ; École Pasteur (Agde) · Fermeture ou dégradé → le <DATE> · 1 jour · en cours [#E24B4A] ; Lycée Chateaubriand (Rennes) · Perturbation → du <DATE> au <DATE> · 2 jours [#FAC775]
 GROUPES, LÉGENDE : Fermeture ou dégradé | Perturbation | ▸ en cours (pas de RAS depuis) | TYPOLOGIE : Qualification | 1 jour | 2 à 3 jours | 4 à 7 jours | Total / Fermeture ou dégradé | 2 | 0 | 2 | 4 / Perturbation | 0 | 1 | 0 | 1 / Total | 2 | 1 | 2 | 5
 FRISE, SIGLE DU RÉFÉRENTIEL : CLP ; LJM ; École Pasteur (Agde) ; Lycée Chateaubriand (Rennes)
