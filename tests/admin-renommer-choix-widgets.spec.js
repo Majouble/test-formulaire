@@ -26,7 +26,7 @@ const FICHE = {
   badges: [],
 };
 const FILTRES_FICHE = { rapides: { 'tab:Reponses.Qualification': ['Fermeture', 'RAS'] }, avances: [{ col: 'Qualification', op: 'eq', val: 'Fermeture', source: 'Reponses' }, { col: 'Qualification', op: 'eq', val: 'Fermeture', source: '1' }] };
-const MODELE_EXTRACTION = { nom: 'Fermetures', config: { tableId: 'Reponses', qualCol: 'Qualification', exclure: 'RAS', gravite: ['Fermeture', 'Perturbation', 'RAS'] },
+const MODELE_EXTRACTION = { nom: 'Fermetures', config: { tableId: 'Reponses', qualCol: 'Qualification', exclure: 'RAS', gravite: ['Fermeture', 'Perturbation', 'RAS'], declinaison: { col: '@plus_grave', valeurs: ['Fermeture', 'Perturbation', ''] } },
   filtres: { qualValeurs: ['Fermeture'], colonnes: [{ col: 'Qualification', op: 'eq', val: 'Fermeture ; Perturbation', portee: 'une' }] } };
 
 function docEssai() {
@@ -76,8 +76,8 @@ const etat = (page) => page.evaluate(() => {
     `TABLEAU DE BORD (brouillon) : ${tdb(t.brouillon)}`,
     `TABLEAU DE BORD (publié) : ${tdb(t.publie)}`,
     `POINT DE SITUATION : ${ps.sections.map((s) => s.Condition).join(' || ')} | tri ${ps.tri[0].Valeurs.replace(/\n/g, '/')}`,
-    `EXTRACTIONS (document) : exclure ${ex[0].config.exclure} | gravité ${ex[0].config.gravite.join('/')} | retenues ${ex[0].filtres.qualValeurs.join('/')} | filtre ${ex[0].filtres.colonnes[0].val} | modèle ESR ${ex[1].config.gravite.join('/')}`,
-    `EXTRACTIONS (page) : gravité ${opt('Extractions').config.gravite.join('/')} | filtre ${opt('Extractions').filtres.colonnes[0].val}`,
+    `EXTRACTIONS (document) : exclure ${ex[0].config.exclure} | gravité ${ex[0].config.gravite.join('/')} | jours déclinés ${ex[0].config.declinaison.valeurs.join('/')} | retenues ${ex[0].filtres.qualValeurs.join('/')} | filtre ${ex[0].filtres.colonnes[0].val} | modèle ESR ${ex[1].config.gravite.join('/')}`,
+    `EXTRACTIONS (page) : gravité ${opt('Extractions').config.gravite.join('/')} | jours déclinés ${opt('Extractions').config.declinaison.valeurs.join('/')} | filtre ${opt('Extractions').filtres.colonnes[0].val}`,
     `FICHE (page) : ${fiche(opt('Fiche'))}`,
     `FICHE (partenaire) : ${fiche(pa)} | modèle ${pa.modeles[0].filtres.rapides['tab:Reponses.Qualification'].join('/')}`,
     `FICHE (modèles communs) : rapides ${fm.rapides['tab:Reponses.Qualification'].join('/')} | avancés ${fm.avances.map((a) => a.val).join('/')}`,

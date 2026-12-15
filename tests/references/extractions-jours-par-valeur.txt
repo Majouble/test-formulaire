@@ -1,0 +1,33 @@
+OK     page enregistrée avant ce réglage : aucune déclinaison
+OK     aucune colonne ajoutée par défaut
+       la plus grave du jour : {"Fermé":"1","Perturbé":"2","(sans valeur)":"1"} (total 4)
+OK     un jour compte une fois, pour sa qualification la plus grave ; jour en RAS écarté ; ordre de gravité
+OK     la somme des colonnes donne le nombre de jours de mobilisation
+OK     0 jour : cellule vide
+OK     colonnes placées après « Nb jours de mobilisation »
+OK     RAS non proposé dans les valeurs
+OK     mêmes jours que « Durées par établissement » du tableau de bord (300 établissements, 0 écart)
+       Qualification, chaque valeur vue : {"Fermé":"1","Perturbé":"3","(sans valeur)":"1"} (total 4)
+OK     colonne Qualification : le jour « Perturbé » puis « Fermé » compte dans les deux
+       choix multiples : {"Réforme":"1","Budget":"2","(sans valeur)":"2"} (total 4)
+OK     choix multiples : chaque élément compte, le jour en RAS n'est pas décliné
+       texte calculé : {"Yvelines":"4","(sans valeur)":""} (total 4)
+OK     colonne texte : acceptée comme les autres
+OK     texte libre : 30 colonnes, les valeurs les plus fréquentes d'abord
+       2 établissement(s) retenu(s) sur 2 · 48 ligne(s) source(s) · jours déclinés pour les 30 valeurs les plus fréquentes, 11 autre(s) sans colonne (à cocher dans les réglages)
+OK     valeurs sans colonne annoncées
+OK     valeur cochée : sa seule colonne
+OK     qualification : une seule colonne si une seule valeur cochée
+OK     le décompte suit la période
+OK     tri numérique sur une colonne déclinée
+OK     réglage enregistré avec la page
+OK     déclinaison retirée
+OK     modèle appliqué : déclinaison et valeurs cochées reprises
+OK     Excel : nombres, 0 jour = cellule vide [1,null]
+       Jours déclinés par = Qualification la plus grave du jour (un jour compte une fois, pour sa qualification la plus grave)
+OK     règle rappelée dans l'onglet « Paramètres »
+OK     CSV : colonnes déclinées présentes
+OK     sans date du dossier : pas de déclinaison
+OK     date rétablie : déclinaison de nouveau affichée
+OK     changement de table : déclinaison effacée
+extractions-jours-par-valeur : tout est conforme

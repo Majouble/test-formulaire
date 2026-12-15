@@ -12,7 +12,7 @@
      - tableaux de bord (Config, « tableau_de_bord ») : règles de commun/metier/tableaux-de-bord.js ;
      - point de situation (Config, « point_situation ») : conditions des sections, tris « selon une liste de valeurs » ;
      - extractions (Config, « extractions », et options des pages Extractions) : qualification exclue, ordre de
-       gravité, qualifications retenues, filtres de colonnes ;
+       gravité, qualifications retenues, jours déclinés par valeur, filtres de colonnes ;
      - fiche établissement (options des pages Fiche, colonne Fiche des partenaires, modèles de Config « fiche ») :
        filtres des tuiles, valeurs ignorées, badges colorés par valeur, filtres rapides et avancés ;
      - cartographie (options des pages Cartographie) : valeurs cochées des filtres ;
@@ -125,6 +125,13 @@
       config.gravite = remplacerDansTableau(config.gravite, remplacer);
       filtres.qualValeurs = remplacerDansTableau(filtres.qualValeurs, remplacer);
     }
+    // jours déclinés par valeur : « @plus_grave » désigne la colonne de qualification ; "" = jour sans valeur
+    const declinaison = config.declinaison || {};
+    if (estLaColonne(cible, declinaison.col === "@plus_grave" ? config.qualCol : declinaison.col))
+      declinaison.valeurs = remplacerDansTableau(
+        declinaison.valeurs,
+        (valeur, sur) => valeur && remplacer(valeur, sur),
+      );
     for (const filtre of filtres.colonnes || [])
       if (estLaColonne(cible, filtre && filtre.col)) conditionDeLigne(filtre, remplacer);
   }

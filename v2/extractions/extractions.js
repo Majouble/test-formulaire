@@ -43,6 +43,14 @@ const FUSIONS = {
     "Une valeur n'est reprise que si elle diffère de la précédente : un retour à une valeur antérieure est listé (A, B, A).",
   toutes: "Chaque version non vide donne une entrée, même identique à la précédente.",
 };
+/* Jours déclinés par valeur (2.63.0-alpha.7) : une colonne « Jours – <valeur> » par valeur d'une colonne de la table, une
+   colonne à la fois. Réglage config.declinaison = { col, valeurs } : col = identifiant de la colonne (un jour compte pour
+   chaque valeur vue ce jour-là) ou PLUS_GRAVE (un jour compte une fois, pour sa qualification la plus grave : même règle
+   que les durées de qualification du tableau de bord) ; valeurs = celles à afficher, aucune = toutes, dans la limite de
+   LIMITE_DECLINAISON. Seuls les jours comptés dans « Nb jours de mobilisation » sont déclinés ; "" = jour sans valeur. */
+const PLUS_GRAVE = "@plus_grave";
+const LIMITE_DECLINAISON = 30;
+const SANS_VALEUR = "(sans valeur)";
 function configParDefaut() {
   return {
     tableId: "",
@@ -55,6 +63,7 @@ function configParDefaut() {
     fusCols: [],
     fusion: "distinct",
     prefixeDate: true,
+    declinaison: { col: "", valeurs: [] },
     calc: Object.fromEntries(CALCULEES.map((calculee) => [calculee.key, calculee.defaut])),
   };
 }
@@ -456,10 +465,40 @@ function afficherReglages() {
       majResultat();
     },
   );
+  afficherDeclinaison(cols);
   $("prefixeDate").checked = !!config.prefixeDate;
   if (!FUSIONS[config.fusion]) config.fusion = "distinct";
   $("fusion").value = config.fusion;
   $("fusionAide").textContent = FUSIONS[config.fusion];
+}
+
+// réglage « Décliner les jours par » : colonne, puis valeurs à afficher
+function afficherDeclinaison(cols) {
+  const declinaison = config.declinaison,
+    plusGrave = { id: PLUS_GRAVE, label: `${libelle(config.qualCol)} la plus grave du jour` };
+  remplirSelect($("declCol"), config.qualCol ? [plusGrave, ...cols] : cols, declinaison.col, "— ne pas décliner —");
+  const col = colonneDeclinee();
+  $("declDetail").hidden = !col;
+  if (!col) return;
+  const presentes = valeursProposees(col)
+    .map((proposition) => proposition.valeur)
+    .filter((valeur) => !jourNonCompte(col, valeur));
+  // une valeur cochée qui n'est plus dans les données reste affichée, pour pouvoir la décocher
+  const valeurs = ordonnerValeurs(col, [...new Set([...presentes, ...declinaison.valeurs.filter(Boolean)])]);
+  remplirCases(
+    $("declValeurs"),
+    [...valeurs.map((valeur) => ({ id: valeur, label: valeur })), { id: "", label: SANS_VALEUR }],
+    declinaison.valeurs,
+    () => {
+      declinaison.valeurs = valeursCochees($("declValeurs"));
+      majResultat();
+    },
+  );
+  $("declAide").textContent =
+    (declinaison.col === PLUS_GRAVE
+      ? "Un jour compte une seule fois, pour sa qualification la plus grave : la somme des colonnes donne le nombre de jours de mobilisation."
+      : "Un jour compte pour chaque valeur vue ce jour-là : la somme des colonnes peut dépasser le nombre de jours de mobilisation.") +
+    ` Aucune case cochée : toutes les valeurs, ou les ${LIMITE_DECLINAISON} plus fréquentes.`;
 }
 
 // valeurs proposées dans le menu déroulant d'un filtre de colonne (commun/menu-deroulant.js) : valeurs distinctes de
@@ -616,6 +655,69 @@ function natureColonne(identifiantTable, identifiantColonne) {
   }
   return valeurVue ? "num" : "text";
 }
+// ---------- Jours déclinés par valeur ----------
+// colonne lue pour décliner les jours ("" : pas de déclinaison, ou colonne absente de la table)
+function colonneDeclinee() {
+  const col = config.declinaison.col === PLUS_GRAVE ? config.qualCol : config.declinaison.col;
+  return config.dateCol && (meta[config.tableId] || {})[col] ? col : "";
+}
+// la qualification de retour à la normale (« RAS ») n'est pas un état à décliner
+const jourNonCompte = (col, valeur) => col === config.qualCol && !!config.exclure && valeur === config.exclure;
+// ordre des colonnes : gravité décroissante pour la qualification, ordre des choix, sinon ordre reçu (fréquence)
+function ordonnerValeurs(col, valeurs) {
+  const reference =
+    col === config.qualCol && config.gravite.length
+      ? config.gravite.slice().reverse()
+      : (meta[config.tableId][col] || {}).choices || [];
+  const place = (valeur) => (reference.includes(valeur) ? reference.indexOf(valeur) : reference.length);
+  return valeurs.slice().sort((valeurA, valeurB) => place(valeurA) - place(valeurB));
+}
+// versions d'un établissement ({ r, j }) et jours comptés → Map valeur → nombre de jours
+function compterJoursParValeur(versions, joursComptes, col) {
+  const valeursDuJour = new Map(joursComptes.map((jour) => [jour, new Set()]));
+  versions.forEach(({ r: ligne, j }) => {
+    if (!valeursDuJour.has(j)) return;
+    elementsListe(config.tableId, col, ligne[col])
+      .filter((valeur) => !jourNonCompte(col, valeur))
+      .forEach((valeur) => valeursDuJour.get(j).add(valeur));
+  });
+  const rang = (valeur) => config.gravite.indexOf(valeur),
+    jours = new Map();
+  valeursDuJour.forEach((vues) => {
+    let retenues = vues.size ? [...vues] : [""];
+    if (config.declinaison.col === PLUS_GRAVE)
+      retenues = [retenues.reduce((plusGrave, valeur) => (rang(valeur) > rang(plusGrave) ? valeur : plusGrave))];
+    retenues.forEach((valeur) => jours.set(valeur, (jours.get(valeur) || 0) + 1));
+  });
+  return jours;
+}
+// colonnes « Jours – <valeur> » des établissements retenus : valeurs cochées, sinon celles qui ont au moins un jour
+function colonnesDeclinees(lignesSortie, col) {
+  const totaux = new Map();
+  lignesSortie.forEach((ligneSortie) =>
+    ligneSortie._joursPar.forEach((jours, valeur) => totaux.set(valeur, (totaux.get(valeur) || 0) + jours)),
+  );
+  const cochees = config.declinaison.valeurs,
+    frequentes = [...totaux.keys()]
+      .filter(Boolean)
+      .sort((valeurA, valeurB) => totaux.get(valeurB) - totaux.get(valeurA) || valeurA.localeCompare(valeurB, "fr")),
+    affichees = cochees.length ? cochees.filter(Boolean) : frequentes.slice(0, LIMITE_DECLINAISON),
+    avecSansValeur = cochees.length ? cochees.includes("") : totaux.has("");
+  const valeurs = [...ordonnerValeurs(col, affichees), ...(avecSansValeur ? [""] : [])];
+  return {
+    colonnes: valeurs.map((valeur) => ({
+      key: "jours_" + valeur,
+      label: `Jours – ${valeur.length > 80 ? valeur.slice(0, 80) + "…" : valeur || SANS_VALEUR}`,
+      type: "int",
+    })),
+    masquees: cochees.length ? 0 : frequentes.length - affichees.length,
+  };
+}
+const libelleDeclinaison = () =>
+  config.declinaison.col === PLUS_GRAVE
+    ? `${libelle(config.qualCol)} la plus grave du jour`
+    : libelle(config.declinaison.col);
+
 function calculer() {
   const identifiantTable = config.tableId,
     cle = config.cleCol;
@@ -625,7 +727,8 @@ function calculer() {
   });
   const typeDate = config.dateCol ? ((meta[identifiantTable] || {})[config.dateCol] || {}).type : "";
   const rang = (qualification) => config.gravite.indexOf(qualification);
-  const colonnes = [];
+  const colonnes = [],
+    colDeclinee = colonneDeclinee();
   if (cle) colonnes.push({ key: "cle", label: libelle(cle), type: nature[cle] === "num" ? "num" : "text" });
   config.idCols
     .filter((identifiantColonne) => identifiantColonne !== cle)
@@ -729,6 +832,11 @@ function calculer() {
       ligneSortie.premier = tousJours[0] || "";
       ligneSortie.dernier = tousJours[tousJours.length - 1] || "";
       ligneSortie.jours = tousJours.map(jourCourt).join(", ");
+      if (colDeclinee) {
+        ligneSortie._joursPar = compterJoursParValeur(avecJour, joursMob, colDeclinee);
+        // 0 jour : cellule vide, à l'écran comme dans l'export
+        ligneSortie._joursPar.forEach((jours, valeur) => (ligneSortie["jours_" + valeur] = jours));
+      }
     }
     if (config.qualCol) {
       const qualifications = avecJour
@@ -821,7 +929,17 @@ function calculer() {
     sortie.push(ligneSortie);
   }
 
-  // 5. Tri
+  // 5. Jours déclinés par valeur : colonnes placées après « Nb jours de mobilisation », à défaut après l'identification
+  let valeursMasquees = 0;
+  if (colDeclinee) {
+    const declinees = colonnesDeclinees(sortie, colDeclinee),
+      estIdentification = (colonne) => colonne.key === "cle" || colonne.key.startsWith("id_"),
+      suivante = colonnes.findIndex((colonne) => !estIdentification(colonne) && colonne.key !== "nbJours");
+    colonnes.splice(suivante < 0 ? colonnes.length : suivante, 0, ...declinees.colonnes);
+    valeursMasquees = declinees.masquees;
+  }
+
+  // 6. Tri
   const col = colonnes.find((colonne) => colonne.key === tri.key);
   if (col) {
     sortie.sort((ligneA, ligneB) => tri.sens * comparer(ligneA[col.key], ligneB[col.key], col.type));
@@ -838,6 +956,7 @@ function calculer() {
     lignes: sortie,
     total: groupes.size,
     sources: sources.length,
+    valeursMasquees,
     plusieurs: plusieursPossibles ? sortie.filter((ligneSortie) => ligneSortie._nbFiltres > 1).length : 0,
   };
 
@@ -875,13 +994,16 @@ function majResultat() {
     (resultat.plusieurs ? ` · dont ${resultat.plusieurs} retenu(s) par plusieurs filtres (comptés une fois)` : "") +
     (resultat.lignes.length > LIMITE_APERCU
       ? ` · aperçu limité aux ${LIMITE_APERCU} premiers (l'export contient tout)`
+      : "") +
+    (resultat.valeursMasquees
+      ? ` · jours déclinés pour les ${LIMITE_DECLINAISON} valeurs les plus fréquentes, ${resultat.valeursMasquees} autre(s) sans colonne (à cocher dans les réglages)`
       : "");
   const thead =
     "<thead><tr>" +
     resultat.colonnes
       .map(
         (colonne) =>
-          `<th data-key="${colonne.key}">${esc(colonne.label)} <span class="fleche">${tri.key === colonne.key ? (tri.sens > 0 ? "▲" : "▼") : ""}</span></th>`,
+          `<th data-key="${esc(colonne.key)}">${esc(colonne.label)} <span class="fleche">${tri.key === colonne.key ? (tri.sens > 0 ? "▲" : "▼") : ""}</span></th>`,
       )
       .join("") +
     "</tr></thead>";
@@ -1030,6 +1152,15 @@ function resumeParametres() {
     lignesParametres.push(["Jours de mobilisation", `min ${filtres.joursMin || "–"} / max ${filtres.joursMax || "–"}`]);
   if (config.exclure && config.qualCol)
     lignesParametres.push(["Jours non comptés", `jours entièrement en « ${config.exclure} »`]);
+  if (colonneDeclinee())
+    lignesParametres.push([
+      "Jours déclinés par",
+      `${libelleDeclinaison()} (${
+        config.declinaison.col === PLUS_GRAVE
+          ? "un jour compte une fois, pour sa qualification la plus grave"
+          : "un jour compte pour chaque valeur vue ce jour-là"
+      })${resultat.valeursMasquees ? ` ; ${LIMITE_DECLINAISON} valeurs les plus fréquentes, ${resultat.valeursMasquees} autre(s) sans colonne` : ""}`,
+    ]);
   if (filtres.qualValeurs.length)
     lignesParametres.push([`Qualification (${$("qualMode").selectedOptions[0].text})`, filtres.qualValeurs.join(", ")]);
   const fcol = filtresColActifs();
@@ -1161,7 +1292,10 @@ async function majDemande() {
 function resumeDemande() {
   const modele = $("modele").value !== "" && modeles[$("modele").value];
   const parametres = resumeParametres()
-    .filter(([k]) => !/^(Extraction réalisée|Table|Regroupement|Jours non comptés|Établissements retenus)/.test(k))
+    .filter(
+      ([k]) =>
+        !/^(Extraction réalisée|Table|Regroupement|Jours non comptés|Jours déclinés|Établissements retenus)/.test(k),
+    )
     .map(([k, valeur]) => `${k} : ${valeur}`);
   return ["Extractions" + (modele ? ` (modèle « ${modele.nom} »)` : ""), ...parametres].join(" ; ").slice(0, 400);
 }
@@ -1187,6 +1321,7 @@ $("table").addEventListener("change", (evenement) => changerTable(evenement.targ
 ["cleCol", "dateCol"].forEach((id) =>
   $(id).addEventListener("change", (evenement) => {
     config[id] = evenement.target.value;
+    afficherDeclinaison(colonnesTable());
     majResultat();
     sauvegarder();
   }),
@@ -1194,6 +1329,7 @@ $("table").addEventListener("change", (evenement) => changerTable(evenement.targ
 $("qualCol").addEventListener("change", (evenement) => {
   config.qualCol = evenement.target.value;
   config.gravite = [];
+  if (config.declinaison.col === PLUS_GRAVE) config.declinaison.valeurs = [];
   filtres.qualValeurs = [];
   afficherReglages();
   afficherFiltres();
@@ -1202,6 +1338,7 @@ $("qualCol").addEventListener("change", (evenement) => {
 });
 $("exclure").addEventListener("change", (evenement) => {
   config.exclure = evenement.target.value;
+  afficherDeclinaison(colonnesTable());
   majResultat();
   sauvegarder();
 });
@@ -1210,6 +1347,7 @@ $("gravite").addEventListener("change", (evenement) => {
     .split("\n")
     .map((morceau) => morceau.trim())
     .filter(Boolean);
+  afficherDeclinaison(colonnesTable());
   afficherFiltres();
   majResultat();
   sauvegarder();
@@ -1225,7 +1363,13 @@ $("fusion").addEventListener("change", (evenement) => {
   majResultat();
   sauvegarder();
 });
-["idCols", "fusCols", "calcCols"].forEach((id) => $(id).addEventListener("change", sauvegarder));
+$("declCol").addEventListener("change", (evenement) => {
+  config.declinaison = { col: evenement.target.value, valeurs: [] };
+  afficherDeclinaison(colonnesTable());
+  majResultat();
+  sauvegarder();
+});
+["idCols", "fusCols", "calcCols", "declValeurs"].forEach((id) => $(id).addEventListener("change", sauvegarder));
 [
   ["du", "change"],
   ["au", "change"],
