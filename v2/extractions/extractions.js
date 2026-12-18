@@ -43,14 +43,24 @@ const FUSIONS = {
     "Une valeur n'est reprise que si elle diffère de la précédente : un retour à une valeur antérieure est listé (A, B, A).",
   toutes: "Chaque version non vide donne une entrée, même identique à la précédente.",
 };
-/* Jours déclinés par valeur (2.63.0-alpha.7) : une colonne « Jours – <valeur> » par valeur d'une colonne de la table, une
-   colonne à la fois. Réglage config.declinaison = { col, valeurs } : col = identifiant de la colonne (un jour compte pour
-   chaque valeur vue ce jour-là) ou PLUS_GRAVE (un jour compte une fois, pour sa qualification la plus grave : même règle
-   que les durées de qualification du tableau de bord) ; valeurs = celles à afficher, aucune = toutes, dans la limite de
-   LIMITE_DECLINAISON. Seuls les jours comptés dans « Nb jours de mobilisation » sont déclinés ; "" = jour sans valeur. */
+/* Décomptes par colonne (2.63.0-alpha.7 ; plusieurs décomptes : 2.63.0-alpha.8). config.decomptes = [{ col, mesure,
+   valeurs }], chacun ajoute ses colonnes après « Nb jours de mobilisation » :
+   - mesure « jours » : une colonne « Jours – <valeur> » par valeur de la colonne col. col = PLUS_GRAVE : un jour compte
+     une fois, pour sa qualification la plus grave (même règle que les durées de qualification du tableau de bord) ;
+     autre colonne : un jour compte pour chaque valeur vue ce jour-là. Seuls les jours comptés dans « Nb jours de
+     mobilisation » sont déclinés ; "" = jour sans valeur. valeurs = celles à afficher ; aucune = celles qui ont au moins
+     un jour, dans la limite de LIMITE_DECLINAISON.
+   - mesure « somme » (colonne de nombres) : une colonne « Somme – <colonne> », somme sur la période de la valeur de la
+     dernière version de chaque dossier. Une mise à jour reprend toutes les réponses de la version précédente : additionner
+     toutes les versions compterait plusieurs fois les mêmes faits ; la dernière version donne l'état de chaque jour.
+   Réglage d'avant la 2.63.0-alpha.8 : config.declinaison = { col, valeurs }, repris comme premier décompte. */
 const PLUS_GRAVE = "@plus_grave";
 const LIMITE_DECLINAISON = 30;
 const SANS_VALEUR = "(sans valeur)";
+const MESURES_DECOMPTE = [
+  ["jours", "nombre de jours par valeur"],
+  ["somme", "somme (état de chaque jour)"],
+];
 function configParDefaut() {
   return {
     tableId: "",
@@ -63,9 +73,23 @@ function configParDefaut() {
     fusCols: [],
     fusion: "distinct",
     prefixeDate: true,
-    declinaison: { col: "", valeurs: [] },
+    decomptes: [],
     calc: Object.fromEntries(CALCULEES.map((calculee) => [calculee.key, calculee.defaut])),
   };
+}
+// configuration enregistrée (page, modèle) → configuration complète ; reprise du décompte unique d'avant la 2.63.0-alpha.8
+function reprendreConfig(enregistree) {
+  const reprise = Object.assign(configParDefaut(), JSON.parse(JSON.stringify(enregistree || {})));
+  if (!Array.isArray(reprise.decomptes)) reprise.decomptes = [];
+  if (reprise.declinaison && reprise.declinaison.col && !reprise.decomptes.length)
+    reprise.decomptes = [{ col: reprise.declinaison.col, mesure: "jours", valeurs: reprise.declinaison.valeurs || [] }];
+  delete reprise.declinaison;
+  reprise.decomptes = reprise.decomptes.map((decompte) => ({
+    col: decompte.col || "",
+    mesure: decompte.mesure === "somme" ? "somme" : "jours",
+    valeurs: Array.isArray(decompte.valeurs) ? decompte.valeurs : [],
+  }));
+  return reprise;
 }
 function filtresVides() {
   return {
@@ -465,40 +489,79 @@ function afficherReglages() {
       majResultat();
     },
   );
-  afficherDeclinaison(cols);
+  afficherDecomptes();
   $("prefixeDate").checked = !!config.prefixeDate;
   if (!FUSIONS[config.fusion]) config.fusion = "distinct";
   $("fusion").value = config.fusion;
   $("fusionAide").textContent = FUSIONS[config.fusion];
 }
 
-// réglage « Décliner les jours par » : colonne, puis valeurs à afficher
-function afficherDeclinaison(cols) {
-  const declinaison = config.declinaison,
+// réglage « Décomptes par colonne » : un bloc par décompte (colonne, mesure, valeurs à afficher)
+function afficherDecomptes() {
+  const zone = $("decomptes"),
+    cols = colonnesTable(),
     plusGrave = { id: PLUS_GRAVE, label: `${libelle(config.qualCol)} la plus grave du jour` };
-  remplirSelect($("declCol"), config.qualCol ? [plusGrave, ...cols] : cols, declinaison.col, "— ne pas décliner —");
-  const col = colonneDeclinee();
-  $("declDetail").hidden = !col;
-  if (!col) return;
-  const presentes = valeursProposees(col)
-    .map((proposition) => proposition.valeur)
-    .filter((valeur) => !jourNonCompte(col, valeur));
-  // une valeur cochée qui n'est plus dans les données reste affichée, pour pouvoir la décocher
-  const valeurs = ordonnerValeurs(col, [...new Set([...presentes, ...declinaison.valeurs.filter(Boolean)])]);
-  remplirCases(
-    $("declValeurs"),
-    [...valeurs.map((valeur) => ({ id: valeur, label: valeur })), { id: "", label: SANS_VALEUR }],
-    declinaison.valeurs,
-    () => {
-      declinaison.valeurs = valeursCochees($("declValeurs"));
-      majResultat();
-    },
-  );
-  $("declAide").textContent =
-    (declinaison.col === PLUS_GRAVE
-      ? "Un jour compte une seule fois, pour sa qualification la plus grave : la somme des colonnes donne le nombre de jours de mobilisation."
-      : "Un jour compte pour chaque valeur vue ce jour-là : la somme des colonnes peut dépasser le nombre de jours de mobilisation.") +
-    ` Aucune case cochée : toutes les valeurs, ou les ${LIMITE_DECLINAISON} plus fréquentes.`;
+  zone.innerHTML = "";
+  config.decomptes.forEach((decompte, i) => {
+    const bloc = document.createElement("div");
+    bloc.className = "decompte";
+    bloc.dataset.i = i;
+    const choixColonne = document.createElement("select");
+    choixColonne.dataset.champ = "col";
+    choixColonne.setAttribute("aria-label", `Colonne du décompte ${i + 1}`);
+    remplirSelect(choixColonne, config.qualCol ? [plusGrave, ...cols] : cols, decompte.col, "— colonne —");
+    const retirer = document.createElement("button");
+    retirer.type = "button";
+    retirer.className = "icone";
+    retirer.dataset.retirer = i;
+    retirer.title = "Retirer ce décompte";
+    retirer.textContent = "✕";
+    const ligne = document.createElement("div");
+    ligne.className = "ligne";
+    ligne.append(choixColonne, retirer);
+    bloc.append(ligne);
+    const col = colonneDecompte(decompte);
+    if (col && decompte.col !== PLUS_GRAVE && natureColonne(config.tableId, col) === "num") {
+      const choixMesure = document.createElement("select");
+      choixMesure.dataset.champ = "mesure";
+      choixMesure.setAttribute("aria-label", `Mesure du décompte ${i + 1}`);
+      MESURES_DECOMPTE.forEach(([id, texte]) => choixMesure.add(new Option(texte, id)));
+      choixMesure.value = decompte.mesure;
+      bloc.append(choixMesure);
+    }
+    const aide = document.createElement("div");
+    aide.className = "aide";
+    if (col && decompte.mesure === "jours") {
+      const presentes = valeursProposees(col)
+        .map((proposition) => proposition.valeur)
+        .filter((valeur) => !jourNonCompte(col, valeur));
+      // une valeur cochée qui n'est plus dans les données reste affichée, pour pouvoir la décocher
+      const valeurs = ordonnerValeurs(col, [...new Set([...presentes, ...decompte.valeurs.filter(Boolean)])]);
+      const cases = document.createElement("div");
+      cases.className = "cases";
+      remplirCases(
+        cases,
+        [...valeurs.map((valeur) => ({ id: valeur, label: valeur })), { id: "", label: SANS_VALEUR }],
+        decompte.valeurs,
+        () => {
+          decompte.valeurs = valeursCochees(cases);
+          majResultat();
+          sauvegarder();
+        },
+      );
+      bloc.append(cases);
+      aide.textContent =
+        (decompte.col === PLUS_GRAVE
+          ? "Un jour compte une seule fois, pour sa qualification la plus grave : la somme des colonnes donne le nombre de jours de mobilisation."
+          : "Un jour compte pour chaque valeur vue ce jour-là : la somme des colonnes peut dépasser le nombre de jours de mobilisation.") +
+        ` Aucune case cochée : toutes les valeurs, ou les ${LIMITE_DECLINAISON} plus fréquentes.`;
+    } else if (col)
+      aide.textContent =
+        "Somme sur la période de la dernière version de chaque dossier (l'état de chaque jour) : une mise à jour reprend les réponses de la version précédente, qui ne sont donc pas comptées deux fois.";
+    else if (decompte.col && !config.dateCol) aide.textContent = "Choisir la date du dossier pour compter les jours.";
+    if (aide.textContent) bloc.append(aide);
+    zone.append(bloc);
+  });
 }
 
 // valeurs proposées dans le menu déroulant d'un filtre de colonne (commun/menu-deroulant.js) : valeurs distinctes de
@@ -655,11 +718,12 @@ function natureColonne(identifiantTable, identifiantColonne) {
   }
   return valeurVue ? "num" : "text";
 }
-// ---------- Jours déclinés par valeur ----------
-// colonne lue pour décliner les jours ("" : pas de déclinaison, ou colonne absente de la table)
-function colonneDeclinee() {
-  const col = config.declinaison.col === PLUS_GRAVE ? config.qualCol : config.declinaison.col;
-  return config.dateCol && (meta[config.tableId] || {})[col] ? col : "";
+// ---------- Décomptes par colonne ----------
+// colonne lue par un décompte ("" : colonne absente de la table, ou date du dossier manquante pour compter des jours)
+function colonneDecompte(decompte) {
+  const col = decompte.col === PLUS_GRAVE ? config.qualCol : decompte.col;
+  if (!col || !(meta[config.tableId] || {})[col]) return "";
+  return decompte.mesure === "jours" && !config.dateCol ? "" : col;
 }
 // la qualification de retour à la normale (« RAS ») n'est pas un état à décliner
 const jourNonCompte = (col, valeur) => col === config.qualCol && !!config.exclure && valeur === config.exclure;
@@ -673,7 +737,7 @@ function ordonnerValeurs(col, valeurs) {
   return valeurs.slice().sort((valeurA, valeurB) => place(valeurA) - place(valeurB));
 }
 // versions d'un établissement ({ r, j }) et jours comptés → Map valeur → nombre de jours
-function compterJoursParValeur(versions, joursComptes, col) {
+function compterJoursParValeur(decompte, versions, joursComptes, col) {
   const valeursDuJour = new Map(joursComptes.map((jour) => [jour, new Set()]));
   versions.forEach(({ r: ligne, j }) => {
     if (!valeursDuJour.has(j)) return;
@@ -685,19 +749,29 @@ function compterJoursParValeur(versions, joursComptes, col) {
     jours = new Map();
   valeursDuJour.forEach((vues) => {
     let retenues = vues.size ? [...vues] : [""];
-    if (config.declinaison.col === PLUS_GRAVE)
+    if (decompte.col === PLUS_GRAVE)
       retenues = [retenues.reduce((plusGrave, valeur) => (rang(valeur) > rang(plusGrave) ? valeur : plusGrave))];
     retenues.forEach((valeur) => jours.set(valeur, (jours.get(valeur) || 0) + 1));
   });
   return jours;
 }
-// colonnes « Jours – <valeur> » des établissements retenus : valeurs cochées, sinon celles qui ont au moins un jour
-function colonnesDeclinees(lignesSortie, col) {
+// somme d'une colonne de nombres sur les dernières versions des dossiers ; null si aucun nombre
+function sommeDerniereVersion(versions, col, dernieres) {
+  let somme = null;
+  versions.forEach(({ r: ligne }) => {
+    if (!dernieres.has(ligne.id)) return;
+    const nombre = enNombre(ligne[col]);
+    if (nombre !== null && typeof ligne[col] !== "boolean") somme = (somme || 0) + nombre;
+  });
+  return somme === null ? null : Math.round(somme * 1e6) / 1e6;
+}
+// colonnes « Jours – <valeur> » d'un décompte : valeurs cochées, sinon celles qui ont au moins un jour (30 au plus)
+function colonnesJours(decompte, i, lignesSortie, col) {
   const totaux = new Map();
   lignesSortie.forEach((ligneSortie) =>
-    ligneSortie._joursPar.forEach((jours, valeur) => totaux.set(valeur, (totaux.get(valeur) || 0) + jours)),
+    ligneSortie._joursPar[i].forEach((jours, valeur) => totaux.set(valeur, (totaux.get(valeur) || 0) + jours)),
   );
-  const cochees = config.declinaison.valeurs,
+  const cochees = decompte.valeurs,
     frequentes = [...totaux.keys()]
       .filter(Boolean)
       .sort((valeurA, valeurB) => totaux.get(valeurB) - totaux.get(valeurA) || valeurA.localeCompare(valeurB, "fr")),
@@ -706,17 +780,16 @@ function colonnesDeclinees(lignesSortie, col) {
   const valeurs = [...ordonnerValeurs(col, affichees), ...(avecSansValeur ? [""] : [])];
   return {
     colonnes: valeurs.map((valeur) => ({
-      key: "jours_" + valeur,
+      key: `d${i}_${valeur}`,
       label: `Jours – ${valeur.length > 80 ? valeur.slice(0, 80) + "…" : valeur || SANS_VALEUR}`,
       type: "int",
+      decompte: i,
     })),
     masquees: cochees.length ? 0 : frequentes.length - affichees.length,
   };
 }
-const libelleDeclinaison = () =>
-  config.declinaison.col === PLUS_GRAVE
-    ? `${libelle(config.qualCol)} la plus grave du jour`
-    : libelle(config.declinaison.col);
+const libelleDecompte = (decompte) =>
+  decompte.col === PLUS_GRAVE ? `${libelle(config.qualCol)} la plus grave du jour` : libelle(decompte.col);
 
 function calculer() {
   const identifiantTable = config.tableId,
@@ -728,7 +801,12 @@ function calculer() {
   const typeDate = config.dateCol ? ((meta[identifiantTable] || {})[config.dateCol] || {}).type : "";
   const rang = (qualification) => config.gravite.indexOf(qualification);
   const colonnes = [],
-    colDeclinee = colonneDeclinee();
+    decomptes = config.decomptes
+      .map((decompte, i) => ({ decompte, i, col: colonneDecompte(decompte) }))
+      .filter((actif) => actif.col),
+    dernieres = decomptes.some((actif) => actif.decompte.mesure === "somme")
+      ? dernieresVersions(identifiantTable)
+      : null;
   if (cle) colonnes.push({ key: "cle", label: libelle(cle), type: nature[cle] === "num" ? "num" : "text" });
   config.idCols
     .filter((identifiantColonne) => identifiantColonne !== cle)
@@ -832,11 +910,14 @@ function calculer() {
       ligneSortie.premier = tousJours[0] || "";
       ligneSortie.dernier = tousJours[tousJours.length - 1] || "";
       ligneSortie.jours = tousJours.map(jourCourt).join(", ");
-      if (colDeclinee) {
-        ligneSortie._joursPar = compterJoursParValeur(avecJour, joursMob, colDeclinee);
-        // 0 jour : cellule vide, à l'écran comme dans l'export
-        ligneSortie._joursPar.forEach((jours, valeur) => (ligneSortie["jours_" + valeur] = jours));
-      }
+      ligneSortie._joursPar = [];
+      decomptes
+        .filter((actif) => actif.decompte.mesure === "jours")
+        .forEach(({ decompte, i, col }) => {
+          ligneSortie._joursPar[i] = compterJoursParValeur(decompte, avecJour, joursMob, col);
+          // 0 jour : cellule vide, à l'écran comme dans l'export
+          ligneSortie._joursPar[i].forEach((jours, valeur) => (ligneSortie[`d${i}_${valeur}`] = jours));
+        });
     }
     if (config.qualCol) {
       const qualifications = avecJour
@@ -854,6 +935,9 @@ function calculer() {
         .join(" → ");
     }
     ligneSortie.nbVersions = lignesGroupe.length;
+    decomptes
+      .filter((actif) => actif.decompte.mesure === "somme")
+      .forEach(({ i, col }) => (ligneSortie[`d${i}_somme`] = sommeDerniereVersion(avecJour, col, dernieres)));
     /* Colonnes fusionnées : une entrée par valeur, dans l'ordre chronologique ; les valeurs répétées suivent le réglage
        « fusion » (2.62.0-alpha.42) : « distinct » (une fois, à sa première date ; défaut), « changements » (reprise si elle
        diffère de la précédente entrée), « toutes » (chaque version non vide). Avec « préfixer par la date »
@@ -929,14 +1013,28 @@ function calculer() {
     sortie.push(ligneSortie);
   }
 
-  // 5. Jours déclinés par valeur : colonnes placées après « Nb jours de mobilisation », à défaut après l'identification
+  // 5. Décomptes par colonne : placés après « Nb jours de mobilisation », à défaut après l'identification ; un libellé
+  // répété (même valeur dans deux décomptes) porte le nom de son décompte
   let valeursMasquees = 0;
-  if (colDeclinee) {
-    const declinees = colonnesDeclinees(sortie, colDeclinee),
-      estIdentification = (colonne) => colonne.key === "cle" || colonne.key.startsWith("id_"),
+  const ajoutees = [];
+  decomptes.forEach(({ decompte, i, col }) => {
+    if (decompte.mesure === "somme") {
+      ajoutees.push({ key: `d${i}_somme`, label: `Somme – ${libelle(col)}`, type: "num", decompte: i });
+      return;
+    }
+    const jours = colonnesJours(decompte, i, sortie, col);
+    ajoutees.push(...jours.colonnes);
+    valeursMasquees += jours.masquees;
+  });
+  ajoutees.forEach((colonne) => {
+    if (ajoutees.filter((autre) => autre.label === colonne.label).length > 1)
+      colonne.suffixe = ` (${libelleDecompte(config.decomptes[colonne.decompte])})`;
+  });
+  ajoutees.forEach((colonne) => (colonne.label += colonne.suffixe || ""));
+  if (ajoutees.length) {
+    const estIdentification = (colonne) => colonne.key === "cle" || colonne.key.startsWith("id_"),
       suivante = colonnes.findIndex((colonne) => !estIdentification(colonne) && colonne.key !== "nbJours");
-    colonnes.splice(suivante < 0 ? colonnes.length : suivante, 0, ...declinees.colonnes);
-    valeursMasquees = declinees.masquees;
+    colonnes.splice(suivante < 0 ? colonnes.length : suivante, 0, ...ajoutees);
   }
 
   // 6. Tri
@@ -996,7 +1094,7 @@ function majResultat() {
       ? ` · aperçu limité aux ${LIMITE_APERCU} premiers (l'export contient tout)`
       : "") +
     (resultat.valeursMasquees
-      ? ` · jours déclinés pour les ${LIMITE_DECLINAISON} valeurs les plus fréquentes, ${resultat.valeursMasquees} autre(s) sans colonne (à cocher dans les réglages)`
+      ? ` · jours par valeur : ${LIMITE_DECLINAISON} valeurs les plus fréquentes par décompte, ${resultat.valeursMasquees} autre(s) sans colonne (à cocher dans les réglages)`
       : "");
   const thead =
     "<thead><tr>" +
@@ -1152,15 +1250,24 @@ function resumeParametres() {
     lignesParametres.push(["Jours de mobilisation", `min ${filtres.joursMin || "–"} / max ${filtres.joursMax || "–"}`]);
   if (config.exclure && config.qualCol)
     lignesParametres.push(["Jours non comptés", `jours entièrement en « ${config.exclure} »`]);
-  if (colonneDeclinee())
-    lignesParametres.push([
-      "Jours déclinés par",
-      `${libelleDeclinaison()} (${
-        config.declinaison.col === PLUS_GRAVE
-          ? "un jour compte une fois, pour sa qualification la plus grave"
-          : "un jour compte pour chaque valeur vue ce jour-là"
-      })${resultat.valeursMasquees ? ` ; ${LIMITE_DECLINAISON} valeurs les plus fréquentes, ${resultat.valeursMasquees} autre(s) sans colonne` : ""}`,
-    ]);
+  config.decomptes.forEach((decompte) => {
+    const col = colonneDecompte(decompte);
+    if (!col) return;
+    if (decompte.mesure === "somme")
+      lignesParametres.push([
+        "Somme de",
+        `${libelle(col)} (dernière version de chaque dossier, c'est-à-dire l'état de chaque jour, sur la période)`,
+      ]);
+    else
+      lignesParametres.push([
+        "Jours déclinés par",
+        `${libelleDecompte(decompte)} (${
+          decompte.col === PLUS_GRAVE
+            ? "un jour compte une fois, pour sa qualification la plus grave"
+            : "un jour compte pour chaque valeur vue ce jour-là"
+        })${decompte.valeurs.length ? "" : ` ; ${LIMITE_DECLINAISON} valeurs les plus fréquentes au plus`}`,
+      ]);
+  });
   if (filtres.qualValeurs.length)
     lignesParametres.push([`Qualification (${$("qualMode").selectedOptions[0].text})`, filtres.qualValeurs.join(", ")]);
   const fcol = filtresColActifs();
@@ -1294,7 +1401,9 @@ function resumeDemande() {
   const parametres = resumeParametres()
     .filter(
       ([k]) =>
-        !/^(Extraction réalisée|Table|Regroupement|Jours non comptés|Jours déclinés|Établissements retenus)/.test(k),
+        !/^(Extraction réalisée|Table|Regroupement|Jours non comptés|Jours déclinés|Somme de|Établissements retenus)/.test(
+          k,
+        ),
     )
     .map(([k, valeur]) => `${k} : ${valeur}`);
   return ["Extractions" + (modele ? ` (modèle « ${modele.nom} »)` : ""), ...parametres].join(" ; ").slice(0, 400);
@@ -1321,7 +1430,7 @@ $("table").addEventListener("change", (evenement) => changerTable(evenement.targ
 ["cleCol", "dateCol"].forEach((id) =>
   $(id).addEventListener("change", (evenement) => {
     config[id] = evenement.target.value;
-    afficherDeclinaison(colonnesTable());
+    afficherDecomptes();
     majResultat();
     sauvegarder();
   }),
@@ -1329,7 +1438,9 @@ $("table").addEventListener("change", (evenement) => changerTable(evenement.targ
 $("qualCol").addEventListener("change", (evenement) => {
   config.qualCol = evenement.target.value;
   config.gravite = [];
-  if (config.declinaison.col === PLUS_GRAVE) config.declinaison.valeurs = [];
+  config.decomptes.forEach((decompte) => {
+    if (decompte.col === PLUS_GRAVE) decompte.valeurs = [];
+  });
   filtres.qualValeurs = [];
   afficherReglages();
   afficherFiltres();
@@ -1338,7 +1449,7 @@ $("qualCol").addEventListener("change", (evenement) => {
 });
 $("exclure").addEventListener("change", (evenement) => {
   config.exclure = evenement.target.value;
-  afficherDeclinaison(colonnesTable());
+  afficherDecomptes();
   majResultat();
   sauvegarder();
 });
@@ -1347,7 +1458,7 @@ $("gravite").addEventListener("change", (evenement) => {
     .split("\n")
     .map((morceau) => morceau.trim())
     .filter(Boolean);
-  afficherDeclinaison(colonnesTable());
+  afficherDecomptes();
   afficherFiltres();
   majResultat();
   sauvegarder();
@@ -1363,13 +1474,38 @@ $("fusion").addEventListener("change", (evenement) => {
   majResultat();
   sauvegarder();
 });
-$("declCol").addEventListener("change", (evenement) => {
-  config.declinaison = { col: evenement.target.value, valeurs: [] };
-  afficherDeclinaison(colonnesTable());
+// décomptes par colonne : colonne, mesure, ajout, retrait (les cases des valeurs ont leur propre écoute)
+$("decomptes").addEventListener("change", (evenement) => {
+  const controle = evenement.target.closest("select[data-champ]");
+  if (!controle) return;
+  const decompte = config.decomptes[+controle.closest("[data-i]").dataset.i];
+  if (controle.dataset.champ === "col") {
+    decompte.col = controle.value;
+    decompte.valeurs = [];
+    const col = colonneDecompte({ ...decompte, mesure: "somme" });
+    // colonne de nombres : somme proposée d'abord
+    decompte.mesure =
+      col && decompte.col !== PLUS_GRAVE && natureColonne(config.tableId, col) === "num" ? "somme" : "jours";
+  } else decompte.mesure = controle.value;
+  afficherDecomptes();
   majResultat();
   sauvegarder();
 });
-["idCols", "fusCols", "calcCols", "declValeurs"].forEach((id) => $(id).addEventListener("change", sauvegarder));
+$("decomptes").addEventListener("click", (evenement) => {
+  const bouton = evenement.target.closest("[data-retirer]");
+  if (!bouton) return;
+  config.decomptes.splice(+bouton.dataset.retirer, 1);
+  afficherDecomptes();
+  majResultat();
+  sauvegarder();
+});
+$("ajoutDecompte").addEventListener("click", () => {
+  config.decomptes.push({ col: "", mesure: "jours", valeurs: [] });
+  afficherDecomptes();
+  const listes = $("decomptes").querySelectorAll('select[data-champ="col"]');
+  listes[listes.length - 1].focus();
+});
+["idCols", "fusCols", "calcCols"].forEach((id) => $(id).addEventListener("change", sauvegarder));
 [
   ["du", "change"],
   ["au", "change"],
@@ -1502,7 +1638,7 @@ $("modele").addEventListener("change", async (evenement) => {
   const modele = modeles[evenement.target.value];
   if (!modele) return;
   const tableChange = modele.config.tableId !== config.tableId;
-  config = Object.assign(configParDefaut(), JSON.parse(JSON.stringify(modele.config)));
+  config = reprendreConfig(modele.config);
   filtres = normaliserFiltres(JSON.parse(JSON.stringify(modele.filtres)));
   tri = { key: null, sens: -1 };
   if (tableChange) await chargerEtAfficher(false);
@@ -1522,7 +1658,7 @@ async function demarrer(options) {
   let opts = options && options.config ? options : null;
   if (!opts) opts = Outils.stockage.lireJSON("prisme-extractions");
   if (opts) {
-    config = Object.assign(configParDefaut(), opts.config || {});
+    config = reprendreConfig(opts.config);
     filtres = normaliserFiltres(opts.filtres);
     modelesPage = opts.modeles || [];
   }
