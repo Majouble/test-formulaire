@@ -14,7 +14,7 @@ OK     choix multiples : chaque élément compte, le jour en RAS n'est pas décl
        texte calculé : {"Yvelines":"4","(sans valeur)":""} (total 4)
 OK     colonne texte : acceptée comme les autres
 OK     texte libre : 30 colonnes, les valeurs les plus fréquentes d'abord
-       2 établissement(s) retenu(s) sur 2 · 48 ligne(s) source(s) · jours déclinés pour les 30 valeurs les plus fréquentes, 11 autre(s) sans colonne (à cocher dans les réglages)
+       2 établissement(s) retenu(s) sur 2 · 48 ligne(s) source(s) · jours par valeur : 30 valeurs les plus fréquentes par décompte, 11 autre(s) sans colonne (à cocher dans les réglages)
 OK     valeurs sans colonne annoncées
 OK     valeur cochée : sa seule colonne
 OK     qualification : une seule colonne si une seule valeur cochée
@@ -23,11 +23,22 @@ OK     tri numérique sur une colonne déclinée
 OK     réglage enregistré avec la page
 OK     déclinaison retirée
 OK     modèle appliqué : déclinaison et valeurs cochées reprises
+OK     colonne de nombres : somme proposée d'office
+       Jours – Fermé | Jours – Perturbé | Jours – (sans valeur) | Somme – Tirs de mortiers
+OK     deux décomptes côte à côte, dans l'ordre des réglages
+OK     somme sur la dernière version de chaque dossier : 6 (et non 8), vide sans nombre
+OK     premier décompte inchangé
+OK     colonne de nombres comptée en jours par valeur si on le choisit
+OK     même valeur dans deux décomptes : libellés distingués (Jours – Fermé (Qualification la plus grave du jour) | Jours – Fermé (Qualification))
+OK     réglage de la 2.63.0-alpha.7 repris comme premier décompte
 OK     Excel : nombres, 0 jour = cellule vide [1,null]
-       Jours déclinés par = Qualification la plus grave du jour (un jour compte une fois, pour sa qualification la plus grave)
+OK     Excel : somme des tirs en nombre
+       Jours déclinés par = Qualification la plus grave du jour (un jour compte une fois, pour sa qualification la plus grave) ; 30 valeurs les plus fréquentes au plus
+       Somme de = Tirs de mortiers (dernière version de chaque dossier, c'est-à-dire l'état de chaque jour, sur la période)
 OK     règle rappelée dans l'onglet « Paramètres »
+OK     règle de la somme rappelée dans l'onglet « Paramètres »
 OK     CSV : colonnes déclinées présentes
-OK     sans date du dossier : pas de déclinaison
+OK     sans date du dossier : pas de jours par valeur (signalé), la somme reste
 OK     date rétablie : déclinaison de nouveau affichée
 OK     changement de table : déclinaison effacée
 extractions-jours-par-valeur : tout est conforme

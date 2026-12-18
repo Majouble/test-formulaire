@@ -92,7 +92,8 @@ details[open] > summary {
 .panel .large {
   grid-column: 1 / -1;
 }
-label.titre {
+label.titre,
+.panel span.titre {
   display: block;
   font-weight: 600;
   font-size: 12px;
@@ -332,4 +333,17 @@ button.lien {
 }
 .modeles input {
   width: 200px;
+}
+.decompte {
+  border: 1px solid var(--bord);
+  border-radius: 4px;
+  padding: 6px;
+  margin: 4px 0;
+}
+.decompte .ligne {
+  display: flex;
+  gap: 4px;
+}
+.decompte > select {
+  margin-top: 4px;
 }
