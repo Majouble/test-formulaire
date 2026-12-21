@@ -26,7 +26,7 @@
     },
     {
       "parameters": {
-        "jsCode": "/* Publication des signalements dans Tchap : Grist envoie au webhook chaque ligne ajoutée à la table des réponses (une\n   ligne par version de signalement), par lots ; ce nœud prépare un message par ligne, et le nœud « Tchap » le publie.\n   Aucune clé n'est écrite dans ce workflow : elles sont dans les identifiants n8n (credentials) des nœuds.\n   - « Grist (webhook) » : identifiant « Header Auth », nom Authorization, valeur = la chaîne saisie dans le champ\n     « Header Authorization » du webhook de Grist (par exemple Bearer suivi d'une clé tirée au hasard) ;\n   - « Tchap » : identifiant « Matrix API » (serveur Tchap et jeton d'accès du compte qui publie).\n   Lignes écartées : celles écrites par un import (auteur, ou à défaut commentaire, qui commence par un des AUTEURS_EXCLUS),\n   sans quoi l'import d'un gros fichier publierait un message par dossier. */\n\n// ===== À RÉGLER =====\nconst SALON = '!identifiant-du-salon:agent.education.tchap.gouv.fr';   // Tchap : paramètres du salon › Avancé\nconst COL_TITRE = 'Initial_Suivi2';             // colonne (formule) du titre du message ; vide = pas de titre\nconst COL_DESCRIPTION = 'Description_Word_';    // description avec les ajouts marqués (colonne installée par PRISME)\nconst COL_AUTEUR = 'Auteur';\nconst COL_COMMENTAIRE = 'Commentaire';          // l'import marque aussi le commentaire (documents sans colonne Auteur)\n// Débuts d'auteur (ou de commentaire) à ne pas publier. Ajouter 'Mode secours : ' pour ne pas publier non plus les\n// saisies hors ligne réintégrées (elles arrivent toutes d'un coup, au retour du réseau).\nconst AUTEURS_EXCLUS = ['Import : base des fermetures'];\n// Rendu des ajouts : \"souligne\" (lisible partout, y compris sur mobile), \"surligne\" (ordinateur seulement),\n// ou \"les deux\" (souligné partout, et surligné en plus sur ordinateur)\nconst RENDU_AJOUTS = 'souligne';\n// =====================\n\n// Échappe les caractères HTML, puis convertit le gras (**…**) et les mises en évidence (==…==) au format attendu par Matrix/Tchap.\n// Les ==…== viennent de deux sources qui peuvent se chevaucher : les ajouts repérés par la formule Description_Word_,\n// et les changements de qualification écrits par le widget (« RAS → ==Blocage== »). Ils sont donc lus comme des\n// ouvertures et des fermetures imbriquables, et tout ce qui est marqué au moins une fois est mis en évidence.\nconst echapper = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst BALISES = {\n  souligne: ['<u>', '</u>'],\n  surligne: ['<span data-mx-bg-color=\"#ffff00\" data-mx-color=\"#000000\">', '</span>'],\n  'les deux': ['<u><span data-mx-bg-color=\"#ffff00\" data-mx-color=\"#000000\">', '</span></u>'],\n}[RENDU_AJOUTS];\n\n// Texte entier : chaque « == » ouvre (s'il suit une espace, un retour à la ligne ou le début) ou ferme (s'il suit un caractère)\n// une mise en évidence ; une fermeture sans ouverture en cours compte comme une ouverture, et « ==== » ne laisse rien d'ouvert.\n// Une mise en évidence peut s'étendre sur plusieurs lignes (texte ajouté de plusieurs paragraphes) : elle est refermée\n// avant chaque retour à la ligne et rouverte après.\nfunction miseEnEvidence(texte) {\n  let res = '', profondeur = 0, i = 0, morceau = '';\n  const pousser = () => { if (morceau) res += profondeur > 0 ? BALISES[0] + morceau + BALISES[1] : morceau; morceau = ''; };\n  while (i < texte.length) {\n    if (texte[i] === '\\n') { pousser(); res += '<br>'; i++; continue; }\n    if (texte.startsWith('==', i)) {\n      const avant = i > 0 ? texte[i - 1] : ' ';\n      pousser();\n      if (avant === '=') { if (profondeur > 0) profondeur--; }          // second « == » collé au précédent\n      else if (/\\s/.test(avant)) profondeur++;                          // « … ==mot » : ouverture\n      else profondeur > 0 ? profondeur-- : profondeur++;                 // « mot== » : fermeture\n      i += 2; continue;\n    }\n    morceau += texte[i]; i++;\n  }\n  pousser();\n  return res.replace(new RegExp(`${BALISES[1].replace(/[/]/g, '\\\\/')}${BALISES[0]}`, 'g'), '');   // balises contiguës fusionnées\n}\n\n// Grist envoie un tableau de lignes (plusieurs à la fois quand plusieurs versions sont enregistrées ensemble) : une par message\nconst lignes = $input.all().flatMap(item => { const b = item.json.body; return Array.isArray(b) ? b : b ? [b] : []; });\nconst exclue = l => [l[COL_AUTEUR], l[COL_COMMENTAIRE]].some(v => typeof v === 'string' && AUTEURS_EXCLUS.some(a => a && v.startsWith(a)));\nreturn lignes.filter(l => l && !exclue(l)).map(l => {\n  const md = String(l[COL_DESCRIPTION] || '');\n  const corps = miseEnEvidence(echapper(md).replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>'));   // gras, puis mises en évidence et retours à la ligne\n  const titre = COL_TITRE && l[COL_TITRE] != null ? String(l[COL_TITRE]) : '';\n  const texte = md.replace(/\\*\\*/g, '').replace(/==/g, '');                                       // version sans mise en forme\n  return { json: { salon: SALON, ligne: l.id, html: titre ? `${titre} <p>\\n ${corps}<p>` : corps,\n    texte: [titre.replace(/<[^>]*>/g, ''), texte].filter(Boolean).join('\\n') } };\n});"
+        "jsCode": "/* Publication des signalements dans Tchap : Grist envoie au webhook chaque ligne ajoutée à la table des réponses (une\n   ligne par version de signalement), par lots ; ce nœud prépare un message par ligne, et le nœud « Tchap » le publie.\n   Mises à jour en réponse : le premier message publié pour un dossier (en général le signalement initial) devient son\n   message de référence ; chaque version suivante du même dossier est publiée en réponse à ce message (citation\n   cliquable, notifications habituelles). La correspondance dossier → message est gardée dans les données du workflow\n   (données statiques n8n, enregistrées seulement par les exécutions du workflow actif, pas par les essais manuels),\n   pendant CONSERVER_JOURS. Une mise à jour arrivée dans le même lot que son message de référence attend qu'il soit\n   publié (nœud « Mémoriser »).\n   Aucune clé n'est écrite dans ce workflow : elles sont dans les identifiants n8n (credentials) des nœuds, de type\n   « Header Auth » :\n   - « Grist (webhook) » : nom Authorization, valeur = la chaîne saisie dans le champ « Header Authorization » du\n     webhook de Grist (par exemple Bearer suivi d'une clé tirée au hasard) ;\n   - « Tchap » et « Tchap (réponses) » : nom Authorization, valeur = Bearer <jeton d'accès du compte qui publie>.\n   Lignes écartées : celles écrites par un import (auteur, ou à défaut commentaire, qui commence par un des AUTEURS_EXCLUS),\n   sans quoi l'import d'un gros fichier publierait un message par dossier. */\n\n// ===== À RÉGLER =====\nconst TCHAP_SERVEUR = 'https://matrix.agent.education.tchap.gouv.fr';   // serveur du compte qui publie\nconst SALON = '!identifiant-du-salon:agent.education.tchap.gouv.fr';   // Tchap : paramètres du salon › Avancé\nconst COL_TITRE = 'Initial_Suivi2';             // colonne (formule) du titre du message ; vide = pas de titre\nconst COL_DESCRIPTION = 'Description_Word_';    // description avec les ajouts marqués (colonne installée par PRISME)\nconst COL_AUTEUR = 'Auteur';\nconst COL_COMMENTAIRE = 'Commentaire';          // l'import marque aussi le commentaire (documents sans colonne Auteur)\nconst COL_DOSSIER = 'Dossier';                  // référence au signalement initial (vide sur le signalement initial)\nconst REPONSES = true;                          // false : chaque version publiée comme un message à part, comme avant\nconst CONSERVER_JOURS = 180;                    // durée pendant laquelle une mise à jour répond encore au premier message\n// Débuts d'auteur (ou de commentaire) à ne pas publier. Ajouter 'Mode secours : ' pour ne pas publier non plus les\n// saisies hors ligne réintégrées (elles arrivent toutes d'un coup, au retour du réseau).\nconst AUTEURS_EXCLUS = ['Import : base des fermetures'];\n// Rendu des ajouts : \"souligne\" (lisible partout, y compris sur mobile), \"surligne\" (ordinateur seulement),\n// ou \"les deux\" (souligné partout, et surligné en plus sur ordinateur)\nconst RENDU_AJOUTS = 'souligne';\n// =====================\n\n// Échappe les caractères HTML, puis convertit le gras (**…**) et les mises en évidence (==…==) au format attendu par Matrix/Tchap.\n// Les ==…== viennent de deux sources qui peuvent se chevaucher : les ajouts repérés par la formule Description_Word_,\n// et les changements de qualification écrits par le widget (« RAS → ==Blocage== »). Ils sont donc lus comme des\n// ouvertures et des fermetures imbriquables, et tout ce qui est marqué au moins une fois est mis en évidence.\nconst echapper = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst BALISES = {\n  souligne: ['<u>', '</u>'],\n  surligne: ['<span data-mx-bg-color=\"#ffff00\" data-mx-color=\"#000000\">', '</span>'],\n  'les deux': ['<u><span data-mx-bg-color=\"#ffff00\" data-mx-color=\"#000000\">', '</span></u>'],\n}[RENDU_AJOUTS];\n\n// Texte entier : chaque « == » ouvre (s'il suit une espace, un retour à la ligne ou le début) ou ferme (s'il suit un caractère)\n// une mise en évidence ; une fermeture sans ouverture en cours compte comme une ouverture, et « ==== » ne laisse rien d'ouvert.\n// Une mise en évidence peut s'étendre sur plusieurs lignes (texte ajouté de plusieurs paragraphes) : elle est refermée\n// avant chaque retour à la ligne et rouverte après.\nfunction miseEnEvidence(texte) {\n  let res = '', profondeur = 0, i = 0, morceau = '';\n  const pousser = () => { if (morceau) res += profondeur > 0 ? BALISES[0] + morceau + BALISES[1] : morceau; morceau = ''; };\n  while (i < texte.length) {\n    if (texte[i] === '\\n') { pousser(); res += '<br>'; i++; continue; }\n    if (texte.startsWith('==', i)) {\n      const avant = i > 0 ? texte[i - 1] : ' ';\n      pousser();\n      if (avant === '=') { if (profondeur > 0) profondeur--; }          // second « == » collé au précédent\n      else if (/\\s/.test(avant)) profondeur++;                          // « … ==mot » : ouverture\n      else profondeur > 0 ? profondeur-- : profondeur++;                 // « mot== » : fermeture\n      i += 2; continue;\n    }\n    morceau += texte[i]; i++;\n  }\n  pousser();\n  return res.replace(new RegExp(`${BALISES[1].replace(/[/]/g, '\\\\/')}${BALISES[0]}`, 'g'), '');   // balises contiguës fusionnées\n}\n\n// Grist envoie un tableau de lignes (plusieurs à la fois quand plusieurs versions sont enregistrées ensemble) : une par message\nconst lignes = $input.all().flatMap(item => { const b = item.json.body; return Array.isArray(b) ? b : b ? [b] : []; });\nconst exclue = l => [l[COL_AUTEUR], l[COL_COMMENTAIRE]].some(v => typeof v === 'string' && AUTEURS_EXCLUS.some(a => a && v.startsWith(a)));\n\n// message de référence de chaque dossier, gardé d'une exécution à l'autre (les plus anciens oubliés)\nconst memoire = $getWorkflowStaticData('global');\nmemoire.fils = memoire.fils || {};\nconst limite = Date.now() - CONSERVER_JOURS * 86400000;\nfor (const [k, v] of Object.entries(memoire.fils)) if (!v || v.t < limite) delete memoire.fils[k];\n\nconst adresse = `${TCHAP_SERVEUR.replace(/\\/+$/, '')}/_matrix/client/v3/rooms/${encodeURIComponent(SALON)}/send/m.room.message/`;\nconst immediats = [], enAttente = [], racinesDuLot = new Set();\nfor (const l of lignes.filter(x => x && !exclue(x))) {\n  const md = String(l[COL_DESCRIPTION] || '');\n  const corps = miseEnEvidence(echapper(md).replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>'));   // gras, puis mises en évidence et retours à la ligne\n  const titre = COL_TITRE && l[COL_TITRE] != null ? String(l[COL_TITRE]) : '';\n  const texte = md.replace(/\\*\\*/g, '').replace(/==/g, '');                                       // version sans mise en forme\n  const dossier = Number(l[COL_DOSSIER]) || l.id;\n  const m = { ligne: l.id, dossier, cle: `${SALON}|${dossier}`, url: `${adresse}prisme-${l.id}-${Date.now()}`,\n    corps: { msgtype: 'm.text', body: [titre.replace(/<[^>]*>/g, ''), texte].filter(Boolean).join('\\n'), format: 'org.matrix.custom.html',\n      formatted_body: titre ? `${titre} <p>\\n ${corps}<p>` : corps } };\n  const racine = REPONSES && memoire.fils[m.cle] && memoire.fils[m.cle].e;\n  if (!REPONSES) immediats.push(m);\n  else if (racine) { m.corps['m.relates_to'] = { 'm.in_reply_to': { event_id: racine } }; immediats.push(m); }\n  else if (racinesDuLot.has(m.cle)) enAttente.push(m);                    // son message de référence part dans ce lot\n  else { m.racine = true; racinesDuLot.add(m.cle); immediats.push(m); }  // premier message du dossier\n}\nif (!immediats.length) return [];\nimmediats[0].enAttente = enAttente;\nreturn immediats.map(json => ({ json }));"
       },
       "id": "b1c0a003-0000-4000-8000-000000000002",
       "name": "Messages",
@@ -39,28 +39,133 @@
     },
     {
       "parameters": {
-        "resource": "message",
-        "operation": "create",
-        "roomId": "={{ $json.salon }}",
-        "text": "={{ $json.html }}",
-        "messageType": "m.text",
-        "messageFormat": "org.matrix.custom.html",
-        "fallbackText": "={{ $json.texte }}"
+        "method": "PUT",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corps) }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1000
+            }
+          }
+        }
       },
       "id": "b1c0a003-0000-4000-8000-000000000003",
       "name": "Tchap",
-      "type": "n8n-nodes-base.matrix",
-      "typeVersion": 1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         440,
         0
       ],
       "credentials": {
-        "matrixApi": {
+        "httpHeaderAuth": {
           "id": "prismeTchap00001",
-          "name": "PRISME — Tchap (compte qui publie)"
+          "name": "PRISME — Tchap (jeton du compte qui publie)"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "/* Publication Tchap, après le premier envoi : garde le message de référence de chaque nouveau dossier, puis prépare les\n   mises à jour du même lot qui attendaient ce message (réponses), ou un seul élément « fin » s'il n'y en a pas. */\nconst memoire = $getWorkflowStaticData('global');\nmemoire.fils = memoire.fils || {};\nconst envoyes = $('Messages').all().map(x => x.json), reponses = $input.all().map(x => x.json);\n// identifiant du message publié, ou motif de l'échec (nœud « Tchap » en réponse complète, qui ne s'arrête jamais)\nconst resultat = (r = {}) => {\n  if (r.error) return { erreur: typeof r.error === 'string' ? r.error : r.error.message || 'erreur réseau' };\n  let corps = r.body;\n  if (typeof corps === 'string') { try { corps = JSON.parse(corps); } catch (_) {} }\n  const code = Number(r.statusCode) || 0;\n  if (code >= 200 && code < 300 && corps && corps.event_id) return { evenement: corps.event_id };\n  return { erreur: `HTTP ${code}${corps && corps.errcode ? ` ${corps.errcode}` : ''}${corps && corps.error ? ` — ${corps.error}` : ''}${code === 401 ? ' (jeton Tchap refusé : identifiant du nœud « Tchap »)' : code === 429 ? ' (trop de messages à la fois)' : ''}` };\n};\nconst echecs = [];\nenvoyes.forEach((m, i) => {\n  const r = resultat(reponses[i]);\n  if (r.erreur) echecs.push(`ligne ${m.ligne} (dossier ${m.dossier}) : ${r.erreur}`);\n  else if (m.racine) memoire.fils[m.cle] = { e: r.evenement, t: Date.now() };\n});\nconst attente = (envoyes[0] && envoyes[0].enAttente) || [];\nconst suite = [];\nfor (const m of attente) {\n  const racine = memoire.fils[m.cle] && memoire.fils[m.cle].e;\n  if (racine) m.corps['m.relates_to'] = { 'm.in_reply_to': { event_id: racine } };   // sinon (premier envoi en échec) : message à part\n  suite.push({ json: m });\n}\nif (!suite.length) return [{ json: { fin: true, echecs } }];\nsuite[0].json.echecs = echecs;\nreturn suite;"
+      },
+      "id": "b1c0a003-0000-4000-8000-000000000004",
+      "name": "Mémoriser",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.fin !== true }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "b1c0a003-0000-4000-8000-000000000005",
+      "name": "Réponses en attente ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corps) }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1000
+            }
+          }
+        }
+      },
+      "id": "b1c0a003-0000-4000-8000-000000000006",
+      "name": "Tchap (réponses)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        -100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "prismeTchap00001",
+          "name": "PRISME — Tchap (jeton du compte qui publie)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "/* Publication Tchap, bilan : exécution en échec (donc enregistrée par n8n) si un message n'a pas pu être publié. */\nconst premier = $input.first().json;\nconst echecs = [...($('Mémoriser').first().json.echecs || [])];\nlet publies = $('Messages').all().length;\nif (!premier.fin) {\n  const envoyes = $('Mémoriser').all().map(x => x.json), reponses = $input.all().map(x => x.json);\n  envoyes.forEach((m, i) => {\n    const r = reponses[i] || {}, code = Number(r.statusCode) || 0;\n    let corps = r.body;\n    if (typeof corps === 'string') { try { corps = JSON.parse(corps); } catch (_) {} }\n    if (r.error || code < 200 || code >= 300 || !(corps && corps.event_id))\n      echecs.push(`ligne ${m.ligne} (dossier ${m.dossier}, réponse) : ${r.error ? (r.error.message || r.error) : `HTTP ${code}${corps && corps.errcode ? ` ${corps.errcode}` : ''}`}`);\n  });\n  publies += envoyes.length;\n}\nif (echecs.length) throw new Error(`${echecs.length} message(s) non publié(s) sur ${publies} : ${echecs.join(' ; ')}`);\nreturn [{ json: { publies } }];"
+      },
+      "id": "b1c0a003-0000-4000-8000-000000000007",
+      "name": "Bilan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
     }
   ],
   "connections": {
@@ -80,6 +185,57 @@
         [
           {
             "node": "Tchap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tchap": {
+      "main": [
+        [
+          {
+            "node": "Mémoriser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mémoriser": {
+      "main": [
+        [
+          {
+            "node": "Réponses en attente ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Réponses en attente ?": {
+      "main": [
+        [
+          {
+            "node": "Tchap (réponses)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Bilan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tchap (réponses)": {
+      "main": [
+        [
+          {
+            "node": "Bilan",
             "type": "main",
             "index": 0
           }

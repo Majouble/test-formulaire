@@ -2,13 +2,13 @@
 // comme n8n 1.x, sans installer n8n. Ordre d'exécution « v1 » : une branche entière après l'autre, sortie 0 d'abord.
 // Nœuds pris en charge, avec les seuls réglages que les relais utilisent :
 // - déclencheurs (webhook, scheduleTrigger, manualTrigger) : point de départ, éléments fournis par l'essai ;
-// - code : une exécution pour tous les éléments ($input, $('Nœud'), Buffer) ;
+// - code : une exécution pour tous les éléments ($input, $('Nœud').all(sortie), Buffer, $getWorkflowStaticData) ;
 // - httpRequest : identifiant « Header Auth » (en-tête ajouté), en-têtes, corps JSON, réponse complète, neverError,
 //   onError « continueRegularOutput » (élément { error } au lieu d'un arrêt) ;
-// - matrix (message, création : PUT /_matrix/client/r0/rooms/<salon>/send/m.room.message/<n°>, identifiant « Matrix API ») ;
 // - if (version 1, conditions booléennes) ; compression (gzip) ; respondToWebhook (texte ou fichier).
-// Les identifiants sont fournis par l'essai, par nom : « Header Auth » { name: "<en-tête>", value: "<valeur>" },
-// « Matrix API » { homeserverUrl, accessToken }.
+// Données statiques du workflow ($getWorkflowStaticData('global')) : objet fourni par l'essai (donnees), gardé d'un appel
+// à l'autre comme le fait n8n pour un workflow actif.
+// Les identifiants sont fournis par l'essai, par nom : « Header Auth » { name: "<en-tête>", value: "<valeur>" }.
 // Comportement comparé à un vrai n8n 1.123 : même réponse du relais du mode secours, mêmes appels du relais de veille.
 const zlib = require("zlib");
 
@@ -23,14 +23,14 @@ async function requeteFetch(o) {
   return { statusCode: r.status, statusMessage: r.statusText, headers: Object.fromEntries(r.headers), body };
 }
 
-function executer(workflow, { depart, elements, identifiants = {}, requete = requeteFetch, journal }) {
+function executer(workflow, { depart, elements, identifiants = {}, requete = requeteFetch, journal, donnees = {} }) {
   const noeuds = Object.fromEntries(workflow.nodes.map(n => [n.name, n]));
   const sorties = {};
   let reponse = null;
   const acces = nom => {
     if (!sorties[nom]) throw new Error(`nœud « ${nom} » pas encore exécuté`);
-    const l = sorties[nom].flat();
-    return { all: () => l, first: () => l[0], last: () => l[l.length - 1] };
+    const l = (k = 0) => sorties[nom][k] || [];   // comme n8n : sortie 0 par défaut
+    return { all: k => l(k), first: k => l(k)[0], last: k => l(k)[l(k).length - 1] };
   };
   // expression n8n « ={{ … }} » : valeur seule, ou texte avec des morceaux calculés
   const evaluer = (v, json) => {
@@ -40,8 +40,8 @@ function executer(workflow, { depart, elements, identifiants = {}, requete = req
     if (seul && !seul[1].includes("}}")) return calcul(seul[1]);
     return t.replace(/\{\{([\s\S]*?)\}\}/g, (_, e) => String(calcul(e)));
   };
-  const identifiant = (n, type = "httpHeaderAuth") => {
-    const c = n.credentials && n.credentials[type];
+  const identifiant = n => {
+    const c = n.credentials && n.credentials.httpHeaderAuth;
     if (!c) return null;
     const v = identifiants[c.name];
     if (!v) throw new Error(`nœud « ${n.name} » : identifiant « ${c.name} » non fourni`);
@@ -50,8 +50,9 @@ function executer(workflow, { depart, elements, identifiants = {}, requete = req
 
   async function code(n, entree) {
     const $input = { all: () => entree, first: () => entree[0], last: () => entree[entree.length - 1] };
-    const f = new AsyncFunction("$input", "$", "Buffer", n.parameters.jsCode);
-    const r = await f.call({}, $input, acces, Buffer);
+    const statiques = type => (donnees[type] = donnees[type] || {});
+    const f = new AsyncFunction("$input", "$", "Buffer", "$getWorkflowStaticData", n.parameters.jsCode);
+    const r = await f.call({}, $input, acces, Buffer, statiques);
     if (!Array.isArray(r)) throw new Error(`nœud « ${n.name} » : le code doit renvoyer une liste d'éléments`);
     return [r.map(x => (x && x.json ? x : { json: x }))];
   }
@@ -92,25 +93,6 @@ function executer(workflow, { depart, elements, identifiants = {}, requete = req
     }
     return [sortie];
   }
-  // segment de chemin encodé comme n8n : « : », « @ », « $ », « & », « + », « , », « ; », « = » laissés tels quels
-  const segment = v => encodeURIComponent(String(v)).replace(/%(3A|40|24|26|2B|2C|3B|3D)/gi, m => decodeURIComponent(m));
-  // nœud Matrix : un message par élément, comme n8n (texte HTML et texte de repli)
-  async function matrix(n, entree) {
-    const p = n.parameters, cred = identifiant(n, "matrixApi"), sortie = [];
-    if ((p.resource || "message") !== "message" || (p.operation || "create") !== "create") throw new Error(`nœud « ${n.name} » : seule la création de message est prise en charge`);
-    for (let i = 0; i < entree.length; i++) {
-      const json = entree[i].json, texte = evaluer(p.text, json);
-      const corps = { msgtype: p.messageType || "m.text", body: texte };
-      if (p.messageFormat === "org.matrix.custom.html") Object.assign(corps, { format: p.messageFormat, formatted_body: texte, body: evaluer(p.fallbackText || "", json) });
-      const demande = { url: `${cred.homeserverUrl}/_matrix/client/r0/rooms/${segment(evaluer(p.roomId, json))}/send/m.room.message/${i + 1}`, method: "PUT",
-        headers: { Authorization: `Bearer ${cred.accessToken}`, "content-type": "application/json" }, body: JSON.stringify(corps), noeud: n.name };
-      if (journal) journal.push(demande);
-      const r = await requete(demande);
-      if (r.statusCode < 200 || r.statusCode >= 300) throw new Error(`nœud « ${n.name} » : ${r.statusCode} - ${JSON.stringify(r.body)}`);
-      sortie.push({ json: r.body, pairedItem: { item: i } });
-    }
-    return [sortie];
-  }
   function si(n, entree) {
     const vrai = [], faux = [];
     for (const x of entree) {
@@ -146,7 +128,6 @@ function executer(workflow, { depart, elements, identifiants = {}, requete = req
       case "n8n-nodes-base.webhook": case "n8n-nodes-base.scheduleTrigger": case "n8n-nodes-base.manualTrigger": s = [entree]; break;
       case "n8n-nodes-base.code": s = await code(n, entree); break;
       case "n8n-nodes-base.httpRequest": s = await http(n, entree); break;
-      case "n8n-nodes-base.matrix": s = await matrix(n, entree); break;
       case "n8n-nodes-base.if": s = si(n, entree); break;
       case "n8n-nodes-base.compression": s = compression(n, entree); break;
       case "n8n-nodes-base.respondToWebhook": s = repondre(n, entree); break;

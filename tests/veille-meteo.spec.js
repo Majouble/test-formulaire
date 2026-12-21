@@ -61,11 +61,11 @@ async function executerRelais(workflow, remplacer, etatGrist) {
     throw new Error('url inattendue ' + o.url);
   };
   const w = JSON.parse(JSON.stringify(workflow)), prep = w.nodes.find(n => n.name === 'Préparation');
-  // aucune clé dans le workflow : seul le salon Tchap se règle dans « Préparation » (serveur et jeton : identifiant Matrix)
-  prep.parameters.jsCode = Object.entries({ TCHAP_SALON: '!salon:tchap.test', ...remplacer })
+  // aucune clé dans le workflow : seuls le serveur et le salon Tchap se règlent dans « Préparation »
+  prep.parameters.jsCode = Object.entries({ TCHAP_SERVEUR: 'https://matrix.tchap.test', TCHAP_SALON: '!salon:tchap.test', ...remplacer })
     .reduce((js, [k, v]) => js.replace(new RegExp(`const ${k} = '[^']*';`), `const ${k} = '${v}';`), prep.parameters.jsCode);
   const nomId = nom => Object.values(w.nodes.find(n => n.name === nom).credentials)[0].name;
-  const identifiants = { [nomId('Météo-France')]: { name: 'apikey', value: 'CLE-MF' }, [nomId('Grist : lecture')]: { name: 'Authorization', value: 'Bearer cleg' }, [nomId('Tchap')]: { homeserverUrl: 'https://matrix.tchap.test', accessToken: 'jeton' } };
+  const identifiants = { [nomId('Météo-France')]: { name: 'apikey', value: 'CLE-MF' }, [nomId('Grist : lecture')]: { name: 'Authorization', value: 'Bearer cleg' }, [nomId('Tchap')]: { name: 'Authorization', value: 'Bearer jeton' } };
   const r = await executer(w, { depart: 'Essai manuel', elements: [{ json: {} }], identifiants, requete });
   return { appels, sortie: r.sorties['Vigilance vers Grist'][0].find(x => x.cible === 'resume') };
 }
