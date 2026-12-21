@@ -1384,44 +1384,60 @@
     }
     return { bilan, creees };
   }
-  /* Colonnes formules (créées si absentes, jamais modifiées si elles existent) : effectifs de la dernière année et noms des sites */
-  async function poserFormules(analyseImport, tSites) {
-    const meta = await Socle.lireMeta(),
-      actionsGrist = [],
-      noms = [],
-      tableEtab = analyseImport.table,
-      tmE = meta[tableEtab],
+  /* Colonnes formules du référentiel : effectifs de la dernière année et noms des sites. Créées si absentes à l'import ;
+     réécrites seulement sur demande (bouton « Mettre à jour les formules » de la section « Formules du référentiel »,
+     sans classeur). Les colonnes sont trouvées par le plan de l'import s'il y en a un, sinon par leur identifiant ou leur
+     libellé (comme l'import). */
+  function descripteurFormules(meta, tableEtab, tSites, analyseImport) {
+    const tmE = meta[tableEtab],
       tmS = tSites ? meta[tSites] : null;
-    const ajout = (table, id, label, type, formula) => {
-      if (!meta[table] || meta[table].colonnes[id]) return;
-      actionsGrist.push(["AddColumn", table, id, { type, label, isFormula: true, formula, untieColIdFromLabel: true }]);
-      noms.push(`${table}.${id}`);
+    const parNom = (metaTable, champs, id) => {
+      if (!metaTable) return null;
+      const champ = champs.find((candidat) => candidat.id === id);
+      const colonne = champ ? colonneDe(metaTable, champ, {}, new Set()) : null;
+      return colonne ? colonne.colId : metaTable.colonnes[id] ? id : null;
     };
     const colonneDeEtab = (id) => {
-      const colonnePlan = analyseImport.plan.lignes.find((candidat) => candidat.id === id && candidat.col);
-      return colonnePlan && tmE.colonnes[colonnePlan.col] ? colonnePlan.col : tmE.colonnes[id] ? id : null;
+      const colonnePlan =
+        analyseImport && analyseImport.plan.lignes.find((candidat) => candidat.id === id && candidat.col);
+      return colonnePlan && tmE.colonnes[colonnePlan.col] ? colonnePlan.col : parNom(tmE, CHAMPS_ETAB, id);
     };
     const colonneDeSites = (id) => {
       if (!tmS) return null;
       const colonnePlan =
-        analyseImport.sites && analyseImport.sites.plan.lignes.find((candidat) => candidat.id === id && candidat.col);
-      return colonnePlan && tmS.colonnes[colonnePlan.col] ? colonnePlan.col : tmS.colonnes[id] ? id : null;
+        analyseImport &&
+        analyseImport.sites &&
+        analyseImport.sites.plan.lignes.find((candidat) => candidat.id === id && candidat.col);
+      if (colonnePlan && tmS.colonnes[colonnePlan.col]) return colonnePlan.col;
+      if (id === "Etablissement" || id === "Composante") {
+        // références vers les établissements : la composante si l'identifiant de la colonne le dit
+        const colonne = Object.values(tmS.colonnes).find(
+          (candidat) =>
+            candidat.type === `Ref:${tableEtab}` && (id === "Composante") === /compos/i.test(candidat.colId),
+        );
+        return colonne ? colonne.colId : null;
+      }
+      return parNom(tmS, CHAMPS_SITES, id);
     };
-    if (meta.Unites_Atlas && meta.Effectifs)
-      ajout(
+    return { meta, tableEtab, tSites, tmE, tmS, colonneDeEtab, colonneDeSites };
+  }
+  // formules attendues : [{ table, id, label, type, formula }] (seulement celles dont les colonnes sources existent)
+  function formulesAttendues(descripteur) {
+    const { meta, tableEtab, tSites, tmS, colonneDeEtab, colonneDeSites } = descripteur,
+      attendues = [];
+    const formule = (table, id, label, type, formula) => attendues.push({ table, id, label, type, formula });
+    const effU = !!(meta.Unites_Atlas && meta.Effectifs);
+    if (effU)
+      formule(
         "Unites_Atlas",
         "Effectif",
         "Effectif (dernière année)",
         "Int",
         "r = Effectifs.lookupRecords(UAI=$UAI)\nreturn max(r, key=lambda x: x.Annee or 0).Effectif if r else None",
       );
-    const effU = !!(
-      meta.Unites_Atlas &&
-      (meta.Unites_Atlas.colonnes.Effectif || noms.includes("Unites_Atlas.Effectif"))
-    );
     const niv = colonneDeEtab("Niveau");
     if (effU) {
-      ajout(
+      formule(
         tableEtab,
         "Effectif_Atlas",
         "Effectif (Atlas, dernière année)",
@@ -1431,7 +1447,7 @@
           : "") + "return sum(u.Effectif or 0 for u in Unites_Atlas.lookupRecords(Etablissement=$id))",
       );
       if (tmS)
-        ajout(
+        formule(
           tSites,
           "Etudiants_Atlas",
           "Étudiants (Atlas, dernière année)",
@@ -1439,84 +1455,166 @@
           "return sum(u.Effectif or 0 for u in Unites_Atlas.lookupRecords(Site=$id))",
         );
     }
-    if (tmS) {
-      const colonneEtab = colonneDeSites("Etablissement"),
-        colonneComposante = colonneDeSites("Composante"),
-        colonneOccupants = colonneDeSites("Occupants"),
-        cCo = colonneDeSites("Commune"),
-        colonneNomUsage = colonneDeSites("Nom_usage"),
-        colonneVoie = colonneDeSites("Voie"),
-        colonneActif = colonneDeSites("Actif");
-      const court = colonneDeEtab("Nom_court"),
-        nom = colonneDeEtab("Nom"),
-        sigle = colonneDeEtab("Sigle");
-      if (cCo && colonneNomUsage && colonneVoie) {
-        // colonnes du format v8 : la formule n'est posée qu'une fois toutes présentes
-        const monosite =
+    if (!tmS) return attendues;
+    const colonneEtab = colonneDeSites("Etablissement"),
+      colonneComposante = colonneDeSites("Composante"),
+      colonneOccupants = colonneDeSites("Occupants"),
+      colonneCommune = colonneDeSites("Commune"),
+      colonneNomUsage = colonneDeSites("Nom_usage"),
+      colonneVoie = colonneDeSites("Voie"),
+      colonneActif = colonneDeSites("Actif");
+    const court = colonneDeEtab("Nom_court"),
+      nom = colonneDeEtab("Nom"),
+      sigle = colonneDeEtab("Sigle");
+    // nom d'un établissement ou d'une composante (variable Python v) : nom court, sigle, nom
+    const expressionNom = (v) =>
+      [court, sigle, nom]
+        .filter(Boolean)
+        .map((identifiantColonne) => `${v}.${identifiantColonne}`)
+        .join(" or ") || '""';
+    const liaisons = !!meta.Liaisons_sites;
+    if (colonneCommune && colonneNomUsage && colonneVoie) {
+      // colonnes du format v8 : la formule n'est posée qu'une fois toutes présentes
+      const actif = colonneActif ? ` if s.${colonneActif}` : "";
+      formule(
+        tSites,
+        "Nom_calcule",
+        "Nom calculé",
+        "Text",
+        [
+          "# Nom du site : « Site de <Commune> – <complément> ». Complément, dans l'ordre :",
+          "# 1. nom d'usage ; 2. nom court de l'établissement s'il n'a que ce site (sans autre occupant) ;",
+          "# 3. rien si c'est le seul site de l'établissement dans la commune ; 4. nom court de la composante si elle est seule sur le site ;",
+          "# 5. la voie (sans numéro).",
+          "import re",
+          `c = ($${colonneCommune} or "").strip()`,
+          'if not c:\n  base = "Site"',
+          'elif c.startswith("Le "):\n  base = "Site du " + c[3:]',
+          'elif c.startswith("Les "):\n  base = "Site des " + c[4:]',
+          'elif c[:2] in ("L\'", u"L\u2019"):\n  base = "Site de l\'" + c[2:]',
+          'elif re.match(u"[AEIOUYÀÂÄÉÈÊËÎÏÔÖÙÛÜ]", c[0].upper()):\n  base = "Site d\'" + c',
+          'else:\n  base = "Site de " + c',
+          `u = ($${colonneNomUsage} or "").strip()`,
+          colonneEtab
+            ? `e = $${colonneEtab}\nfreres = [s for s in ${tSites}.lookupRecords(${colonneEtab}=e.id)${actif}] if e else []`
+            : "e = None\nfreres = []",
           colonneEtab && court
-            ? `if not u and $${colonneEtab}${colonneComposante ? ` and not $${colonneComposante}` : ""}${colonneOccupants ? ` and not $${colonneOccupants}` : ""}:\n` +
-              `  if len([s for s in ${tSites}.lookupRecords(${colonneEtab}=$${colonneEtab}.id)${colonneActif ? ` if s.${colonneActif}` : ""}]) == 1:\n    u = ($${colonneEtab}.${court} or "").strip()\n`
-            : "";
-        ajout(
-          tSites,
-          "Nom_calcule",
-          "Nom calculé",
-          "Text",
-          [
-            "import re",
-            `c = ($${cCo} or "").strip()`,
-            'if not c:\n  base = "Site"',
-            'elif c.startswith("Le "):\n  base = "Site du " + c[3:]',
-            'elif c.startswith("Les "):\n  base = "Site des " + c[4:]',
-            'elif c[:2] in ("L\'", u"L\u2019"):\n  base = "Site de l\'" + c[2:]',
-            'elif re.match(u"[AEIOUYÀÂÄÉÈÊËÎÏÔÖÙÛÜ]", c[0].upper()):\n  base = "Site d\'" + c',
-            'else:\n  base = "Site de " + c',
-            `u = (${colonneNomUsage ? `$${colonneNomUsage}` : '""'} or "").strip()`,
-            monosite.trimEnd(),
-            colonneVoie ? `if not u:\n  u = ($${colonneVoie} or "").strip()` : "",
-            'return base + (u" \u2013 " + u if u else "")',
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        );
-      }
-      if (meta.Liaisons_sites && colonneEtab) {
-        const expressionNom =
-          [court, sigle, nom]
-            .filter(Boolean)
-            .map((identifiantColonne) => `c.${identifiantColonne}`)
-            .join(" or ") || '""';
-        ajout(
-          tSites,
-          "Libelle",
-          "Libellé",
-          "Text",
-          [
-            tmS.colonnes.Nom_calcule || noms.includes(`${tSites}.Nom_calcule`)
-              ? 'n = $Nom_calcule or ""'
-              : `n = $${colonneDeSites("Nom") || "Nom"} or ""`,
-            "vus = set()",
-            "parts = []",
-            "for l in Liaisons_sites.lookupRecords(Site=$id):",
-            "  c = l.Composante",
-            "  if not c or c.id in vus:\n    continue",
-            "  vus.add(c.id)",
-            effU
-              ? "  eff = sum(u.Effectif or 0 for u in Unites_Atlas.lookupRecords(Site=$id, Composante=c.id))"
-              : "  eff = 0",
-            "  parts.append((eff, c))",
-            court ? `ec = ($${colonneEtab}.${court} or "").strip() if $${colonneEtab} else ""` : 'ec = ""',
-            "noms = []",
-            "for eff, c in sorted(parts, key=lambda x: -x[0])[:4]:",
-            `  x = (${expressionNom} or "").strip()`,
-            "  if x and x != ec and x not in noms:\n    noms.append(x)",
-            'return n + (" (" + " - ".join(noms) + ")" if noms else "")',
-          ].join("\n"),
-        );
-      }
+            ? `if not u and e and len(freres) == 1${colonneComposante ? ` and not $${colonneComposante}` : ""}${colonneOccupants ? ` and not $${colonneOccupants}` : ""}:\n  u = (e.${court} or "").strip()`
+            : "",
+          `seul = bool(e) and c != "" and len([s for s in freres if (s.${colonneCommune} or "").strip() == c]) == 1`,
+          "if not u and not seul:",
+          "  comps = {}",
+          colonneComposante
+            ? `  if $${colonneComposante}:\n    comps[$${colonneComposante}.id] = $${colonneComposante}`
+            : "",
+          liaisons
+            ? "  for l in Liaisons_sites.lookupRecords(Site=$id):\n    k = l.Composante\n    if k and (not e or k.id != e.id)" +
+              (niv ? ` and k.${niv} == "Composante interne"` : "") +
+              ":\n      comps[k.id] = k"
+            : "",
+          "  if len(comps) == 1:",
+          `    k = list(comps.values())[0]\n    u = (${expressionNom("k")} or "").strip()`,
+          `if not u and not seul:\n  u = ($${colonneVoie} or "").strip()`,
+          'return base + (u" \u2013 " + u if u else "")',
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
     }
-    if (actionsGrist.length) await actions(actionsGrist);
-    return noms;
+    if (liaisons && colonneEtab) {
+      const avecNomCalcule = !!(
+        tmS.colonnes.Nom_calcule ||
+        attendues.some((formuleAttendue) => formuleAttendue.table === tSites && formuleAttendue.id === "Nom_calcule")
+      );
+      formule(
+        tSites,
+        "Libelle",
+        "Libellé",
+        "Text",
+        [
+          avecNomCalcule ? 'n = $Nom_calcule or ""' : `n = $${colonneDeSites("Nom") || "Nom"} or ""`,
+          "vus = set()",
+          "parts = []",
+          "for l in Liaisons_sites.lookupRecords(Site=$id):",
+          "  c = l.Composante",
+          "  if not c or c.id in vus:\n    continue",
+          "  vus.add(c.id)",
+          effU
+            ? "  eff = sum(u.Effectif or 0 for u in Unites_Atlas.lookupRecords(Site=$id, Composante=c.id))"
+            : "  eff = 0",
+          "  parts.append((eff, c))",
+          court ? `ec = ($${colonneEtab}.${court} or "").strip() if $${colonneEtab} else ""` : 'ec = ""',
+          "noms = []",
+          "for eff, c in sorted(parts, key=lambda x: -x[0])[:4]:",
+          `  x = (${expressionNom("c")} or "").strip()`,
+          "  # pas de répétition : composante déjà dans le nom du site (« Site de Blagnac – IUT »)",
+          '  if x and x != ec and x not in noms and not n.endswith(u" \u2013 " + x):\n    noms.append(x)',
+          'return n + (" (" + " - ".join(noms) + ")" if noms else "")',
+        ].join("\n"),
+      );
+    }
+    return attendues;
+  }
+  // état des formules dans le document : à créer (colonne absente), à mettre à jour (formule différente), à jour
+  function etatFormules(descripteur) {
+    const etat = { creer: [], maj: [], aJour: [] };
+    for (const formuleAttendue of formulesAttendues(descripteur)) {
+      const colonne =
+        descripteur.meta[formuleAttendue.table] && descripteur.meta[formuleAttendue.table].colonnes[formuleAttendue.id];
+      if (!colonne) etat.creer.push(formuleAttendue);
+      else if (!colonne.isFormula)
+        continue; // colonne de données du même nom : laissée telle quelle
+      else if (String(colonne.formula || "").trim() !== formuleAttendue.formula.trim()) etat.maj.push(formuleAttendue);
+      else etat.aJour.push(formuleAttendue);
+    }
+    return etat;
+  }
+  const actionsFormules = (etat, mettreAJour) => [
+    ...etat.creer.map((formuleAttendue) => [
+      "AddColumn",
+      formuleAttendue.table,
+      formuleAttendue.id,
+      {
+        type: formuleAttendue.type,
+        label: formuleAttendue.label,
+        isFormula: true,
+        formula: formuleAttendue.formula,
+        untieColIdFromLabel: true,
+      },
+    ]),
+    ...(mettreAJour
+      ? etat.maj.map((formuleAttendue) => [
+          "ModifyColumn",
+          formuleAttendue.table,
+          formuleAttendue.id,
+          { formula: formuleAttendue.formula },
+        ])
+      : []),
+  ];
+  const nomsFormules = (etat, mettreAJour) =>
+    [...etat.creer, ...(mettreAJour ? etat.maj : [])].map(
+      (formuleAttendue) => `${formuleAttendue.table}.${formuleAttendue.id}`,
+    );
+  // à l'import : formules créées si absentes, jamais réécrites ; mettreAJour : aussi les formules différentes (bouton)
+  async function poserFormules(analyseImport, tSites, mettreAJour) {
+    const descripteur = descripteurFormules(await Socle.lireMeta(), analyseImport.table, tSites, analyseImport);
+    if (!descripteur.tmE) return [];
+    const etat = etatFormules(descripteur),
+      actionsGrist = actionsFormules(etat, mettreAJour);
+    if (!actionsGrist.length) return [];
+    await actions(actionsGrist);
+    // second passage : le libellé et le nom calculé dépendent de colonnes créées au premier (Nom_calcule, Unites_Atlas.Effectif)
+    const etatSuite = etatFormules(
+        descripteurFormules(await Socle.lireMeta(), analyseImport.table, tSites, analyseImport),
+      ),
+      actionsSuite = actionsFormules(etatSuite, mettreAJour);
+    if (actionsSuite.length) await actions(actionsSuite);
+    return [
+      ...new Set([
+        ...nomsFormules(etat, mettreAJour),
+        ...(actionsSuite.length ? nomsFormules(etatSuite, mettreAJour) : []),
+      ]),
+    ];
   }
   async function importer() {
     if (!analyse || enCours) return;
@@ -1979,6 +2077,56 @@
       info = `Dernier import : ${Outils.dates.dateHeure(reglagesImport.derniere_mise_a_jour)}, ${reglagesImport.fichier ? `« ${reglagesImport.fichier} », ` : ""}${formaterNombre(reglagesImport.etablissements)} ligne(s) dans ${reglagesImport.table}.`;
     dessiner();
     if (info) racine.querySelector(".esr-outils").insertAdjacentHTML("afterend", `<p class="aide">${esc(info)}</p>`);
+    await afficherFormules(contexteTables);
   }
-  window.OngletReferentielESR = { afficher, lireClasseur, analyse: () => analyse };
+  // Formules du référentiel (sans classeur) : mise à jour des formules créées par un import précédent
+  async function afficherFormules(contexteTables) {
+    const tableEtab = contexteTables.parDefaut;
+    if (!tableEtab || !racine) return;
+    const tSites = tableSitesDe(contexteTables, tableEtab),
+      etat = etatFormules(descripteurFormules(contexteTables.meta, tableEtab, tSites, null));
+    if (!etat.creer.length && !etat.maj.length && !etat.aJour.length) return;
+    const liste = (formules) =>
+      formules
+        .map((formuleAttendue) => `<code>${esc(formuleAttendue.table)}.${esc(formuleAttendue.id)}</code>`)
+        .join(" ");
+    const html = `<div id="esr-formules"><h3 class="esr-titre">Formules du référentiel</h3>
+      <p class="aide">Effectifs de la dernière année, « Nom calculé » des sites (nom d'usage ; nom court de l'établissement s'il n'a qu'un site ; rien si c'est son seul site dans la commune ;
+        composante seule sur le site ; à défaut la voie) et « Libellé » (composantes présentes, sans répéter celle déjà dans le nom).</p>
+      ${
+        etat.maj.length || etat.creer.length
+          ? `<p>${etat.maj.length ? `À mettre à jour : ${liste(etat.maj)}. ` : ""}${etat.creer.length ? `À créer : ${liste(etat.creer)}. ` : ""}${etat.aJour.length ? `<span class="aide">À jour : ${liste(etat.aJour)}.</span>` : ""}</p>
+        <button type="button" id="esr-formules-maj">Mettre à jour les formules</button>`
+          : `<p class="aide">Toutes à jour : ${liste(etat.aJour)}.</p>`
+      }
+      <p class="statut" id="esr-formules-statut"></p></div>`;
+    const precedente = $("esr-formules");
+    if (precedente) precedente.remove();
+    racine.insertAdjacentHTML("beforeend", html);
+    const bouton = $("esr-formules-maj");
+    if (bouton)
+      bouton.addEventListener("click", async () => {
+        bouton.disabled = true;
+        const statut = $("esr-formules-statut");
+        try {
+          Donnees.oublierStructure(); // formules peut-être modifiées dans Grist depuis l'affichage de la section
+          const ecrites = await poserFormules({ table: tableEtab, plan: { lignes: [] }, sites: null }, tSites, true);
+          statut.className = "statut ok";
+          statut.textContent = ecrites.length ? `Formules écrites : ${ecrites.join(", ")}.` : "Rien à changer.";
+        } catch (erreur) {
+          statut.className = "statut err";
+          statut.textContent = `Refusé par Grist (${erreur.message || erreur}).`;
+          bouton.disabled = false;
+        }
+      });
+  }
+  window.OngletReferentielESR = {
+    afficher,
+    lireClasseur,
+    analyse: () => analyse,
+    formules: async () => {
+      Donnees.oublierStructure();
+      await afficherFormules(await contexte());
+    },
+  };
 })();
