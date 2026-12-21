@@ -16,6 +16,10 @@ APRÈS v8 :
    Effectifs (3) : UAI=0352480F,Annee=2025,Effectif=450 | UAI=0352480F,Annee=2024,Effectif=420 | UAI=0350936C,Annee=2025,Effectif=12000
    FORMULES : Etablissements → Effectif_Atlas(f):Int ; Referentiel_sites → Etudiants_Atlas(f):Int Nom_calcule(f):Text Libelle(f):Text ; Unites_Atlas → Effectif(f):Int
    NOM CALCULÉ :
+# Nom du site : « Site de <Commune> – <complément> ». Complément, dans l'ordre :
+# 1. nom d'usage ; 2. nom court de l'établissement s'il n'a que ce site (sans autre occupant) ;
+# 3. rien si c'est le seul site de l'établissement dans la commune ; 4. nom court de la composante si elle est seule sur le site ;
+# 5. la voie (sans numéro).
 import re
 c = ($Commune or "").strip()
 if not c:
@@ -31,10 +35,23 @@ elif re.match(u"[AEIOUYÀÂÄÉÈÊËÎÏÔÖÙÛÜ]", c[0].upper()):
 else:
   base = "Site de " + c
 u = ($Nom_usage or "").strip()
-if not u and $Etablissement and not $Composante and not $Occupants:
-  if len([s for s in Referentiel_sites.lookupRecords(Etablissement=$Etablissement.id) if s.Actif]) == 1:
-    u = ($Etablissement.Nom_court or "").strip()
-if not u:
+e = $Etablissement
+freres = [s for s in Referentiel_sites.lookupRecords(Etablissement=e.id) if s.Actif] if e else []
+if not u and e and len(freres) == 1 and not $Composante and not $Occupants:
+  u = (e.Nom_court or "").strip()
+seul = bool(e) and c != "" and len([s for s in freres if (s.Commune or "").strip() == c]) == 1
+if not u and not seul:
+  comps = {}
+  if $Composante:
+    comps[$Composante.id] = $Composante
+  for l in Liaisons_sites.lookupRecords(Site=$id):
+    k = l.Composante
+    if k and (not e or k.id != e.id) and k.Niveau == "Composante interne":
+      comps[k.id] = k
+  if len(comps) == 1:
+    k = list(comps.values())[0]
+    u = (k.Nom_court or k.Sigle or k.Nom or "").strip()
+if not u and not seul:
   u = ($Voie or "").strip()
 return base + (u" – " + u if u else "")
    LIBELLÉ :
@@ -52,7 +69,8 @@ ec = ($Etablissement.Nom_court or "").strip() if $Etablissement else ""
 noms = []
 for eff, c in sorted(parts, key=lambda x: -x[0])[:4]:
   x = (c.Nom_court or c.Sigle or c.Nom or "").strip()
-  if x and x != ec and x not in noms:
+  # pas de répétition : composante déjà dans le nom du site (« Site de Blagnac – IUT »)
+  if x and x != ec and x not in noms and not n.endswith(u" – " + x):
     noms.append(x)
 return n + (" (" + " - ".join(noms) + ")" if noms else "")
    EFFECTIF ÉTAB :
