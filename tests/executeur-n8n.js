@@ -1,7 +1,7 @@
 // Exécuteur de workflows n8n pour les essais : rejoue un relais (v2/secours/relais-n8n.json, v2/veille/relais-vigilance-n8n.json)
 // comme n8n 1.x, sans installer n8n. Ordre d'exécution « v1 » : une branche entière après l'autre, sortie 0 d'abord.
 // Nœuds pris en charge, avec les seuls réglages que les relais utilisent :
-// - déclencheurs (webhook, scheduleTrigger, manualTrigger) : point de départ, éléments fournis par l'essai ;
+// - déclencheurs (webhook, formTrigger, scheduleTrigger, manualTrigger) : point de départ, éléments fournis par l'essai ;
 // - code : une exécution pour tous les éléments ($input, $('Nœud').all(sortie), Buffer, $getWorkflowStaticData) ;
 // - httpRequest : identifiant « Header Auth » (en-tête ajouté), en-têtes, corps JSON, réponse complète, neverError,
 //   onError « continueRegularOutput » (élément { error } au lieu d'un arrêt) ;
@@ -125,7 +125,7 @@ function executer(workflow, { depart, elements, identifiants = {}, requete = req
     if (n.disabled) return;
     let s;
     switch (n.type) {
-      case "n8n-nodes-base.webhook": case "n8n-nodes-base.scheduleTrigger": case "n8n-nodes-base.manualTrigger": s = [entree]; break;
+      case "n8n-nodes-base.webhook": case "n8n-nodes-base.formTrigger": case "n8n-nodes-base.scheduleTrigger": case "n8n-nodes-base.manualTrigger": s = [entree]; break;
       case "n8n-nodes-base.code": s = await code(n, entree); break;
       case "n8n-nodes-base.httpRequest": s = await http(n, entree); break;
       case "n8n-nodes-base.if": s = si(n, entree); break;

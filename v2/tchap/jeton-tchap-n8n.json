@@ -1,0 +1,214 @@
+{
+  "name": "Jeton Tchap pour le relais PRISME (à ne pas activer)",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "7c2e4a10-5b3d-4f6e-9a8b-1d2c3e4f5a6b",
+        "formTitle": "Jeton Tchap pour le relais PRISME",
+        "formDescription": "Connexion technique du compte qui publie (compte dédié conseillé). Le jeton obtenu va dans l'identifiant n8n du relais. Le mot de passe n'est enregistré nulle part.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Identifiant Matrix",
+              "fieldType": "text",
+              "placeholder": "@bot-prisme-education.gouv.fr:agent.education.tchap.gouv.fr",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Mot de passe Tchap",
+              "fieldType": "password",
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "responseNode",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "b1c0a004-0000-4000-8000-000000000001",
+      "name": "Formulaire",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "7c2e4a10-5b3d-4f6e-9a8b-1d2c3e4f5a6b"
+    },
+    {
+      "parameters": {
+        "jsCode": "/* Jeton Tchap pour le relais PRISME, 1 : demande de connexion technique (/_matrix/client/v3/login, identifiant Matrix\n   et mot de passe), comme la commande curl de la documentation, sans script sur le poste. Le jeton obtenu ne dépend\n   d'aucune session de navigateur et n'expire pas, sauf si le serveur en décide autrement (la réponse le dit).\n   À faire une seule fois (puis quand le relais signale un jeton refusé) : chaque connexion ouvre une session de plus.\n   Sécurité : workflow à ne JAMAIS activer, il s'utilise par « Execute workflow » dans l'éditeur (formulaire de test).\n   Une demande arrivée par l'adresse de production est refusée sans être transmise. Aucune exécution n'est conservée\n   (réglages du workflow), mais n8n écrit l'exécution en cours dans sa base puis l'efface sans l'écraser : des traces du\n   mot de passe peuvent subsister dans les fichiers de la base. Réservé au compte dédié du robot, jamais à un compte\n   personnel. Réponse directe au formulaire (nœud « Page de fin ») : une page de fin n8n laisserait l'exécution en\n   attente dans la base, mot de passe compris.\n   D'une crise à l'autre : un compte robot et un jeton par relais ; NOM_SESSION permet de les distinguer. */\n\n// ===== À RÉGLER =====\nconst TCHAP_SERVEUR = 'https://matrix.agent.education.tchap.gouv.fr';   // serveur du compte (Éducation nationale)\nconst NOM_SESSION = 'n8n — relais PRISME';                            // nom de la session dans la liste des sessions du compte\n// =====================\n\nconst f = $input.first().json;\nconst echapper = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst fin = html => [{ json: { envoyer: false, html } }];\nif (f.formMode !== 'test')\n  return fin('<h3>Demande refusée</h3><p>Ce workflow ne doit pas être activé : désactivez-le, puis utilisez « Execute workflow » dans l\\'éditeur de n8n. Le mot de passe saisi n\\'a été transmis à personne.</p>');\nconst utilisateur = String(f['Identifiant Matrix'] || '').trim(), motDePasse = String(f['Mot de passe Tchap'] || '');\nif (!/^@[^:\\s]+:[^\\s]+$/.test(utilisateur))\n  return fin(`<h3>Identifiant à corriger</h3><p>« ${echapper(utilisateur)} » n'est pas un identifiant Matrix. Il commence par @ et se termine par le nom du serveur, par exemple <code>@bot-prisme-education.gouv.fr:agent.education.tchap.gouv.fr</code> : il est affiché dans le profil du compte, ce n'est pas l'adresse électronique.</p>`);\nreturn [{ json: { envoyer: true, utilisateur, nomSession: NOM_SESSION, url: `${TCHAP_SERVEUR.replace(/\\/+$/, '')}/_matrix/client/v3/login`,\n  corps: { type: 'm.login.password', identifier: { type: 'm.id.user', user: utilisateur }, password: motDePasse, initial_device_display_name: NOM_SESSION } } }];"
+      },
+      "id": "b1c0a004-0000-4000-8000-000000000002",
+      "name": "Demande de jeton",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.envoyer === true }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "b1c0a004-0000-4000-8000-000000000003",
+      "name": "Envoyer ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corps) }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b1c0a004-0000-4000-8000-000000000004",
+      "name": "Connexion à Tchap",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        -100
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "/* Jeton Tchap pour le relais PRISME, 2 : réponse du serveur, mise en page pour le formulaire (le mot de passe n'en sort pas). */\nconst r = $input.first().json, { utilisateur, nomSession } = $('Demande de jeton').first().json;\nconst echapper = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nlet corps = r.body;\nif (typeof corps === 'string') { try { corps = JSON.parse(corps); } catch (_) {} }\nconst code = Number(r.statusCode) || 0;\nif (r.error || code < 200 || code >= 300 || !corps || !corps.access_token) {\n  const motif = r.error ? (r.error.message || String(r.error)) : `HTTP ${code}${corps && corps.errcode ? ` ${corps.errcode}` : ''}${corps && corps.error ? ` — ${corps.error}` : ''}`;\n  const aide = corps && corps.errcode === 'M_FORBIDDEN' ? \"Identifiant ou mot de passe refusé. Vérifiez l'identifiant Matrix (pas l'adresse électronique). Un compte qui se connecte par ProConnect n'a pas de mot de passe Tchap : passez d'abord par « Mot de passe oublié » dans Tchap.\"\n    : code === 429 ? 'Trop de tentatives : attendez quelques minutes avant de recommencer.'\n    : code === 404 || r.error ? \"Serveur injoignable ou adresse inexacte : vérifiez TCHAP_SERVEUR dans le nœud « Demande de jeton ».\" : '';\n  return [{ json: { html: `<h3>Pas de jeton</h3><p>${echapper(motif)}</p>${aide ? `<p>${aide}</p>` : ''}` } }];\n}\nconst expire = Number(corps.expires_in_ms) > 0;\nreturn [{ json: { html: [\n  '<h3>Jeton obtenu</h3>',\n  `<p>Compte <code>${echapper(corps.user_id || utilisateur)}</code>, session <code>${echapper(corps.device_id || '?')}</code>.</p>`,\n  `<p>Jeton :</p><p><code style=\"word-break:break-all;user-select:all\">${echapper(corps.access_token)}</code></p>`,\n  expire ? `<p><b>Attention : le serveur donne à ce jeton une durée de ${Math.round(corps.expires_in_ms / 60000)} minutes.</b> Il ne convient pas au relais : prévenez l'équipe.</p>`\n    : '<p>Le serveur ne donne pas de durée à ce jeton : il reste valable tant que cette session n\\'est pas déconnectée.</p>',\n  '<p>À faire maintenant :</p><ol>',\n  '<li>Dans n8n, identifiant « PRISME — Tchap (jeton du compte qui publie) » (type Header Auth) : nom <code>Authorization</code>, valeur <code>Bearer </code> suivi du jeton.</li>',\n  '<li>Fermer cette page : aucune exécution de ce workflow n\\'est conservée.</li>',\n  `<li>Ne pas déconnecter la session « ${echapper(nomSession)} » dans les sessions du compte Tchap : cela révoquerait le jeton (c'est aussi le moyen de le révoquer s'il fuit).</li>`,\n  '<li>Laisser ce workflow désactivé (ou le supprimer).</li></ol>',\n].join('') } }];"
+      },
+      "id": "b1c0a004-0000-4000-8000-000000000005",
+      "name": "Résultat",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ `<div style=\"font-family:sans-serif;max-width:46em;margin:2em auto;padding:0 1em;line-height:1.5\">${$json.html}</div>` }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "id": "b1c0a004-0000-4000-8000-000000000006",
+      "name": "Page de fin",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Formulaire": {
+      "main": [
+        [
+          {
+            "node": "Demande de jeton",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demande de jeton": {
+      "main": [
+        [
+          {
+            "node": "Envoyer ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoyer ?": {
+      "main": [
+        [
+          {
+            "node": "Connexion à Tchap",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Page de fin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Connexion à Tchap": {
+      "main": [
+        [
+          {
+            "node": "Résultat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Résultat": {
+      "main": [
+        [
+          {
+            "node": "Page de fin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "pinData": {}
+}
