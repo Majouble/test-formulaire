@@ -39,8 +39,8 @@ UNE SEULE LIGNE (objet, pas tableau) : 1 message(s)
      html  : Mise à jour <u>de plusieurs</u><br><u>lignes</u> ajoutées
      texte : Mise à jour de plusieurs | lignes ajoutées
 LOT VIDE : 0 message(s)
-WEBHOOK ABSENT DE LA TABLE DES RÉGLAGES : 0 message(s) — échec : Aucune ligne de la table prisme_reglages_tchap pour ce webhook (colonne webhook = nom exact du nœud de départ ; lignes lues : Grist ESR (webhook))
-TABLE DES RÉGLAGES VIDE : 0 message(s) — échec : Aucune ligne de la table prisme_reglages_tchap pour ce webhook (colonne webhook = nom exact du nœud de départ ; lignes lues : aucune)
+WEBHOOK ABSENT DE LA TABLE DES RÉGLAGES : 0 message(s) — échec : Aucune ligne de la table prisme_reglages_tchap pour ce webhook : la colonne webhook doit porter le nom exact du nœud webhook qui a reçu l'appel, tel qu'il s'affiche sur le canevas (n8n ajoute un chiffre au nom d'un nœud copié ou importé à côté d'un nœud du même nom). Noms lus dans la table : "Grist ESR (webhook)"
+TABLE DES RÉGLAGES VIDE : 0 message(s) — échec : Aucune ligne de la table prisme_reglages_tchap pour ce webhook : la colonne webhook doit porter le nom exact du nœud webhook qui a reçu l'appel, tel qu'il s'affiche sur le canevas (n8n ajoute un chiffre au nom d'un nœud copié ou importé à côté d'un nœud du même nom). Noms lus dans la table : aucun
 SALON MAL ÉCRIT : 0 message(s) — échec : Salon absent ou mal écrit pour Grist scolaire (webhook) dans la table prisme_reglages_tchap (attendu : !identifiant:serveur)
 RÉPONSES 1 : dossier 51 et sa mise à jour 52 dans le même lot : 2 message(s)
    Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
