@@ -1,6 +1,6 @@
 // Faux serveur de l'API REST de Grist (pour les essais du relais n8n et du mode veille), à partir d'un document
 // d'essai au format des tests ({ _grist_Tables, _grist_Tables_column, …, __data } ou { tables }).
-// Routes : /o/<org>/api/docs/<doc>[ /tables | /tables/T/columns | /tables/T/records | /sql (POST) | /download ]
+// Routes : /o/<org>/api/docs/<doc>[ /tables | /tables/T/columns | /tables/T/records | /sql (POST, ou GET ?q=) | /download ]
 // Contrôle des essais : faux.etat.panne = true (connexions coupées), faux.etat.reponsesEnPlus = n, faux.appels.
 const http = require("http"), fs = require("fs"), path = require("path");
 const initSqlJs = require("../v2/vendor/sql.js/sql-wasm.js");
@@ -49,11 +49,12 @@ function creer({ doc, org = "crise", id = "docdemo", cle = "cleg", port = 8801 }
         if (m[2] === "columns") return j({ columns: colonnes(t, n) });
         const T = t[n], cs = Object.keys(T).filter(c => c !== "id" && c !== "manualSort");
         return j({ records: T.id.map((rid, i) => ({ id: rid, fields: Object.fromEntries(cs.map(c => [c, T[c][i] === undefined ? null : T[c][i]])) })) }); }
-      if (p === "/sql" && q.method === "POST") {
+      if (p === "/sql" && (q.method === "POST" || q.method === "GET")) {
         if (etat.sqlRefuse) return j({ error: "SQL refusé" }, 403);
         let corps = ""; for await (const x of q) corps += x;
+        const sql = q.method === "GET" ? u.searchParams.get("q") : JSON.parse(corps).sql;
         const { octets, S } = await documentGrist(t), db = new S.Database(octets);
-        try { const res = db.exec(JSON.parse(corps).sql)[0] || { columns: [], values: [] }; return j({ records: res.values.map(v => ({ fields: Object.fromEntries(res.columns.map((c, k) => [c, v[k]])) })) }); }
+        try { const res = db.exec(sql)[0] || { columns: [], values: [] }; return j({ records: res.values.map(v => ({ fields: Object.fromEntries(res.columns.map((c, k) => [c, v[k]])) })) }); }
         finally { db.close(); }
       }
       if (p === "/download") { const { octets } = await documentGrist(t); r.writeHead(200, { "Content-Type": "application/x-sqlite3" }); return r.end(octets); }

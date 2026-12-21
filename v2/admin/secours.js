@@ -4,9 +4,9 @@
    - Télécharger le kit de secours (secours/kit-secours.html, publié à côté de l'administration) : fichier à
      enregistrer sur les postes ou dans le dossier partagé ; sa version est comparée à celle du socle.
    - Télécharger le relais n8n (secours/relais-n8n.json) préréglé pour ce document : adresse de l'API et
-     identifiant du document, clé du kit tirée au hasard (affichée une fois, jamais enregistrée dans le document,
-     que des liens d'établissement peuvent lire), chemin du webhook propre au document. Reste à saisir dans n8n
-     la clé d'API Grist.
+     identifiant du document, chemin du webhook propre au document. Aucune clé n'est écrite dans le workflow :
+     la clé du kit, tirée au hasard (affichée une fois, jamais enregistrée dans le document, que des liens
+     d'établissement peuvent lire), et la clé d'API Grist se saisissent dans des identifiants n8n « Header Auth ».
    - Créer la page « Réintégration du mode secours » (widget reintegration/, accès complet).
    ===================================================================== */
 (function () {
@@ -106,7 +106,7 @@
         general = Socle.general(config),
         cle = cleAleatoire();
       const chemin = `secours-${doc.slice(0, 8).toLowerCase()}`;
-      const noeud = workflow.nodes.find((unNoeud) => unNoeud.name === "Lecture de Grist"),
+      const noeud = workflow.nodes.find((unNoeud) => unNoeud.name === "Étape 1 : demande"),
         webhook = workflow.nodes.find((unNoeud) => unNoeud.type === "n8n-nodes-base.webhook");
       if (!noeud || !webhook) throw new Error("workflow inattendu");
       let code = noeud.parameters.jsCode;
@@ -115,7 +115,6 @@
         if (!motif.test(code)) throw new Error(`réglage ${nom} introuvable`);
         code = code.replace(motif, `const ${nom} = '${valeur.replace(/'/g, "\\'")}';`);
       };
-      regler("CLE_KIT", cle);
       regler("API_GRIST", api);
       regler("DOC", doc);
       noeud.parameters.jsCode = code;
@@ -125,11 +124,15 @@
       telecharger(`relais-secours-${doc.slice(0, 8)}.json`, JSON.stringify(workflow, null, 2), "application/json");
       $("sec-relais").hidden = false;
       $("sec-relais").innerHTML =
-        `<p><b>À noter maintenant</b> (la clé n'est enregistrée nulle part dans le document) :</p>
+        `<p><b>À noter maintenant</b> (la clé n'est enregistrée nulle part, ni dans le document ni dans le fichier téléchargé) :</p>
         <ul><li>Adresse du relais, à saisir dans les réglages du kit : <code>https://&lt;votre n8n&gt;/webhook/${esc(chemin)}</code></li>
         <li>Clé du relais : <code id="sec-cle">${esc(cle)}</code> <button class="secondaire" id="sec-copier">Copier</button></li></ul>
-        <p class="aide">Dans n8n : importer le fichier, ouvrir le nœud « Lecture de Grist » et remplacer <code>cle-api-grist</code> par la clé d'API Grist d'un compte qui a accès à ce document, puis activer le workflow.
-        Les exécutions réussies ne sont pas enregistrées (réglage du workflow). Un nouveau téléchargement tire une nouvelle clé.</p>`;
+        <p class="aide">Dans n8n, aucune clé n'est écrite dans le workflow : elles se rangent dans des identifiants (<i>credentials</i>) de type « Header Auth », chiffrés par n8n.</p>
+        <ol class="aide"><li>Importer le fichier.</li>
+        <li>Nœud « Demande du kit » : créer un identifiant « Header Auth », nom <code>X-Cle-Kit</code>, valeur = la clé ci-dessus.</li>
+        <li>Nœuds « Grist : document », « Grist : colonnes » et « Grist : lignes » : créer (une fois) un identifiant « Header Auth », nom <code>Authorization</code>, valeur = <code>Bearer</code> suivi d'un espace et de la clé d'API Grist d'un compte qui a accès à ce document ; le choisir dans les trois nœuds.</li>
+        <li>Activer le workflow.</li></ol>
+        <p class="aide">Les exécutions réussies ne sont pas enregistrées (réglage du workflow). Un nouveau téléchargement tire une nouvelle clé : la reporter dans l'identifiant du webhook et dans le kit.</p>`;
       $("sec-copier").addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(cle);

@@ -1,5 +1,6 @@
 // Administration › Installation, carte « Mode secours » : téléchargement du kit (version comparée à celle du socle),
-// du relais n8n préréglé pour le document (API, document, clé tirée au hasard, chemin propre), page de réintégration.
+// du relais n8n préréglé pour le document (API, document, chemin propre ; clé tirée au hasard affichée, jamais écrite dans le
+// fichier : elle va dans l'identifiant n8n du webhook), page de réintégration.
 // Les widgets sont servis en http (le kit et le relais sont lus à côté de l'administration, ce qu'une page file:// ne peut pas faire).
 // Prérequis : node ../outils/construire-secours.js
 const __C = require('./chemins');
@@ -26,13 +27,15 @@ const serveur = http.createServer((q, r) => {
   console.log('KIT :', dk.suggestedFilename(), (kit.length / 1048576).toFixed(1), 'Mo |', kit.match(/<!-- Kit de secours [^—]+/)[0], '| statut :', await page.textContent('#sec-statut'));
   // relais
   const [dr] = await Promise.all([page.waitForEvent('download'), page.click('#sec-n8n')]); await page.waitForTimeout(300);
-  const w = JSON.parse(fs.readFileSync(await dr.path(), 'utf8')), js = w.nodes.find(n => n.name === 'Lecture de Grist').parameters.jsCode, wh = w.nodes.find(n => n.type === 'n8n-nodes-base.webhook');
+  const texteRelais = fs.readFileSync(await dr.path(), 'utf8');
+  const w = JSON.parse(texteRelais), js = w.nodes.find(n => n.name === 'Étape 1 : demande').parameters.jsCode, wh = w.nodes.find(n => n.type === 'n8n-nodes-base.webhook');
   const val = k => (js.match(new RegExp(`const ${k} = '([^']*)'`)) || [])[1];
   const cle = await page.textContent('#sec-cle');
   console.log('RELAIS :', dr.suggestedFilename(), '| nom :', w.name, '| chemin :', wh.parameters.path, '| webhookId neuf :', wh.webhookId !== '3e9b6f2a-8c1d-4b7e-a5f0-6d2c9e1b4a77');
-  console.log('RÉGLAGES :', JSON.stringify({ API_GRIST: val('API_GRIST'), DOC: val('DOC'), CLE_GRIST: val('CLE_GRIST'), cle_kit_affichee: val('CLE_KIT') === cle, longueur: cle.length }));
+  console.log('RÉGLAGES :', JSON.stringify({ API_GRIST: val('API_GRIST'), DOC: val('DOC'), longueur_cle: cle.length, cle_dans_le_fichier: texteRelais.includes(cle) }));
+  console.log('IDENTIFIANTS N8N :', wh.parameters.authentication, '|', w.nodes.filter(n => n.credentials).map(n => `${n.name} → ${n.credentials.httpHeaderAuth.name}`).join(' ; '));
   console.log('CLÉ DANS LE DOCUMENT ?', (await page.evaluate(() => JSON.stringify(window.__DOC__))).includes(cle));
-  console.log('ENCADRÉ :', (await page.innerText('#sec-relais')).replace(/\s+/g, ' ').slice(0, 200));
+  console.log('ENCADRÉ :', (await page.innerText('#sec-relais')).replace(/\s+/g, ' ').slice(0, 700));
   // second téléchargement : nouvelle clé
   const [dr2] = await Promise.all([page.waitForEvent('download'), page.click('#sec-n8n')]); await page.waitForTimeout(300);
   console.log('NOUVELLE CLÉ :', (await page.textContent('#sec-cle')) !== cle);
