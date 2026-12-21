@@ -132,7 +132,51 @@ Les règles d'accès Grist sont générées par l'onglet Accès (`admin/acces.js
 
 ### Dépendances extérieures
 
-Bibliothèques tierces : copiées dans `vendor/`, à version figée, sans appel à un CDN (voir `vendor/README.md`), sauf l'API des widgets Grist, encore chargée depuis docs.getgrist.com. Services : Géoplateforme de l'IGN (fonds de carte, géocodage), Overpass (OpenStreetMap), portails open data de l'éducation nationale et de l'enseignement supérieur ; par les relais n8n : API Météo-France, Tchap (Matrix).
+Bibliothèques tierces : copiées dans `vendor/`, à version figée, sans appel à un CDN (voir `vendor/README.md`), sauf l'API des widgets Grist, encore chargée depuis docs.getgrist.com. Services : Géoplateforme de l'IGN (fonds de carte, géocodage), Overpass (OpenStreetMap), portails open data de l'éducation nationale et de l'enseignement supérieur ; par les relais n8n : API Météo-France, Tchap (Matrix) (voir « Relais n8n »).
+
+### Relais n8n
+
+Les widgets sont des pages sans serveur : ils ne peuvent ni garder une clé d'API, ni travailler à heure fixe, ni lire Grist depuis une page ouverte en local. Ces tâches passent par des workflows n8n. Le dépôt en contient deux, à importer dans n8n (« Import from File ») ; un troisième est tenu hors du dépôt.
+
+Règles communes :
+
+- **Réglages** : en tête du nœud Code de chaque workflow, bloc « À RÉGLER ». Les clés (Grist, Météo-France, Tchap) y sont écrites en clair : quiconque ouvre ou exporte le workflow les lit. Ne jamais déposer dans le dépôt un workflow réglé.
+- **Préréglage** : l'administration télécharge chaque relais déjà réglé pour le document (adresse de l'API, identifiant du document, tables, colonnes) ; restent à saisir dans n8n les clés qu'un widget ne doit pas connaître.
+- **Exécutions** : les réussies ne sont pas enregistrées (`saveDataSuccessExecution: none`), les échecs le sont.
+- **Mise à jour** : un relais modifié se réimporte (ou on remplace le code de son nœud Code) ; la note de version le dit, ainsi que ce qui est à retélécharger.
+- **Limite de n8n en mode « queue »** : 64 Mo par réponse d'un webhook.
+- Workflows vérifiés dans n8n 1.123.
+
+**1. Mode secours** — `secours/relais-n8n.json` (2.32.0, puis 2.33.0, 2.44.1, 2.44.2)
+
+- Rôle : lire Grist côté serveur pour le kit de secours en mode veille. Le serveur Grist refuse les appels d'une page ouverte en local ; le relais répond avec l'en-tête qui l'autorise (`Access-Control-Allow-Origin`).
+- Chaîne : webhook « Demande du kit » → Code « Lecture de Grist » → « Fichier ? » → « Compression » (gzip) → « Envoi du document » ; réponses courtes par « Réponse au kit » (JSON).
+- Demandes (`cle`, `quoi`) : `ping` (le relais et Grist répondent), `dossiers` (tables des réponses, sous-tables, clé `secours` de Config), `empreinte` (structure et volume des autres tables), `base` (tables du document hors tables des réponses et sous-tables, en JSON). Clé absente ou fausse : 403. Les erreurs sont renvoyées au kit, jamais par un arrêt du workflow : la réponse partirait sans l'en-tête et le kit ne pourrait pas la lire.
+- Réglages : `CLE_KIT`, `API_GRIST` (serveur et organisation suivis de `/api`), `DOC`, `CLE_GRIST` (compte qui a accès au document). Relais préréglé : administration › Installation › carte « Mode secours » › « Télécharger le relais n8n ». La clé du kit, tirée au hasard, s'affiche une fois et n'est jamais écrite dans le document (les liens d'établissement le lisent) ; reste la clé d'API Grist. Chemin du webhook `secours-<8 premiers caractères du document>` et identifiant propres : plusieurs documents peuvent avoir chacun leur relais sur un même n8n.
+- Côté kit : Réglages › Relais n8n (adresse, clé, plage horaire 7 h – 20 h, intervalle 60 min).
+- Volumes : dossiers et base partent compressés ; la limite de 64 Mo s'applique au fichier compressé (le JSON se réduit d'environ 90 %). Garde-fou à 400 Mo avant compression. Mesure : 70 000 établissements = 12 Mo de JSON.
+- Essais : `tests/run99.js` (code du workflow exécuté par `tests/relais-local.js`, faux Grist `tests/faux-grist-api.js`), `tests/run100.js` (relais préréglé).
+
+**2. Vigilance météo** — `veille/relais-vigilance-n8n.json` (2.43.0)
+
+- Déclencheurs : toutes les 30 minutes, et « Essai manuel » ; un seul nœud Code, « Vigilance vers Grist ».
+- Rôle : lire la carte de vigilance en cours de Météo-France (`DPVigilance/v1/cartevigilance/encours`) et écrire `Vigilances` (une ligne par département, phénomène et échéance — aujourd'hui, demain — en jaune, orange ou rouge ; départements suivis seulement ; littoraux rattachés à leur département). La table n'est réécrite qu'en cas de changement (sinon l'heure de mise à jour) ; chaque changement de couleur s'ajoute à `Vigilances_journal`.
+- Alerte Tchap facultative (API Matrix) aux passages au seuil (`SEUIL_ALERTE` : 3 = orange et rouge, 4 = rouge seulement), avec les établissements et les élèves concernés par département (requête SQL sur le référentiel et sa colonne d'effectif).
+- Relais préréglé : administration › onglet Veille (API, document, tables, référentiel, colonnes du département et de l'effectif, départements suivis, seuil, noms des départements). Restent à saisir : `CLE_METEOFRANCE` (portail des API de Météo-France, API « Vigilance », clé en mode « API Key », pas le jeton qui expire en une heure), `CLE_GRIST` (compte propriétaire du document) et, pour l'alerte, `TCHAP_SERVEUR`, `TCHAP_JETON`, `TCHAP_SALON` (laissés vides : pas d'alerte), `LIEN_ADMIN` facultatif.
+- Surveillance : l'onglet Veille signale une carte de plus de 3 heures (relais arrêté ou en erreur). La vigilance publique de Météo-France couvre la métropole, pas l'outre-mer.
+- Essai : `tests/run110.js` (Météo-France, Grist et Tchap simulés).
+
+**3. Publication des signalements dans Tchap** — hors dépôt
+
+- Rôle : publier dans un salon Tchap chaque nouvelle version d'un signalement.
+- Son workflow n'est pas dans le dépôt (ni fichier, ni essai). À y ajouter, sans ses clés, à côté des deux autres.
+- **Point de vigilance** : un dossier écrit par un import est un signalement comme un autre. Avant l'import d'un gros fichier de la base des fermetures (2.62.0-alpha.62), le relais doit écarter l'auteur « Import : base des fermetures », sans quoi il publie un message par dossier. À vérifier de même pour la réintégration du mode secours, qui écrit d'un coup toutes les saisies hors ligne (auteur « Mode secours : <agent> »).
+
+**Autres usages de n8n**
+
+- Kit de secours : les copies `instantane-…` peuvent être déposées dans le dossier partagé par n8n, à la place d'un poste en mode veille ou d'un dépôt à la main.
+- Publipostage des liens d'établissement : le fichier CSV (UAI, nom, commune, adresse, lien, objet, message) peut alimenter un envoi par n8n.
+- Cible « un document par académie » (non réalisée) : recopie continue des données vers un document national et dépôt automatique d'une ligne de `Campagnes` dans les 30 documents sont deux pistes d'automatisation, encore en questions ouvertes.
 
 ### Tests
 
