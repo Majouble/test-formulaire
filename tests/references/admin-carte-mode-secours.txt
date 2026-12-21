@@ -1,9 +1,10 @@
 CARTE : Mode secours En cas de panne réseau, le kit de secours fait tourner le formulaire, le tableau de bord et le tableau des signalements sans Grist, sur une copie du document, à plusieurs postes reliés par un dossier partagé. Les saisies sont ensuite réintégrées d
 KIT : Kit de secours <VERSION>.html <N> Mo | <!-- Kit de secours <VERSION> (<DATE>), construit le <DATE> <HEURE> par outils/construire-secours.js  | statut : « Kit de secours <VERSION>.html » téléchargé (<N> Mo, construit le <DATE> <HEURE>).
 RELAIS : relais-secours-jDpuGM63.json | nom : Relais du mode secours — jDpuGM63egPP | chemin : secours-jdpugm63 | webhookId neuf : true
-RÉGLAGES : {"API_GRIST":"https://grist.numerique.gouv.fr/o/crise/api","DOC":"jDpuGM63egPP","CLE_GRIST":"cle-api-grist","cle_kit_affichee":true,"longueur":24}
+RÉGLAGES : {"API_GRIST":"https://grist.numerique.gouv.fr/o/crise/api","DOC":"jDpuGM63egPP","longueur_cle":24,"cle_dans_le_fichier":false}
+IDENTIFIANTS N8N : headerAuth | Demande du kit → PRISME — clé du kit de secours ; Grist : document → PRISME — Grist (clé d'API) ; Grist : colonnes → PRISME — Grist (clé d'API) ; Grist : lignes → PRISME — Grist (clé d'API)
 CLÉ DANS LE DOCUMENT ? false
-ENCADRÉ : À noter maintenant (la clé n'est enregistrée nulle part dans le document) : Adresse du relais, à saisir dans les réglages du kit : https://<votre n8n>/webhook/secours-jdpugm63 Clé du relais : <CLÉ>
+ENCADRÉ : À noter maintenant (la clé n'est enregistrée nulle part, ni dans le document ni dans le fichier téléchargé) : Adresse du relais, à saisir dans les réglages du kit : https://<votre n8n>/webhook/secours-jdpugm63 Clé du relais : <CLÉ> Copier Dans n8n, aucune clé n'est écrite dans le workflow : elles se rangent dans des identifiants (credentials) de type « Header Auth », chiffrés par n8n. Importer le fichier. Nœud « Demande du kit » : créer un identifiant « Header Auth », nom X-Cle-Kit, valeur = la clé ci-dessus. Nœuds « Grist : document », « Grist : colonnes » et « Grist : lignes » : créer (une fois) un identifiant « Header Auth », nom Authorization, valeur = Bearer suivi d'u
 NOUVELLE CLÉ : true
 PAGE : Page : « Réintégration du mode secours » | Page « Réintégration du mode secours » créée. À ranger parmi les pages réservées aux propriétaires (onglet Accès).
 VUE : http://localhost:8831/v2/reintegration/ | table 104 | Réintégration du mode secours

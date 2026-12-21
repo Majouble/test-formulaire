@@ -1452,14 +1452,14 @@
     } catch (_) {
       throw new Error("adresse du relais non valable");
     }
-    u.searchParams.set("cle", K.relais.cle);
+    // la clé part en en-tête, jamais dans l'adresse : le webhook du relais la vérifie (identifiant n8n « Header Auth »)
     u.searchParams.set("quoi", quoi);
     u.searchParams.set("_", Date.now());
     const arret = new AbortController(),
       minuteur = setTimeout(() => arret.abort(), binaire || quoi === "base" ? 300000 : 120000); // base : lecture de tout le document
     let r;
     try {
-      r = await fetch(u, { cache: "no-store", signal: arret.signal });
+      r = await fetch(u, { cache: "no-store", signal: arret.signal, headers: { "X-Cle-Kit": K.relais.cle } });
     } catch (e) {
       throw Object.assign(
         new Error(
@@ -1484,6 +1484,14 @@
       }
     }
     if (binaire && r.ok && !(octets[0] === 0x7b)) return octets; // ancien relais : document .grist
+    // clé refusée par le webhook (n8n répond en texte), ou relais antérieur à la 2.63.0 (clé attendue dans l'adresse)
+    if (r.status === 403)
+      throw Object.assign(
+        new Error(
+          "clé refusée par le relais (la clé du kit doit être la valeur de l'identifiant n8n du webhook ; un relais antérieur à la 2.63.0 est à remplacer)",
+        ),
+        { statut: 403 },
+      );
     const txt = new TextDecoder().decode(octets);
     let j;
     try {
@@ -2075,7 +2083,7 @@
           : ""
       }
       <section><h3>Relais n8n (mode veille)</h3>
-        <p class="note">Pendant que Grist est accessible, un poste en mode veille demande les copies au relais et les dépose dans le dossier partagé. Facultatif : sans relais, déposez la copie à la main.</p>
+        <p class="note">Pendant que Grist est accessible, un poste en mode veille demande les copies au relais et les dépose dans le dossier partagé. Facultatif : sans relais, déposez la copie à la main. La clé est celle de l'identifiant n8n du webhook du relais (envoyée en en-tête, jamais dans l'adresse).</p>
         <label>Adresse du relais <input id="relais-url" value="${esc(K.relais.url)}" placeholder="https://n8n.exemple.fr/webhook/secours" autocomplete="off"></label>
         <label>Clé du relais <input id="relais-cle" type="password" value="${esc(K.relais.cle)}" autocomplete="off"></label>
         <div class="trois"><label>De (heure) <input id="relais-debut" type="number" min="0" max="23" value="${K.relais.debut}"></label>

@@ -1,9 +1,10 @@
 // 2.43 : veille météo — onglet Veille (carte, synthèse par phénomène, établissements et élèves concernés, campagne pré-ciblée,
-// réglages, relais n8n préréglé), relais n8n exécuté hors n8n avec Météo-France, Grist et Tchap simulés (lecture de la carte,
+// réglages, relais n8n préréglé, sans clé), relais n8n rejoué par executeur-n8n.js avec Météo-France, Grist et Tchap simulés (lecture de la carte,
 // littoral, réécriture de la table, journal, alerte au passage du seuil), bandeau de vigilance dans la saisie d'un agent
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
 const { docValidation } = require('./validation-et-campagnes.spec');
+const { executer } = require('./executeur-n8n');
 
 const M = Math.floor(Date.now() / 1000);
 // fin de la vigilance de demain : demain à midi (heure de Paris), quelle que soit l'heure du test
@@ -35,8 +36,8 @@ function docVeille() {
 }
 const texte = async (page, sel) => (await page.$eval(sel, e => e.innerText)).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
 
-// Exécute le code du nœud n8n avec des services simulés
-async function executerRelais(jsCode, etatGrist) {
+// Exécute le workflow (executeur-n8n.js, comme n8n 1.x) avec des services simulés ; les clés sont des identifiants n8n
+async function executerRelais(workflow, remplacer, etatGrist) {
   const appels = [], update = '2026-11-02T06:00:00Z';
   const carte = { product: { update_time: update, periods: [
     { echeance: 'J', begin_validity_time: '2026-11-02T00:00:00Z', end_validity_time: '2026-11-03T00:00:00Z', timelaps: { domain_ids: [
@@ -48,20 +49,25 @@ async function executerRelais(jsCode, etatGrist) {
       { domain_id: 'FRA', max_color_id: 3, phenomenon_items: [] }] } },
     { echeance: 'J1', begin_validity_time: '2026-11-03T00:00:00Z', end_validity_time: '2026-11-04T00:00:00Z', timelaps: { domain_ids: [
       { domain_id: '94', max_color_id: 4, phenomenon_items: [{ phenomenon_id: '4', phenomenon_max_color_id: 4 }] }] } }] } };
-  const helpers = { httpRequest: async o => {
-    appels.push(`${o.method || 'GET'} ${o.url.replace(/^https?:\/\/[^/]+/, '')}${o.headers && o.headers.apikey ? ` [apikey ${o.headers.apikey}]` : ''}`);
-    if (/meteofrance/.test(o.url)) return carte;
-    if (/\/tables\/Vigilances\/records$/.test(o.url)) return { records: etatGrist.map((f, i) => ({ id: i + 1, fields: f })) };
-    if (/\/apply$/.test(o.url)) { appels.push('   actions : ' + o.body.map(a => `${a[0]} ${a[1]} (${(a[2] || []).length})`).join(', ')); return { retValues: [] }; }
-    if (/\/sql\?/.test(o.url)) return { records: [{ fields: { d: 'Yvelines', n: 2, e: 1950 } }, { fields: { d: 'Essonne', n: 1, e: 420 } }, { fields: { d: 'Val-de-Marne', n: 1, e: 210 } }] };
-    if (/_matrix/.test(o.url)) { appels.push('   tchap : ' + o.body.body.replace(/\n/g, ' | ')); return {}; }
+  const requete = async o => {
+    const cle = o.headers.apikey ? ` [apikey ${o.headers.apikey}]` : o.headers.Authorization ? ` [${o.headers.Authorization}]` : '';
+    appels.push(`${o.method} ${decodeURIComponent(o.url.replace(/^https?:\/\/[^/]+/, ''))}${cle}`);
+    const ok = body => ({ statusCode: 200, statusMessage: 'OK', headers: {}, body });
+    if (/meteofrance/.test(o.url)) return ok(carte);
+    if (/\/tables\/Vigilances\/records$/.test(o.url)) return ok({ records: etatGrist.map((f, i) => ({ id: i + 1, fields: f })) });
+    if (/\/apply$/.test(o.url)) { appels.push('   actions : ' + JSON.parse(o.body).map(a => `${a[0]} ${a[1]} (${(a[2] || []).length})`).join(', ')); return ok({ retValues: [] }); }
+    if (/\/sql\?/.test(o.url)) return ok({ records: [{ fields: { d: 'Yvelines', n: 2, e: 1950 } }, { fields: { d: 'Essonne', n: 1, e: 420 } }, { fields: { d: 'Val-de-Marne', n: 1, e: 210 } }] });
+    if (/_matrix/.test(o.url)) { appels.push('   tchap : ' + JSON.parse(o.body).body.replace(/\n/g, ' | ')); return ok({ event_id: '$x' }); }
     throw new Error('url inattendue ' + o.url);
-  } };
-  const regle = jsCode.replace("const CLE_METEOFRANCE = 'cle-api-meteofrance';", "const CLE_METEOFRANCE = 'CLE-MF';").replace("const TCHAP_SERVEUR = '';", "const TCHAP_SERVEUR = 'https://matrix.tchap.test';")
-    .replace("const TCHAP_JETON = '';", "const TCHAP_JETON = 'jeton';").replace("const TCHAP_SALON = '';", "const TCHAP_SALON = '!salon:tchap.test';");
-  const fn = new (Object.getPrototypeOf(async function () {}).constructor)(regle);
-  const sortie = await fn.call({ helpers });
-  return { appels, sortie: sortie[0].json };
+  };
+  const w = JSON.parse(JSON.stringify(workflow)), prep = w.nodes.find(n => n.name === 'Préparation');
+  // aucune clé dans le workflow : seuls le serveur et le salon Tchap se règlent dans « Préparation »
+  prep.parameters.jsCode = Object.entries({ TCHAP_SERVEUR: 'https://matrix.tchap.test', TCHAP_SALON: '!salon:tchap.test', ...remplacer })
+    .reduce((js, [k, v]) => js.replace(new RegExp(`const ${k} = '[^']*';`), `const ${k} = '${v}';`), prep.parameters.jsCode);
+  const nomId = nom => Object.values(w.nodes.find(n => n.name === nom).credentials)[0].name;
+  const identifiants = { [nomId('Météo-France')]: { name: 'apikey', value: 'CLE-MF' }, [nomId('Grist : lecture')]: { name: 'Authorization', value: 'Bearer cleg' }, [nomId('Tchap')]: { name: 'Authorization', value: 'Bearer jeton' } };
+  const r = await executer(w, { depart: 'Essai manuel', elements: [{ json: {} }], identifiants, requete });
+  return { appels, sortie: r.sorties['Vigilance vers Grist'][0].find(x => x.cible === 'resume') };
 }
 
 (async () => {
@@ -91,23 +97,23 @@ async function executerRelais(jsCode, etatGrist) {
     (await texte(page, '#veille section.carte h2')));
   // relais préréglé
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#veille [data-vg=relais]')]);
-  const w = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')), code = w.nodes.find(n => n.type === 'n8n-nodes-base.code').parameters.jsCode;
+  const w = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')), code = w.nodes.find(n => n.name === 'Préparation').parameters.jsCode;
   console.log('RELAIS :', dl.suggestedFilename(), '|', ['API_GRIST', 'DOC', 'REFERENTIEL', 'COL_DEP', 'COL_EFFECTIF', 'DEPARTEMENTS', 'SEUIL_ALERTE'].map(k => (code.match(new RegExp(`const ${k} = '([^']*)'`)) || [])[0]).join(' ; '),
     '| DEP_NOMS :', Object.keys(JSON.parse(code.match(/const DEP_NOMS = (\{[^\n]*\});/)[1])).length, 'départements');
+  console.log('IDENTIFIANTS N8N :', w.nodes.filter(n => n.credentials).map(n => `${n.name} → ${Object.values(n.credentials)[0].name}`).join(' ; '), '| clé écrite dans le fichier ?', /const (CLE_|TCHAP_JETON)/.test(JSON.stringify(w)));
   await page.close();
 
   // relais exécuté : Yvelines déjà orange (inchangé), Bouches-du-Rhône sorti, Essonne et littoral 17 nouveaux, crues rouges demain
-  const regleDeps = code.replace(/const DEPARTEMENTS = '[^']*';/, "const DEPARTEMENTS = '';").replace("const SEUIL_ALERTE = '2';", "const SEUIL_ALERTE = '3';");
-  const r = await executerRelais(regleDeps, [
+  const r = await executerRelais(w, { DEPARTEMENTS: '', SEUIL_ALERTE: '3' }, [
     { Departement_code: '78', Departement: 'Yvelines', Phenomene: 'Vent violent', Echeance: "Aujourd'hui", Niveau: 3, Mise_a_jour: 1 },
     { Departement_code: '13', Departement: 'Bouches-du-Rhône', Phenomene: 'Canicule', Echeance: "Aujourd'hui", Niveau: 3, Mise_a_jour: 1 }]);
   console.log('RELAIS EXÉCUTÉ :\n   ' + r.appels.join('\n   '));
-  console.log('SORTIE :', JSON.stringify({ ...r.sortie, alerte: r.sortie.alerte && { envoyee: r.sortie.alerte.envoyee } }));
-  const r2 = await executerRelais(regleDeps.replace("const DEPARTEMENTS = '';", "const DEPARTEMENTS = '78,91,94';"), [
+  console.log('SORTIE :', JSON.stringify({ ...r.sortie, alerte: r.sortie.alerte && { tchap: r.sortie.alerte.tchap } }));
+  const r2 = await executerRelais(w, { DEPARTEMENTS: '78,91,94', SEUIL_ALERTE: '3' }, [
     { Departement_code: '78', Departement: 'Yvelines', Phenomene: 'Vent violent', Echeance: "Aujourd'hui", Niveau: 3, Mise_a_jour: Date.parse('2026-11-02T06:00:00Z') / 1000 },
     { Departement_code: '91', Departement: 'Essonne', Phenomene: 'Vent violent', Echeance: "Aujourd'hui", Niveau: 3, Mise_a_jour: Date.parse('2026-11-02T06:00:00Z') / 1000 },
     { Departement_code: '94', Departement: 'Val-de-Marne', Phenomene: 'Crues', Echeance: 'Demain', Niveau: 4, Mise_a_jour: Date.parse('2026-11-02T06:00:00Z') / 1000 }]);
-  console.log('SECOND PASSAGE (rien de nouveau, départements du référentiel) :', r2.appels.filter(a => !/meteofrance|records$/.test(a)).join(' | ') || 'aucune écriture', JSON.stringify(r2.sortie));
+  console.log('SECOND PASSAGE (rien de nouveau, départements du référentiel) :', r2.appels.filter(a => !/meteofrance|records|\/sql\?/.test(a)).join(' | ') || 'aucune écriture', JSON.stringify(r2.sortie));
 
   // saisie : bandeau de veille pour un agent
   const ps = await browser.newPage({ viewport: { width: 1100, height: 900 } });
