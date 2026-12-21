@@ -8,8 +8,8 @@
      campagne (onglet Établissements) qui vise les établissements de ces départements.
    - Réglages (clé « veille » de Config) : seuil (jaune, orange, rouge), phénomènes suivis.
    - Relais n8n téléchargé préréglé pour le document (adresse de l'API, document, tables, départements du référentiel,
-     seuil d'alerte), sans aucune clé : la clé Météo-France, la clé d'API Grist et le jeton Tchap se rangent dans des
-     identifiants n8n « Header Auth » ; restent à régler, si besoin, le serveur et le salon Tchap.
+     seuil d'alerte), sans aucune clé : la clé Météo-France et la clé d'API Grist se rangent dans des identifiants n8n
+     « Header Auth », le serveur et le jeton Tchap dans un identifiant « Matrix API » ; reste à régler, si besoin, le salon.
    - Journal des derniers changements de vigilance.
    ===================================================================== */
 (function () {
@@ -284,7 +284,7 @@
       <ol class="vg-etapes"><li>Créer un compte sur <strong>portail-api.meteofrance.fr</strong>, s'abonner à l'API « DonneesPubliquesVigilance » et générer une clé en mode « API Key » (le jeton expire au bout d'une heure).</li>
         <li>Télécharger le relais préréglé pour ce document et l'importer dans n8n. Aucune clé n'est écrite dans le workflow : elles se rangent dans des identifiants (<i>credentials</i>) n8n de type « Header Auth », chiffrés par n8n.</li>
         <li>Nœud « Météo-France » : identifiant « Header Auth », nom <code>apikey</code>, valeur = la clé Météo-France. Nœuds « Grist : lecture » et « Grist : écriture » : identifiant « Header Auth », nom <code>Authorization</code>, valeur = <code>Bearer</code> suivi d'un espace et de la clé d'API Grist d'un propriétaire du document.</li>
-        <li>Pour l'alerte : dans le nœud « Préparation », serveur et identifiant du salon Tchap ; nœud « Tchap » : identifiant « Header Auth », nom <code>Authorization</code>, valeur = <code>Bearer</code> et le jeton du compte qui publie. Sans alerte : laisser serveur et salon vides (le nœud « Tchap » n'est alors jamais appelé ; on peut aussi le désactiver).</li>
+        <li>Pour l'alerte : dans le nœud « Préparation », identifiant du salon Tchap ; nœud « Tchap » : identifiant « Matrix API » (serveur Tchap et jeton d'accès du compte qui publie), le même que pour la publication des signalements. Sans alerte : laisser le salon vide (le nœud « Tchap » n'est alors jamais appelé ; on peut aussi le désactiver).</li>
         <li>« Essai manuel », puis activer le workflow.</li></ol>
       <p class="aide">La vigilance publique de Météo-France couvre la métropole ; l'outre-mer n'y figure pas.</p>
       <div class="boutons"><button class="primaire" data-vg="relais">Télécharger le relais n8n</button><span class="statut" id="vg-statut-x" role="status"></span></div></section>`;

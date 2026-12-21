@@ -1,0 +1,28 @@
+WORKFLOW : Grist (webhook) (webhook → PRISME — webhook de Grist (Header Authorization)) ; Messages (code) ; Tchap (matrix → PRISME — Tchap (compte qui publie))
+WEBHOOK : {"methode":"POST","chemin":"prisme-tchap","authentification":"headerAuth"} | salon à régler : true | jeton ou clé dans le fichier ? false
+LOT DE 5 LIGNES (réglages par défaut) : 3 message(s)
+   PUT https://matrix.tchap.test/_matrix/client/r0/rooms/!salon:tchap.test/send/m.room.message/… [Bearer jeton]
+     html  : 🆕 Collège n° 11 <p>⏎ <strong>Blocage</strong> du collège, RAS → <u>Blocage</u><br>Accès <u>fermé</u> par les manifestants &lt;tous&gt;<p>
+     texte : 🆕 Collège n° 11 | Blocage du collège, RAS → Blocage | Accès fermé par les manifestants <tous>
+   PUT https://matrix.tchap.test/_matrix/client/r0/rooms/!salon:tchap.test/send/m.room.message/… [Bearer jeton]
+     html  : 🆕 Collège n° 14 <p>⏎ Saisie hors ligne : <u>Perturbation</u><p>
+     texte : 🆕 Collège n° 14 | Saisie hors ligne : Perturbation
+   PUT https://matrix.tchap.test/_matrix/client/r0/rooms/!salon:tchap.test/send/m.room.message/… [Bearer jeton]
+     html  : Mise à jour <u>de plusieurs</u><br><u>lignes</u> ajoutées
+     texte : Mise à jour de plusieurs | lignes ajoutées
+SAISIES RÉINTÉGRÉES ÉCARTÉES AUSSI : 2 message(s)
+   PUT https://matrix.tchap.test/_matrix/client/r0/rooms/!salon:tchap.test/send/m.room.message/… [Bearer jeton]
+     html  : 🆕 Collège n° 11 <p>⏎ <strong>Blocage</strong> du collège, RAS → <u>Blocage</u><br>Accès <u>fermé</u> par les manifestants &lt;tous&gt;<p>
+     texte : 🆕 Collège n° 11 | Blocage du collège, RAS → Blocage | Accès fermé par les manifestants <tous>
+   PUT https://matrix.tchap.test/_matrix/client/r0/rooms/!salon:tchap.test/send/m.room.message/… [Bearer jeton]
+     html  : Mise à jour <u>de plusieurs</u><br><u>lignes</u> ajoutées
+     texte : Mise à jour de plusieurs | lignes ajoutées
+RENDU « les deux », SANS TITRE : 1 message(s)
+   PUT https://matrix.tchap.test/_matrix/client/r0/rooms/!salon:tchap.test/send/m.room.message/… [Bearer jeton]
+     html  : <strong>Blocage</strong> du collège, RAS → <u><span data-mx-bg-color="#ffff00" data-mx-color="#000000">Blocage</span></u><br>Accès <u><span data-mx-bg-color="#ffff00" data-mx-color="#000000">fermé</span></u> par les manifestants &lt;tous&gt;
+     texte : Blocage du collège, RAS → Blocage | Accès fermé par les manifestants <tous>
+UNE SEULE LIGNE (objet, pas tableau) : 1 message(s)
+   PUT https://matrix.tchap.test/_matrix/client/r0/rooms/!salon:tchap.test/send/m.room.message/… [Bearer jeton]
+     html  : Mise à jour <u>de plusieurs</u><br><u>lignes</u> ajoutées
+     texte : Mise à jour de plusieurs | lignes ajoutées
+LOT VIDE : 0 message(s)

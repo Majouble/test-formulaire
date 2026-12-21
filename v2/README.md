@@ -59,6 +59,7 @@ v2/                      développement (prod/ = copie figée, voir « Mise en p
 ├── pieces-jointes/     widget « Pièces jointes » (page créée depuis l'onglet Tableau de bord) : galerie des photos et documents des signalements, toutes tables des réponses, filtres, visionneuse avec le contexte du signalement, téléchargement groupé (ZIP) ; inventaire.js : une entrée par pièce, sans affichage (une pièce reprise d'une version à l'autre d'un dossier compte une fois ; « retirée » si la dernière version ne la cite plus)
 ├── vendor/              bibliothèques tierces copiées à version figée (Leaflet, PizZip, docxtemplater, ExcelJS, JSZip, shp-write, sql.js) : voir vendor/README.md
 ├── veille/              relais-vigilance-n8n.json : workflow n8n Météo-France → table Vigilances (onglet Veille)
+├── tchap/               relais-tchap-n8n.json : workflow n8n de publication des signalements dans Tchap (webhook de Grist)
 └── modeles/             exemples de configuration à importer (à venir)
 ```
 
@@ -136,25 +137,26 @@ Bibliothèques tierces : copiées dans `vendor/`, à version figée, sans appel 
 
 ### Relais n8n
 
-Les widgets sont des pages sans serveur : ils ne peuvent ni garder une clé d'API, ni travailler à heure fixe, ni lire Grist depuis une page ouverte en local. Ces tâches passent par des workflows n8n. Le dépôt en contient deux, à importer dans n8n (« Import from File ») ; un troisième est tenu hors du dépôt.
+Les widgets sont des pages sans serveur : ils ne peuvent ni garder une clé d'API, ni travailler à heure fixe, ni lire Grist depuis une page ouverte en local. Ces tâches passent par des workflows n8n. Le dépôt en contient trois, à importer dans n8n (« Import from File »).
 
 Règles communes :
 
-- **Aucune clé dans un workflow** (2.63.0) : les clés (Grist, Météo-France, Tchap, clé du kit) sont rangées dans des identifiants n8n (_credentials_), chiffrés par n8n, tous de type « Header Auth » (un nom d'en-tête, une valeur). Le nœud Code de n8n ne peut pas utiliser un identifiant : tout appel authentifié passe par un nœud « HTTP Request » (authentification « Generic Credential Type » › « Header Auth »), et les nœuds Code ne font que préparer les demandes et lire les réponses. Un workflow exporté ou déposé dans le dépôt ne contient donc aucun secret.
+- **Aucune clé dans un workflow** (2.63.0) : les clés (Grist, Météo-France, Tchap, clé du kit) sont rangées dans des identifiants n8n (_credentials_), chiffrés par n8n : « Header Auth » (un nom d'en-tête, une valeur) pour Grist, Météo-France et les webhooks, « Matrix API » (serveur et jeton) pour Tchap. Le nœud Code de n8n ne peut pas utiliser un identifiant : tout appel authentifié passe par un nœud « HTTP Request » (authentification « Generic Credential Type » › « Header Auth ») ou par le nœud Matrix de n8n, et les nœuds Code ne font que préparer les demandes et lire les réponses. Un workflow exporté ou déposé dans le dépôt ne contient donc aucun secret.
 - **Identifiants à créer dans n8n** (une fois par serveur n8n et par clé, puis à choisir dans chaque nœud qui les cite) :
 
-  | Identifiant (nom proposé)                   | Nom de l'en-tête | Valeur                                                                                    | Nœuds                                                          |
-  | ------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-  | PRISME — clé du kit de secours              | `X-Cle-Kit`      | clé du kit, affichée au téléchargement du relais                                          | « Demande du kit » (webhook, authentification « Header Auth ») |
-  | PRISME — Grist (clé d'API)                  | `Authorization`  | `Bearer <clé d'API Grist>` (compte qui a accès au document ; propriétaire pour la veille) | « Grist : … » des deux relais                                  |
-  | PRISME — Météo-France (clé d'API Vigilance) | `apikey`         | clé d'API de l'API « Vigilance », mode « API Key »                                        | « Météo-France »                                               |
-  | PRISME — Tchap (jeton du compte qui publie) | `Authorization`  | `Bearer <jeton d'accès>`                                                                  | « Tchap » (alerte facultative)                                 |
+  | Identifiant (nom proposé)                        | Type        | Contenu                                                                                                                 | Nœuds                                          |
+  | ------------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+  | PRISME — clé du kit de secours                   | Header Auth | nom `X-Cle-Kit`, valeur = clé du kit, affichée au téléchargement du relais                                              | « Demande du kit » (webhook du mode secours)   |
+  | PRISME — Grist (clé d'API)                       | Header Auth | nom `Authorization`, valeur = `Bearer <clé d'API Grist>` (compte qui a accès au document ; propriétaire pour la veille) | « Grist : … » (mode secours et veille)         |
+  | PRISME — Météo-France (clé d'API Vigilance)      | Header Auth | nom `apikey`, valeur = clé de l'API « Vigilance », mode « API Key »                                                     | « Météo-France »                               |
+  | PRISME — webhook de Grist (Header Authorization) | Header Auth | nom `Authorization`, valeur = la chaîne saisie dans « Header Authorization » du webhook de Grist                        | « Grist (webhook) » (publication Tchap)        |
+  | PRISME — Tchap (compte qui publie)               | Matrix API  | serveur Tchap (`https://matrix.agent.education.tchap.gouv.fr`) et jeton d'accès du compte qui publie                    | « Tchap » (publication et alerte de la veille) |
 
 - **Préréglage** : l'administration télécharge chaque relais déjà réglé pour le document (adresse de l'API, identifiant du document, tables, colonnes), sans aucune clé. Les réglages restants sont en tête du premier nœud Code (bloc « À RÉGLER »).
 - **Exécutions** : les réussies ne sont pas enregistrées (`saveDataSuccessExecution: none`), les échecs le sont. Ordre d'exécution « v1 » (une branche après l'autre).
 - **Mise à jour** : un relais modifié se réimporte ; la note de version le dit, ainsi que ce qui est à retélécharger.
 - **Limite de n8n en mode « queue »** : 64 Mo par réponse d'un webhook.
-- **Essais** : `tests/executeur-n8n.js` rejoue les workflows comme n8n 1.x, sans installer n8n (voir `tests/README.md`). Les deux relais ont été vérifiés aussi dans un vrai n8n 1.123 : réponses et appels identiques à ceux de l'exécuteur et des relais antérieurs.
+- **Essais** : `tests/executeur-n8n.js` rejoue les workflows comme n8n 1.x, sans installer n8n (voir `tests/README.md`). Les trois relais ont été vérifiés aussi dans un vrai n8n 1.123 : réponses et appels identiques à ceux de l'exécuteur et des relais antérieurs.
 
 **1. Mode secours** — `secours/relais-n8n.json` (2.32.0, puis 2.33.0, 2.44.1, 2.44.2, 2.63.0)
 
@@ -169,18 +171,21 @@ Règles communes :
 
 **2. Vigilance météo** — `veille/relais-vigilance-n8n.json` (2.43.0, 2.63.0)
 
-- Chaîne : « Toutes les 30 minutes » ou « Essai manuel » → « Météo-France » → « Préparation » → « Grist : lecture » → « Vigilance vers Grist » → « Écriture Grist ? » → « Grist : écriture » ; puis « Alerte Tchap ? » → « Tchap ».
+- Chaîne : « Toutes les 30 minutes » ou « Essai manuel » → « Météo-France » → « Préparation » → « Grist : lecture » → « Vigilance vers Grist » → « Écriture Grist ? » → « Grist : écriture » ; puis « Alerte Tchap ? » → « Tchap » (nœud Matrix).
 - Rôle : lire la carte de vigilance en cours de Météo-France (`DPVigilance/v1/cartevigilance/encours`) et écrire `Vigilances` (une ligne par département, phénomène et échéance — aujourd'hui, demain — en jaune, orange ou rouge ; départements suivis seulement ; littoraux rattachés à leur département). La table n'est réécrite qu'en cas de changement (sinon l'heure de mise à jour) ; chaque changement de couleur s'ajoute à `Vigilances_journal`.
 - Alerte Tchap facultative (API Matrix) aux passages au seuil (`SEUIL_ALERTE` : 3 = orange et rouge, 4 = rouge seulement), avec les établissements et les élèves concernés par département (requête SQL sur le référentiel et sa colonne d'effectif, lue à chaque passage). Un échec de Météo-France, de l'écriture dans Grist ou de l'envoi à Tchap arrête l'exécution, enregistrée en échec.
-- Relais préréglé : administration › onglet Veille (API, document, tables, référentiel, colonnes du département et de l'effectif, départements suivis, seuil, noms des départements). Restent : les identifiants des nœuds « Météo-France », « Grist : lecture », « Grist : écriture » et, pour l'alerte, `TCHAP_SERVEUR` et `TCHAP_SALON` dans « Préparation » et l'identifiant du nœud « Tchap » ; sans alerte, laisser serveur et salon vides : le nœud « Tchap » n'est jamais appelé (on peut aussi le désactiver). `LIEN_ADMIN` facultatif.
+- Relais préréglé : administration › onglet Veille (API, document, tables, référentiel, colonnes du département et de l'effectif, départements suivis, seuil, noms des départements). Restent : les identifiants des nœuds « Météo-France », « Grist : lecture », « Grist : écriture » et, pour l'alerte, `TCHAP_SALON` dans « Préparation » et l'identifiant du nœud « Tchap » (le même que pour la publication des signalements) ; sans alerte, laisser le salon vide : le nœud « Tchap » n'est jamais appelé (on peut aussi le désactiver). `LIEN_ADMIN` facultatif.
 - Surveillance : l'onglet Veille signale une carte de plus de 3 heures (relais arrêté ou en erreur). La vigilance publique de Météo-France couvre la métropole, pas l'outre-mer.
 - Essai : `veille-meteo` (relais préréglé, rejoué avec Météo-France, Grist et Tchap simulés).
 
-**3. Publication des signalements dans Tchap** — hors dépôt
+**3. Publication des signalements dans Tchap** — `tchap/relais-tchap-n8n.json` (2.63.0)
 
-- Rôle : publier dans un salon Tchap chaque nouvelle version d'un signalement.
-- Son workflow n'est pas dans le dépôt (ni fichier, ni essai). À y ajouter, avec ses clés en identifiants n8n comme les deux autres.
-- **Point de vigilance** : un dossier écrit par un import est un signalement comme un autre. Avant l'import d'un gros fichier de la base des fermetures (2.62.0-alpha.62), le relais doit écarter l'auteur « Import : base des fermetures », sans quoi il publie un message par dossier. À vérifier de même pour la réintégration du mode secours, qui écrit d'un coup toutes les saisies hors ligne (auteur « Mode secours : <agent> »).
+- Rôle : publier dans un salon Tchap chaque nouvelle version d'un signalement. Workflow de l'équipe, versé au dépôt en 2.63.0 : même message qu'avant (titre, description avec les ajouts marqués).
+- Chaîne : « Grist (webhook) » → « Messages » → « Tchap » (nœud Matrix). Côté Grist : Paramètres du document › API › « Gérer les webhooks » ; table des réponses, événement « add » (chaque version est une nouvelle ligne), adresse `https://<votre n8n>/webhook/prisme-tchap` (chemin à changer s'il y a plusieurs documents sur le même n8n), « Header Authorization » = la valeur de l'identifiant du webhook (par exemple `Bearer` suivi d'une chaîne tirée au hasard). Sans cet en-tête, n8n refuse l'appel (403) : l'adresse seule ne suffit plus pour publier dans le salon.
+- Grist envoie les lignes par lots (un tableau) : un message par ligne. Avant la 2.63.0, seule la première ligne de chaque lot était publiée, les autres étaient perdues sans erreur (plusieurs versions enregistrées ensemble, import, réintégration).
+- Lignes écartées : auteur, ou à défaut commentaire, qui commence par un des `AUTEURS_EXCLUS` (par défaut « Import : base des fermetures »). Ajouter `'Mode secours : '` pour ne pas publier les saisies hors ligne réintégrées, qui arrivent toutes d'un coup au retour du réseau.
+- Réglages (« Messages ») : `SALON`, colonnes `COL_TITRE` (par défaut `Initial_Suivi2`, colonne propre au document : vide = pas de titre), `COL_DESCRIPTION` (`Description_Word_`, installée par PRISME), `COL_AUTEUR`, `COL_COMMENTAIRE`, `RENDU_AJOUTS` (souligné, surligné ou les deux). Le texte de repli (notifications, clients sans HTML) est rempli : titre et description sans mise en forme.
+- Essai : `relais-tchap` (lot de lignes comme les envoie Grist, rejoué par `executeur-n8n.js`). Vérifié dans n8n 1.123 à côté du workflow d'origine : même message pour la première ligne, webhook refusé sans l'en-tête.
 
 **Autres usages de n8n**
 

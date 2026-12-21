@@ -1,0 +1,98 @@
+{
+  "name": "Publication des signalements dans Tchap (Grist → Tchap)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "prisme-tchap",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "id": "b1c0a003-0000-4000-8000-000000000001",
+      "name": "Grist (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "5f0c2b7e-3a49-4d81-9b6e-2c7d8e1f4a03",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "prismeGristWh001",
+          "name": "PRISME — webhook de Grist (Header Authorization)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/* Publication des signalements dans Tchap : Grist envoie au webhook chaque ligne ajoutée à la table des réponses (une\n   ligne par version de signalement), par lots ; ce nœud prépare un message par ligne, et le nœud « Tchap » le publie.\n   Aucune clé n'est écrite dans ce workflow : elles sont dans les identifiants n8n (credentials) des nœuds.\n   - « Grist (webhook) » : identifiant « Header Auth », nom Authorization, valeur = la chaîne saisie dans le champ\n     « Header Authorization » du webhook de Grist (par exemple Bearer suivi d'une clé tirée au hasard) ;\n   - « Tchap » : identifiant « Matrix API » (serveur Tchap et jeton d'accès du compte qui publie).\n   Lignes écartées : celles écrites par un import (auteur, ou à défaut commentaire, qui commence par un des AUTEURS_EXCLUS),\n   sans quoi l'import d'un gros fichier publierait un message par dossier. */\n\n// ===== À RÉGLER =====\nconst SALON = '!identifiant-du-salon:agent.education.tchap.gouv.fr';   // Tchap : paramètres du salon › Avancé\nconst COL_TITRE = 'Initial_Suivi2';             // colonne (formule) du titre du message ; vide = pas de titre\nconst COL_DESCRIPTION = 'Description_Word_';    // description avec les ajouts marqués (colonne installée par PRISME)\nconst COL_AUTEUR = 'Auteur';\nconst COL_COMMENTAIRE = 'Commentaire';          // l'import marque aussi le commentaire (documents sans colonne Auteur)\n// Débuts d'auteur (ou de commentaire) à ne pas publier. Ajouter 'Mode secours : ' pour ne pas publier non plus les\n// saisies hors ligne réintégrées (elles arrivent toutes d'un coup, au retour du réseau).\nconst AUTEURS_EXCLUS = ['Import : base des fermetures'];\n// Rendu des ajouts : \"souligne\" (lisible partout, y compris sur mobile), \"surligne\" (ordinateur seulement),\n// ou \"les deux\" (souligné partout, et surligné en plus sur ordinateur)\nconst RENDU_AJOUTS = 'souligne';\n// =====================\n\n// Échappe les caractères HTML, puis convertit le gras (**…**) et les mises en évidence (==…==) au format attendu par Matrix/Tchap.\n// Les ==…== viennent de deux sources qui peuvent se chevaucher : les ajouts repérés par la formule Description_Word_,\n// et les changements de qualification écrits par le widget (« RAS → ==Blocage== »). Ils sont donc lus comme des\n// ouvertures et des fermetures imbriquables, et tout ce qui est marqué au moins une fois est mis en évidence.\nconst echapper = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst BALISES = {\n  souligne: ['<u>', '</u>'],\n  surligne: ['<span data-mx-bg-color=\"#ffff00\" data-mx-color=\"#000000\">', '</span>'],\n  'les deux': ['<u><span data-mx-bg-color=\"#ffff00\" data-mx-color=\"#000000\">', '</span></u>'],\n}[RENDU_AJOUTS];\n\n// Texte entier : chaque « == » ouvre (s'il suit une espace, un retour à la ligne ou le début) ou ferme (s'il suit un caractère)\n// une mise en évidence ; une fermeture sans ouverture en cours compte comme une ouverture, et « ==== » ne laisse rien d'ouvert.\n// Une mise en évidence peut s'étendre sur plusieurs lignes (texte ajouté de plusieurs paragraphes) : elle est refermée\n// avant chaque retour à la ligne et rouverte après.\nfunction miseEnEvidence(texte) {\n  let res = '', profondeur = 0, i = 0, morceau = '';\n  const pousser = () => { if (morceau) res += profondeur > 0 ? BALISES[0] + morceau + BALISES[1] : morceau; morceau = ''; };\n  while (i < texte.length) {\n    if (texte[i] === '\\n') { pousser(); res += '<br>'; i++; continue; }\n    if (texte.startsWith('==', i)) {\n      const avant = i > 0 ? texte[i - 1] : ' ';\n      pousser();\n      if (avant === '=') { if (profondeur > 0) profondeur--; }          // second « == » collé au précédent\n      else if (/\\s/.test(avant)) profondeur++;                          // « … ==mot » : ouverture\n      else profondeur > 0 ? profondeur-- : profondeur++;                 // « mot== » : fermeture\n      i += 2; continue;\n    }\n    morceau += texte[i]; i++;\n  }\n  pousser();\n  return res.replace(new RegExp(`${BALISES[1].replace(/[/]/g, '\\\\/')}${BALISES[0]}`, 'g'), '');   // balises contiguës fusionnées\n}\n\n// Grist envoie un tableau de lignes (plusieurs à la fois quand plusieurs versions sont enregistrées ensemble) : une par message\nconst lignes = $input.all().flatMap(item => { const b = item.json.body; return Array.isArray(b) ? b : b ? [b] : []; });\nconst exclue = l => [l[COL_AUTEUR], l[COL_COMMENTAIRE]].some(v => typeof v === 'string' && AUTEURS_EXCLUS.some(a => a && v.startsWith(a)));\nreturn lignes.filter(l => l && !exclue(l)).map(l => {\n  const md = String(l[COL_DESCRIPTION] || '');\n  const corps = miseEnEvidence(echapper(md).replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>'));   // gras, puis mises en évidence et retours à la ligne\n  const titre = COL_TITRE && l[COL_TITRE] != null ? String(l[COL_TITRE]) : '';\n  const texte = md.replace(/\\*\\*/g, '').replace(/==/g, '');                                       // version sans mise en forme\n  return { json: { salon: SALON, ligne: l.id, html: titre ? `${titre} <p>\\n ${corps}<p>` : corps,\n    texte: [titre.replace(/<[^>]*>/g, ''), texte].filter(Boolean).join('\\n') } };\n});"
+      },
+      "id": "b1c0a003-0000-4000-8000-000000000002",
+      "name": "Messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "create",
+        "roomId": "={{ $json.salon }}",
+        "text": "={{ $json.html }}",
+        "messageType": "m.text",
+        "messageFormat": "org.matrix.custom.html",
+        "fallbackText": "={{ $json.texte }}"
+      },
+      "id": "b1c0a003-0000-4000-8000-000000000003",
+      "name": "Tchap",
+      "type": "n8n-nodes-base.matrix",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "matrixApi": {
+          "id": "prismeTchap00001",
+          "name": "PRISME — Tchap (compte qui publie)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Grist (webhook)": {
+      "main": [
+        [
+          {
+            "node": "Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Messages": {
+      "main": [
+        [
+          {
+            "node": "Tchap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": false
+  },
+  "pinData": {}
+}

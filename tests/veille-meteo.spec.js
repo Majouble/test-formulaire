@@ -57,15 +57,15 @@ async function executerRelais(workflow, remplacer, etatGrist) {
     if (/\/tables\/Vigilances\/records$/.test(o.url)) return ok({ records: etatGrist.map((f, i) => ({ id: i + 1, fields: f })) });
     if (/\/apply$/.test(o.url)) { appels.push('   actions : ' + JSON.parse(o.body).map(a => `${a[0]} ${a[1]} (${(a[2] || []).length})`).join(', ')); return ok({ retValues: [] }); }
     if (/\/sql\?/.test(o.url)) return ok({ records: [{ fields: { d: 'Yvelines', n: 2, e: 1950 } }, { fields: { d: 'Essonne', n: 1, e: 420 } }, { fields: { d: 'Val-de-Marne', n: 1, e: 210 } }] });
-    if (/_matrix/.test(o.url)) { appels.push('   tchap : ' + JSON.parse(o.body).body.replace(/\n/g, ' | ')); return ok({}); }
+    if (/_matrix/.test(o.url)) { appels.push('   tchap : ' + JSON.parse(o.body).body.replace(/\n/g, ' | ')); return ok({ event_id: '$x' }); }
     throw new Error('url inattendue ' + o.url);
   };
   const w = JSON.parse(JSON.stringify(workflow)), prep = w.nodes.find(n => n.name === 'Préparation');
-  // aucune clé dans le workflow : seuls le serveur et le salon Tchap se règlent dans « Préparation »
-  prep.parameters.jsCode = Object.entries({ TCHAP_SERVEUR: 'https://matrix.tchap.test', TCHAP_SALON: '!salon:tchap.test', ...remplacer })
+  // aucune clé dans le workflow : seul le salon Tchap se règle dans « Préparation » (serveur et jeton : identifiant Matrix)
+  prep.parameters.jsCode = Object.entries({ TCHAP_SALON: '!salon:tchap.test', ...remplacer })
     .reduce((js, [k, v]) => js.replace(new RegExp(`const ${k} = '[^']*';`), `const ${k} = '${v}';`), prep.parameters.jsCode);
-  const nomId = nom => w.nodes.find(n => n.name === nom).credentials.httpHeaderAuth.name;
-  const identifiants = { [nomId('Météo-France')]: { name: 'apikey', value: 'CLE-MF' }, [nomId('Grist : lecture')]: { name: 'Authorization', value: 'Bearer cleg' }, [nomId('Tchap')]: { name: 'Authorization', value: 'Bearer jeton' } };
+  const nomId = nom => Object.values(w.nodes.find(n => n.name === nom).credentials)[0].name;
+  const identifiants = { [nomId('Météo-France')]: { name: 'apikey', value: 'CLE-MF' }, [nomId('Grist : lecture')]: { name: 'Authorization', value: 'Bearer cleg' }, [nomId('Tchap')]: { homeserverUrl: 'https://matrix.tchap.test', accessToken: 'jeton' } };
   const r = await executer(w, { depart: 'Essai manuel', elements: [{ json: {} }], identifiants, requete });
   return { appels, sortie: r.sorties['Vigilance vers Grist'][0].find(x => x.cible === 'resume') };
 }
@@ -100,7 +100,7 @@ async function executerRelais(workflow, remplacer, etatGrist) {
   const w = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')), code = w.nodes.find(n => n.name === 'Préparation').parameters.jsCode;
   console.log('RELAIS :', dl.suggestedFilename(), '|', ['API_GRIST', 'DOC', 'REFERENTIEL', 'COL_DEP', 'COL_EFFECTIF', 'DEPARTEMENTS', 'SEUIL_ALERTE'].map(k => (code.match(new RegExp(`const ${k} = '([^']*)'`)) || [])[0]).join(' ; '),
     '| DEP_NOMS :', Object.keys(JSON.parse(code.match(/const DEP_NOMS = (\{[^\n]*\});/)[1])).length, 'départements');
-  console.log('IDENTIFIANTS N8N :', w.nodes.filter(n => n.credentials).map(n => `${n.name} → ${n.credentials.httpHeaderAuth.name}`).join(' ; '), '| clé écrite dans le fichier ?', /const (CLE_|TCHAP_JETON)/.test(JSON.stringify(w)));
+  console.log('IDENTIFIANTS N8N :', w.nodes.filter(n => n.credentials).map(n => `${n.name} → ${Object.values(n.credentials)[0].name}`).join(' ; '), '| clé écrite dans le fichier ?', /const (CLE_|TCHAP_JETON)/.test(JSON.stringify(w)));
   await page.close();
 
   // relais exécuté : Yvelines déjà orange (inchangé), Bouches-du-Rhône sorti, Essonne et littoral 17 nouveaux, crues rouges demain
