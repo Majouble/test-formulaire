@@ -1,49 +1,69 @@
-WORKFLOW : Grist (webhook) (webhook → PRISME — webhook de Grist (Header Authorization)) ; Messages (code) ; Tchap (httpRequest → PRISME — Tchap (jeton du compte qui publie)) ; Mémoriser (code) ; Réponses en attente ? (if) ; Tchap (réponses) (httpRequest → PRISME — Tchap (jeton du compte qui publie)) ; Bilan (code)
-WORKFLOW (liens) : {"Grist (webhook)":[["Messages"]],"Messages":[["Tchap"]],"Tchap":[["Mémoriser"]],"Mémoriser":[["Réponses en attente ?"]],"Réponses en attente ?":[["Tchap (réponses)"],["Bilan"]],"Tchap (réponses)":[["Bilan"]]}
-WEBHOOK : {"methode":"POST","chemin":"prisme-tchap","authentification":"headerAuth"} | salon à régler : true | jeton ou clé dans le fichier ? false
+WORKFLOW : Grist scolaire (webhook) (webhook → PRISME — webhook de Grist scolaire (Header Authorization)) ; Grist ESR (webhook) (webhook → PRISME — webhook de Grist ESR (Header Authorization)) ; Messages (code) ; Fils connus (dataTable → table prisme_fils_tchap, get) ; Ordre des envois (code) ; Tchap (httpRequest → PRISME — Tchap (jeton du compte qui publie)) ; Nouveaux fils (code) ; Noter les fils (dataTable → table prisme_fils_tchap, upsert) ; Mémoriser (code) ; Réponses en attente ? (if) ; Tchap (réponses) (httpRequest → PRISME — Tchap (jeton du compte qui publie)) ; Bilan (code) ; Chaque lundi (scheduleTrigger) ; Ménage des fils (dataTable → table prisme_fils_tchap, deleteRows)
+WORKFLOW (liens) : {"Grist scolaire (webhook)":[["Messages"]],"Grist ESR (webhook)":[["Messages"]],"Messages":[["Fils connus"]],"Fils connus":[["Ordre des envois"]],"Ordre des envois":[["Tchap"]],"Tchap":[["Nouveaux fils","Mémoriser"]],"Nouveaux fils":[["Noter les fils"]],"Mémoriser":[["Réponses en attente ?"]],"Réponses en attente ?":[["Tchap (réponses)"],["Bilan"]],"Tchap (réponses)":[["Bilan"]],"Chaque lundi":[["Ménage des fils"]]}
+WEBHOOK : Grist scolaire (webhook) {"methode":"POST","chemin":"prisme-tchap-scolaire","authentification":"headerAuth","identifiant":"PRISME — webhook de Grist scolaire (Header Authorization)"}
+WEBHOOK : Grist ESR (webhook) {"methode":"POST","chemin":"prisme-tchap-esr","authentification":"headerAuth","identifiant":"PRISME — webhook de Grist ESR (Header Authorization)"}
+salons à régler : true | table à choisir : true | jeton ou clé dans le fichier ? false
 LOT DE 5 LIGNES (réglages par défaut) : 3 message(s)
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
      html  : 🆕 Collège n° 11 <p>⏎ <strong>Blocage</strong> du collège, RAS → <u>Blocage</u><br>Accès <u>fermé</u> par les manifestants &lt;tous&gt;<p>
      texte : 🆕 Collège n° 11 | Blocage du collège, RAS → Blocage | Accès fermé par les manifestants <tous>
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
      html  : 🆕 Collège n° 14 <p>⏎ Saisie hors ligne : <u>Perturbation</u><p>
      texte : 🆕 Collège n° 14 | Saisie hors ligne : Perturbation
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
      html  : Mise à jour <u>de plusieurs</u><br><u>lignes</u> ajoutées
      texte : Mise à jour de plusieurs | lignes ajoutées
+MÊME LOT REÇU PAR LE WEBHOOK ESR (autre salon, autre titre) : 3 message(s)
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-esr%3Atchap.test/send/m.room.message/prisme-ESR-<ligne>-<heure> [Bearer jeton]
+     html  : 🆕 Université n° 11 <p>⏎ <strong>Blocage</strong> du collège, RAS → <u>Blocage</u><br>Accès <u>fermé</u> par les manifestants &lt;tous&gt;<p>
+     texte : 🆕 Université n° 11 | Blocage du collège, RAS → Blocage | Accès fermé par les manifestants <tous>
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-esr%3Atchap.test/send/m.room.message/prisme-ESR-<ligne>-<heure> [Bearer jeton]
+     html  : 🆕 Université n° 14 <p>⏎ Saisie hors ligne : <u>Perturbation</u><p>
+     texte : 🆕 Université n° 14 | Saisie hors ligne : Perturbation
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-esr%3Atchap.test/send/m.room.message/prisme-ESR-<ligne>-<heure> [Bearer jeton]
+     html  : 🆕 Université n° 15 <p>⏎ Mise à jour <u>de plusieurs</u><br><u>lignes</u> ajoutées<p>
+     texte : 🆕 Université n° 15 | Mise à jour de plusieurs | lignes ajoutées
 SAISIES RÉINTÉGRÉES ÉCARTÉES AUSSI : 2 message(s)
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
      html  : 🆕 Collège n° 11 <p>⏎ <strong>Blocage</strong> du collège, RAS → <u>Blocage</u><br>Accès <u>fermé</u> par les manifestants &lt;tous&gt;<p>
      texte : 🆕 Collège n° 11 | Blocage du collège, RAS → Blocage | Accès fermé par les manifestants <tous>
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
      html  : Mise à jour <u>de plusieurs</u><br><u>lignes</u> ajoutées
      texte : Mise à jour de plusieurs | lignes ajoutées
 RENDU « les deux », SANS TITRE : 1 message(s)
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
      html  : <strong>Blocage</strong> du collège, RAS → <u><span data-mx-bg-color="#ffff00" data-mx-color="#000000">Blocage</span></u><br>Accès <u><span data-mx-bg-color="#ffff00" data-mx-color="#000000">fermé</span></u> par les manifestants &lt;tous&gt;
      texte : Blocage du collège, RAS → Blocage | Accès fermé par les manifestants <tous>
 UNE SEULE LIGNE (objet, pas tableau) : 1 message(s)
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
      html  : Mise à jour <u>de plusieurs</u><br><u>lignes</u> ajoutées
      texte : Mise à jour de plusieurs | lignes ajoutées
 LOT VIDE : 0 message(s)
+WEBHOOK ABSENT DES RÉGLAGES : 0 message(s) — échec : Appel reçu par un webhook absent des réglages CHAMPS (nœuds attendus : Grist ESR (webhook))
 RÉPONSES 1 : dossier 51 et sa mise à jour 52 dans le même lot : 2 message(s)
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
-   Tchap (réponses) : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton] — en réponse à $evenement-51
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
+   Tchap (réponses) : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton] — en réponse à $evenement-scolaire-51
 RÉPONSES 2 : appel suivant, mise à jour 53 du dossier 51 : 1 message(s)
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton] — en réponse à $evenement-51
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton] — en réponse à $evenement-scolaire-51
 RÉPONSES 3 : mise à jour 61 d'un dossier 60 jamais publié (devient son message de référence) : 1 message(s)
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
 RÉPONSES 4 : mise à jour 62 du dossier 60 : 1 message(s)
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton] — en réponse à $evenement-61
-RÉPONSES 5 : dossier 70 refusé par Tchap, dossier 71 publié : 2 message(s) — échec : 1 message(s) non publié(s) sur 2 : ligne 70 (dossier 70) : HTTP 429 M_LIMIT_EXCEEDED (trop de messages à la fois)
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton] — en réponse à $evenement-scolaire-61
+RÉPONSES 5 : dossier 70 refusé par Tchap, dossier 71 publié : 2 message(s) — échec : 1 message(s) non publié(s) sur 2 : scolaire, ligne 70 (dossier 70) : HTTP 429 M_LIMIT_EXCEEDED (trop de messages à la fois)
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
 RÉPONSES 6 : mises à jour 72 (dossier 71) et 73 (dossier 70) : 2 message(s)
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton] — en réponse à $evenement-71
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton] — en réponse à $evenement-scolaire-71
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
 RÉPONSES 7 : mise à jour 54 du dossier 51 avec REPONSES = false : 1 message(s)
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
-MÉMOIRE : {"!salon:tchap.test|51":"$evenement-51","!salon:tchap.test|60":"$evenement-61","!salon:tchap.test|71":"$evenement-71","!salon:tchap.test|70":"$evenement-73"}
-RÉPONSES 8 : message de référence de plus de 180 jours oublié : 1 message(s)
-   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon%3Atchap.test/send/m.room.message/prisme-<ligne>-<heure> [Bearer jeton]
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
+RÉPONSES 8 : document ESR, dossier 51 (même numéro) puis sa mise à jour 56 : 1 message(s)
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-esr%3Atchap.test/send/m.room.message/prisme-ESR-<ligne>-<heure> [Bearer jeton]
+RÉPONSES 8 (suite) : 1 message(s)
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-esr%3Atchap.test/send/m.room.message/prisme-ESR-<ligne>-<heure> [Bearer jeton] — en réponse à $evenement-ESR-51
+RÉPONSES 9 : nouveau salon pour le champ scolaire, mise à jour 57 du dossier 51 : 1 message(s)
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!nouveau-salon%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]
+TABLE DES FILS : ["scolaire|!salon-scolaire:tchap.test|51 → $evenement-scolaire-51","scolaire|!salon-scolaire:tchap.test|60 → $evenement-scolaire-61","scolaire|!salon-scolaire:tchap.test|71 → $evenement-scolaire-71","scolaire|!salon-scolaire:tchap.test|70 → $evenement-scolaire-73","ESR|!salon-esr:tchap.test|51 → $evenement-ESR-51","scolaire|!nouveau-salon:tchap.test|51 → $evenement-scolaire-57"]
+TABLE APRÈS LE MÉNAGE (fil de 200 jours retiré, fil de 170 jours gardé) : ["scolaire|!salon-scolaire:tchap.test|60 → $evenement-scolaire-61","scolaire|!salon-scolaire:tchap.test|71 → $evenement-scolaire-71","scolaire|!salon-scolaire:tchap.test|70 → $evenement-scolaire-73","ESR|!salon-esr:tchap.test|51 → $evenement-ESR-51","scolaire|!nouveau-salon:tchap.test|51 → $evenement-scolaire-57"]
+RÉPONSES 10 : mise à jour 58 du dossier 51 après le ménage : 1 message(s)
+   Tchap : PUT https://matrix.tchap.test/_matrix/client/v3/rooms/!salon-scolaire%3Atchap.test/send/m.room.message/prisme-scolaire-<ligne>-<heure> [Bearer jeton]

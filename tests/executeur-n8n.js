@@ -5,7 +5,13 @@
 // - code : une exécution pour tous les éléments ($input, $('Nœud').all(sortie), Buffer, $getWorkflowStaticData) ;
 // - httpRequest : identifiant « Header Auth » (en-tête ajouté), en-têtes, corps JSON, réponse complète, neverError,
 //   onError « continueRegularOutput » (élément { error } au lieu d'un arrêt) ;
-// - if (version 1, conditions booléennes) ; compression (gzip) ; respondToWebhook (texte ou fichier).
+// - if (version 1, conditions booléennes) ; compression (gzip) ; respondToWebhook (texte ou fichier) ;
+// - dataTable (lignes : get, upsert, deleteRows ; conditions eq, neq, lt, lte, gt, gte, isEmpty, isNotEmpty ; toutes ou
+//   l'une des conditions) : tables fournies par l'essai (tables), par identifiant ou à défaut par nom, chacune une liste
+//   de lignes { id, createdAt, updatedAt, …colonnes }, modifiée sur place comme la table de n8n ;
+// - réglage « Always Output Data » (un élément vide quand le nœud ne renvoie rien) ; $('Nœud').isExecuted.
+// Branches parallèles (plusieurs nœuds reliés à un même nœud) : comme n8n en ordre v1, celle du nœud le plus haut sur le
+// canevas d'abord, puis de gauche à droite.
 // Données statiques du workflow ($getWorkflowStaticData('global')) : objet fourni par l'essai (donnees), gardé d'un appel
 // à l'autre comme le fait n8n pour un workflow actif.
 // Les identifiants sont fournis par l'essai, par nom : « Header Auth » { name: "<en-tête>", value: "<valeur>" }.
@@ -23,14 +29,15 @@ async function requeteFetch(o) {
   return { statusCode: r.status, statusMessage: r.statusText, headers: Object.fromEntries(r.headers), body };
 }
 
-function executer(workflow, { depart, elements, identifiants = {}, requete = requeteFetch, journal, donnees = {} }) {
+function executer(workflow, { depart, elements, identifiants = {}, requete = requeteFetch, journal, donnees = {}, tables = {} }) {
   const noeuds = Object.fromEntries(workflow.nodes.map(n => [n.name, n]));
   const sorties = {};
   let reponse = null;
   const acces = nom => {
-    if (!sorties[nom]) throw new Error(`nœud « ${nom} » pas encore exécuté`);
-    const l = (k = 0) => sorties[nom][k] || [];   // comme n8n : sortie 0 par défaut
-    return { all: k => l(k), first: k => l(k)[0], last: k => l(k)[l(k).length - 1] };
+    if (!noeuds[nom]) throw new Error(`nœud inconnu : ${nom}`);
+    const pas = () => { throw new Error(`nœud « ${nom} » pas encore exécuté`); };
+    const l = (k = 0) => (sorties[nom] ? sorties[nom][k] || [] : pas());   // comme n8n : sortie 0 par défaut
+    return { isExecuted: !!sorties[nom], all: k => l(k), first: k => l(k)[0], last: k => l(k)[l(k).length - 1] };
   };
   // expression n8n « ={{ … }} » : valeur seule, ou texte avec des morceaux calculés
   const evaluer = (v, json) => {
@@ -101,6 +108,40 @@ function executer(workflow, { depart, elements, identifiants = {}, requete = req
     }
     return [vrai, faux];
   }
+  // table n8n (Data table) : conditions évaluées pour chaque élément, comme n8n (une opération par élément)
+  function tableDonnees(n, entree) {
+    const p = n.parameters, ref = p.dataTableId || {};
+    const lignes = tables[ref.value] || tables[ref.cachedResultName];
+    if (!lignes) throw new Error(`nœud « ${n.name} » : table « ${ref.value || ref.cachedResultName} » non fournie`);
+    const valeur = v => (v instanceof Date ? v.getTime() : typeof v === "string" && /^\d{4}-\d\d-\d\dT/.test(v) ? Date.parse(v) : v);
+    const TESTS = { eq: (a, b) => a === b, neq: (a, b) => a !== b, lt: (a, b) => a < b, lte: (a, b) => a <= b, gt: (a, b) => a > b, gte: (a, b) => a >= b,
+      isEmpty: a => a == null, isNotEmpty: a => a != null };
+    const filtre = json => {
+      const conds = ((p.filters || {}).conditions || []).map(c => ({ col: c.keyName, test: TESTS[c.condition || "eq"], v: valeur(evaluer(c.keyValue, json)) }));
+      if (!conds.length && p.operation !== "get") throw new Error(`nœud « ${n.name} » : au moins une condition est requise`);
+      const mode = p.matchType === "allConditions" ? "every" : "some";
+      return r => !conds.length || conds[mode](c => c.test(valeur(r[c.col]), c.v));
+    };
+    const maintenant = () => new Date().toISOString();
+    const sortie = [];
+    for (const x of entree) {
+      const garde = filtre(x.json);
+      if (p.operation === "get") {
+        const t = lignes.filter(garde);
+        sortie.push(...(p.returnAll ? t : t.slice(0, p.limit || 50)).map(r => ({ json: { ...r } })));
+      } else if (p.operation === "upsert") {
+        const donnees = (p.columns || {}).mappingMode === "autoMapInputData" ? { ...x.json }
+          : Object.fromEntries(Object.entries((p.columns || {}).value || {}).map(([k, v]) => [k, evaluer(v, x.json)]));
+        for (const c of ["id", "createdAt", "updatedAt"]) delete donnees[c];
+        const t = lignes.filter(garde);
+        if (t.length) for (const r of t) { Object.assign(r, donnees, { updatedAt: maintenant() }); sortie.push({ json: { ...r } }); }
+        else { const r = { id: lignes.reduce((m, r) => Math.max(m, r.id), 0) + 1, ...donnees, createdAt: maintenant(), updatedAt: maintenant() }; lignes.push(r); sortie.push({ json: { ...r } }); }
+      } else if (p.operation === "deleteRows") {
+        for (let i = lignes.length - 1; i >= 0; i--) if (garde(lignes[i])) sortie.unshift({ json: { ...lignes.splice(i, 1)[0] } });
+      } else throw new Error(`nœud « ${n.name} » : opération ${p.operation} non prise en charge par l'essai`);
+    }
+    return [sortie];
+  }
   function compression(n, entree) {
     const p = n.parameters;
     return [entree.map(x => {
@@ -131,11 +172,15 @@ function executer(workflow, { depart, elements, identifiants = {}, requete = req
       case "n8n-nodes-base.if": s = si(n, entree); break;
       case "n8n-nodes-base.compression": s = compression(n, entree); break;
       case "n8n-nodes-base.respondToWebhook": s = repondre(n, entree); break;
+      case "n8n-nodes-base.dataTable": s = tableDonnees(n, entree); break;
       default: throw new Error(`type de nœud non pris en charge par l'essai : ${n.type}`);
     }
+    if (n.alwaysOutputData && !(s[0] && s[0].length)) s[0] = [{ json: {} }];
     sorties[nom] = s;
-    const liens = ((workflow.connections[nom] || {}).main) || [];
-    for (let k = 0; k < liens.length; k++) for (const c of liens[k] || []) if (s[k] && s[k].length) await lancer(c.node, s[k]);
+    const liens = ((workflow.connections[nom] || {}).main) || [], suite = [];
+    for (let k = 0; k < liens.length; k++) for (const c of liens[k] || []) if (s[k] && s[k].length) suite.push({ nom: c.node, elements: s[k], pos: (noeuds[c.node] || {}).position || [0, 0] });
+    suite.sort((a, b) => a.pos[1] - b.pos[1] || a.pos[0] - b.pos[0]);   // ordre v1 : du haut vers le bas, puis de gauche à droite
+    for (const x of suite) await lancer(x.nom, x.elements);
   }
 
   return (async () => {
