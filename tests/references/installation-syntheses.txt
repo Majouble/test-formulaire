@@ -1,0 +1,11 @@
+ÉTAPE : Créer la table Syntheses_IASynthèses des signalements par Albert : demandes du widget Extractions, propositions écrites par le relais n8n, relecture des agents. Ajouter Agents.Champs_acce
+OK     table des synthèses proposée par l'installation
+COLONNES : Table_source, Cle, Libelle, Debut, Fin, Statut, Synthese, Proposition, Matiere, Consigne, Empreinte, Modele, Demandee_par, Demandee_le, Envoyee_le, Traitee_le, Essais, Erreur, Relue_par, Relue_le, A_traiter
+OK     table créée avec ses colonnes (sans A, B, C)
+OK     A_traiter : colonne formule, prête quand le statut est « Demandée »
+OK     Demandee_par : formule d'initialisation
+RELUE_PAR : {"ref":1155,"type":"Text","isFormula":false,"formula":"user.Email if $Statut in (\"Validée\", \"Rejetée\") and user.Email != \"anon@getgrist.com\" else \"\"","recalcWhen":0,"recalcDeps":["L",1142]}
+OK     Relue_par et Relue_le recalculées quand le statut change (recalcDeps posé après la création)
+ACCÈS : Syntheses_IA — synthèses par AlbertAgent actif : il demande des synthèses à Albert (widget Extractions), les relit, les corrige, les valide ou les rejette ; pas de suppression.Le relais n8n écrit les propositions avec la clé d'API d'un propriétaire ou d'un agent actif.Propriétaires : tous les droits
+OK     règle d'accès proposée pour la table des synthèses
+installation-syntheses : tout est conforme

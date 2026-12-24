@@ -6,22 +6,23 @@
     <!-- Widget « Extractions » du socle v2 (2.44) : une ligne par établissement, filtres, export Excel ; page créée depuis l'administration (onglet Tableau de bord). -->
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
-    <script src="../commun/outils.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/donnees.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/theme.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/marque.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/menu-deroulant.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/socle.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/filtres-colonnes.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/demandes.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/metier/etablissements.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/metier/planning.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/metier/validation.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/metier/veille.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/metier/campagnes.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/metier/tableaux-de-bord.js?v=2.63.0-alpha.11"></script>
-    <script src="../commun/metier/point-de-situation.js?v=2.63.0-alpha.11"></script>
-    <link rel="stylesheet" href="extractions.css?v=2.63.0-alpha.11" />
+    <script src="../commun/outils.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/donnees.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/theme.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/marque.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/menu-deroulant.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/socle.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/filtres-colonnes.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/demandes.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/metier/etablissements.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/metier/planning.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/metier/validation.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/metier/veille.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/metier/syntheses.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/metier/campagnes.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/metier/tableaux-de-bord.js?v=2.63.0-alpha.12"></script>
+    <script src="../commun/metier/point-de-situation.js?v=2.63.0-alpha.12"></script>
+    <link rel="stylesheet" href="extractions.css?v=2.63.0-alpha.12" />
   </head>
   <body>
     <header>
@@ -162,12 +163,23 @@
         >
           Demander des compléments…
         </button>
+        <button
+          id="btnSyntheses"
+          hidden
+          title="Faire rédiger par Albert une synthèse des signalements de chaque établissement retenu"
+        >
+          Synthèses Albert…
+        </button>
         <button id="btnExcel" class="principal">Télécharger Excel</button>
       </div>
 
       <div class="tableau"><table id="resultat"></table></div>
     </main>
 
-    <script src="extractions.js?v=2.63.0-alpha.11"></script>
+    <dialog id="dlgSyntheses" class="dlg-synthese" aria-label="Synthèses par Albert"></dialog>
+    <dialog id="dlgSynthese" class="dlg-synthese" aria-label="Synthèse d'un établissement"></dialog>
+
+    <script src="extractions.js?v=2.63.0-alpha.12"></script>
+    <script src="syntheses.js?v=2.63.0-alpha.12"></script>
   </body>
 </html>

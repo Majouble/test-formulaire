@@ -25,7 +25,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2.63.0-alpha.11 (21/12/2026)";
+  const VERSION = "2.63.0-alpha.12 (24/12/2026)";
 
   /* ---------- version publiée ----------
      GitHub Pages laisse les navigateurs garder chaque fichier 10 minutes. Au chargement, la page lit version.json sans
@@ -82,6 +82,7 @@
     actions: "Actions", // suivi des actions (kanban des coordinateurs)
     vigilances: "Vigilances", // veille : vigilances météo en cours (relais n8n, onglet Veille)
     vigilances_journal: "Vigilances_journal", // veille : changements de vigilance (alertes, retour d'expérience)
+    syntheses: "Syntheses_IA", // synthèses des signalements par Albert (widget Extractions, relais n8n)
     retour_normale: ["RAS"], // qualifications qui valent retour à la normale
   };
   const NATURES = ["Nouveau signalement", "Mise à jour"];
