@@ -4,7 +4,9 @@
 // toutes, plafond), suivi des réponses du relais, colonne Synthèse (à relire, validée, à actualiser, erreur, rejetée),
 // fiche de relecture (corriger et valider, rejeter, redemander), consigne commune modifiable (empreinte : une autre consigne
 // rend les synthèses « à actualiser », la consigne par défaut les retrouve), nouveau signalement → « à actualiser »,
-// export Excel (seules les synthèses à jour), texte trop long, refus des règles d'accès.
+// export Excel (seules les synthèses à jour), texte trop long, refus des règles d'accès ; consigne par défaut des
+// synthèses scolaires, jour de la semaine, téléphones et adresses masqués avant l'envoi et signalés dans une synthèse,
+// synthèse ouverte par « Établissement : Nom (Commune) » (ajouté par le widget, jamais envoyé).
 const __C = require('./chemins');
 const { chromium } = require('playwright'); const fs = require('fs');
 const { docValidation } = require('./validation-et-campagnes.spec');
@@ -16,7 +18,14 @@ const COLONNES = window.Socle.COLONNES_SYNTHESES;
 
 function docEssai({ avecTable = true } = {}) {
   const doc = docValidation(), T = doc._grist_Tables, C = doc._grist_Tables_column, D = doc.__data;
-  D.Reponses.Description[0] = '**Collège Albert Camus**, **Versailles** : Blocage **partiel** du ==portail==';
+  D.Reponses.Description[0] = '**Collège Albert Camus**, **Versailles** : Blocage **partiel** du ==portail==. CE joignable au 06 12 34 56 78, ce.0781111a@ac-versailles.fr';
+  // colonnes de l'établissement installées par le socle dans la table des réponses
+  const tr = T.id[T.tableId.indexOf('Reponses')], E = D.Etablissements;
+  [['Nom_etablissement', 'Nom'], ['Commune', 'Commune']].forEach(([colonne, source], k) => {
+    C.id.push(Math.max(...C.id) + 1); C.parentId.push(tr); C.colId.push(colonne); C.type.push('Text'); C.label.push(colonne); C.isFormula.push(true);
+    C.formula.push(`$Etablissement.${source}`); C.widgetOptions.push(''); C.visibleCol.push(0); C.parentPos.push(60 + k);
+    D.Reponses[colonne] = D.Reponses.Etablissement.map((e) => E[source][E.id.indexOf(e)]);
+  });
   if (avecTable) {
     const ref = T.id.length + 1; T.id.push(ref); T.tableId.push('Syntheses_IA');
     COLONNES.forEach((c, k) => { C.id.push(Math.max(...C.id) + 1); C.parentId.push(ref); C.colId.push(c.id); C.type.push(c.type); C.label.push(c.id);
@@ -62,8 +71,9 @@ function docEssai({ avecTable = true } = {}) {
   ok(/« Description », « Observations \(département\) »/.test(texteFenetre), 'colonnes envoyées annoncées : description et colonnes fusionnées');
   const matiere = await page.evaluate(() => matiereSynthese(resultat.lignes.find((l) => l.cle === '1')).texte);
   console.log('       matière (établissement 1) :\n         ' + matiere.replace(/\n/g, '\n         '));
-  ok(/^Signalements d'un établissement, du \d\d\/\d\d\/\d{4} au \d\d\/\d\d\/\d{4} : 2 jour\(s\)/.test(matiere), 'en-tête : période et nombre de jours');
-  ok(/Qualification : Perturbé\nDescription : Blocage partiel du portail$/m.test(matiere), 'premier jour : en-tête « **Nom**, **Commune** : », gras et surlignage retirés');
+  ok(/^Signalements d'un établissement, du (lun|mar|mer|jeu|ven|sam|dim)\. \d\d\/\d\d\/\d{4} au (lun|mar|mer|jeu|ven|sam|dim)\. \d\d\/\d\d\/\d{4} : 2 jour\(s\)/.test(matiere), 'en-tête : période et nombre de jours');
+  ok(await page.evaluate(() => jourSemaine('2026-11-30') === 'lun. 30/11/2026' && jourSemaine('2026-12-06') === 'dim. 06/12/2026'), 'chaque date porte son jour de la semaine');
+  ok(/Qualification : Perturbé\nDescription : Blocage partiel du portail\. CE joignable au \[téléphone\], \[adresse électronique\]$/m.test(matiere), 'premier jour : en-tête « **Nom**, **Commune** : », gras et surlignage retirés ; téléphone et adresse masqués');
   ok(/Description : Blocage partiel, levée prévue/.test(matiere) && !/Collège Albert Camus|Versailles|Yvelines|Avis|alice/.test(matiere), 'rien d\'autre que la qualification, la description et les colonnes fusionnées');
   const matiere2 = await page.evaluate(() => matiereSynthese(resultat.lignes.find((l) => l.cle === '2')).texte);
   ok(/Qualification : Fermé\nDescription : Fermeture administrative\nObservations \(département\) : RAS côté DSDEN/.test(matiere2), 'colonne fusionnée envoyée avec son libellé');
@@ -73,9 +83,10 @@ function docEssai({ avecTable = true } = {}) {
   await page.click('#synDemander'); await page.waitForTimeout(400);
   let lignes = await syn(page);
   console.log('       demandes :', lignes.map((l) => `${l.Cle} ${l.Statut} « ${l.Libelle} » ${l.Debut ? new Date(l.Debut * 1000).toISOString().slice(0, 10) : '—'}→${l.Fin ? new Date(l.Fin * 1000).toISOString().slice(0, 10) : '—'}`).join(' | '));
-  ok(lignes.length === 4 && lignes.every((l) => l.Statut === 'Demandée' && l.Table_source === 'Reponses' && l.Essais === 0 && /^[0-9a-f]{14}$/.test(l.Empreinte) && l.Consigne.startsWith('Tu aides une cellule ministérielle')),
-    'quatre demandes, consigne par défaut et empreinte');
-  ok(lignes.find((l) => l.Cle === '1').Matiere === matiere && lignes.find((l) => l.Cle === '1').Libelle === 'Yvelines (1)', 'matière enregistrée telle qu\'envoyée ; libellé lisible dans Grist');
+  ok(lignes.length === 4 && lignes.every((l) => l.Statut === 'Demandée' && l.Table_source === 'Reponses' && l.Essais === 0 && /^[0-9a-f]{14}$/.test(l.Empreinte) && l.Consigne.startsWith('Tu es un rédacteur du service du haut fonctionnaire')),
+    'quatre demandes, consigne par défaut (synthèses scolaires) et empreinte');
+  ok(lignes.find((l) => l.Cle === '1').Matiere === matiere && lignes.find((l) => l.Cle === '1').Libelle === 'Collège Albert Camus (Versailles)', 'matière enregistrée telle qu\'envoyée ; libellé « Nom (Commune) » dans Grist');
+  ok(!lignes.some((l) => /06 12 34|ac-versailles\.fr/.test(l.Matiere)), 'aucun téléphone ni adresse dans ce qui part');
   ok(await page.evaluate(() => config.calc.synthese) && /Demandée/.test((await cellules(page))['1']), 'colonne Synthèse affichée d\'office, demandes « Demandée… »');
   await page.click('#btnSyntheses');
   ok(/sans synthèse à jour \(0\)/.test(await page.textContent('#dlgSyntheses')), 'demandes en cours : pas redemandées');
@@ -90,7 +101,14 @@ function docEssai({ avecTable = true } = {}) {
   await relais(page, id('4'), { Statut: 'En cours' });
   await page.waitForTimeout(900);
   let c = await cellules(page); console.log('       colonne :', JSON.stringify(c));
-  ok(c['1'] === `À relire ${proposition}` && /^Erreur Albert ne répond pas/.test(c['3']) && /Chez Albert/.test(c['4']), 'réponses affichées d\'elles-mêmes : à relire, erreur, en cours');
+  ok(c['1'] === `À relire Établissement : Collège Albert Camus (Versailles) ${proposition}` && /^Erreur Albert ne répond pas/.test(c['3']) && /Chez Albert/.test(c['4']), 'réponses affichées d\'elles-mêmes : à relire, erreur, en cours');
+
+  // 4 bis. synthèse qui contient encore un téléphone : signalée
+  await relais(page, id('2'), { Synthese: 'Fermeture administrative, joindre le CE au 01 23 45 67 89.' }); await page.click('#btnRafraichir'); await page.waitForTimeout(500);
+  ok(/Téléphone ou adresse \?/.test((await cellules(page))['2']) && !/Téléphone ou adresse/.test((await cellules(page))['1']), 'synthèse avec un numéro de téléphone : signalée');
+  await page.click('#resultat td.synthese[data-cle="2"]');
+  ok(/numéro de téléphone ou une adresse électronique : à retirer avant de valider/.test(await page.textContent('#dlgSynthese')), 'fiche : alerte avant validation');
+  await page.click('#dlgSynthese button[value="fermer"]');
 
   // 5. fiche : corriger et valider ; rejeter
   await page.click('#resultat td.synthese[data-cle="1"]');
@@ -101,7 +119,7 @@ function docEssai({ avecTable = true } = {}) {
   lignes = await syn(page);
   ok(lignes.find((l) => l.Cle === '1').Statut === 'Validée' && lignes.find((l) => l.Cle === '1').Synthese.startsWith('Blocage partiel') && lignes.find((l) => l.Cle === '1').Proposition === proposition,
     'validée avec la correction ; proposition d\'Albert gardée');
-  ok(/^Validée Blocage partiel/.test((await cellules(page))['1']), 'colonne : « Validée »');
+  ok(/^Validée Établissement : Collège Albert Camus \(Versailles\) Blocage partiel/.test((await cellules(page))['1']), 'colonne : « Validée », ouverte par l\'établissement');
   await page.click('#resultat td.synthese[data-cle="1"]');
   ok(/Proposition d'Albert, avant relecture/.test(await page.textContent('#dlgSynthese')), 'fiche : proposition d\'origine consultable');
   await page.click('#dlgSynthese button[value="fermer"]');
@@ -118,7 +136,8 @@ function docEssai({ avecTable = true } = {}) {
     return { valeurs, param: param.find((p) => p.startsWith('Synthèses')), largeur: f.getColumn(n).width };
   };
   let x = await exporter(); console.log('       Excel :', JSON.stringify(x.valeurs)); console.log('       ' + x.param);
-  ok(x.valeurs['1'].startsWith('Blocage partiel') && !x.valeurs['2'] && !x.valeurs['3'] && !x.valeurs['4'], 'Excel : la synthèse validée seule (rejetée, erreur, en cours : vides)');
+  ok(x.valeurs['1'] === 'Établissement : Collège Albert Camus (Versailles)\nBlocage partiel du portail le premier jour, levée prévue le lendemain.' && !x.valeurs['2'] && !x.valeurs['3'] && !x.valeurs['4'],
+    'Excel : la synthèse validée seule, ouverte par « Établissement : Nom (Commune) » (rejetée, erreur, en cours : vides)');
   ok(/rédigées par Albert \(IA\).*1 exportée\(s\), dont 1 validée/.test(x.param), 'onglet « Paramètres » : origine et nombre de synthèses relues');
 
   // 7. consigne : une autre consigne rend les synthèses « à actualiser » ; la consigne par défaut les retrouve
@@ -163,7 +182,7 @@ function docEssai({ avecTable = true } = {}) {
     const m = matiereSynthese({ cle: '1', _rs: rs }); return { longueur: m.texte.length, debut: m.debut, note: (/\(Texte trop long[^)]*\)/.exec(m.texte) || [''])[0], premier: /Jour \d+/.exec(m.texte.split('\n\n')[1])[0] };
   });
   console.log('       ' + JSON.stringify(long));
-  ok(long.longueur <= 24500 && /antérieurs au \d\d\/10\/2026/.test(long.note) && long.premier !== 'Jour 0' && long.debut === '2026-10-01', 'texte trop long : jours anciens laissés de côté, et annoncé');
+  ok(long.longueur <= 24500 && /antérieurs au \w+\. \d\d\/10\/2026/.test(long.note) && long.premier !== 'Jour 0' && long.debut === '2026-10-01', 'texte trop long : jours anciens laissés de côté, et annoncé');
 
   // 10. refus des règles d'accès
   await page.evaluate(() => { Donnees.ecrire = async () => { throw new Error('Blocked by table create access rules'); }; });

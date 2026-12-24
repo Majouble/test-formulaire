@@ -7,6 +7,10 @@
    La demande est une ligne de la table des synthèses (Socle.COLONNES_SYNTHESES, statut « Demandée ») ; le relais n8n
    (syntheses/relais-albert-n8n.json) appelle Albert et écrit la proposition. Le widget relit la table toutes les 10 s
    tant que des demandes sont en cours.
+   Numéros de téléphone et adresses électroniques sont masqués dans la matière avant l'envoi ; une synthèse qui en
+   contient encore est signalée. Chaque date porte son jour de la semaine (périodes de fermeture qui enjambent un
+   week-end). Le nom et la commune de l'établissement ne partent pas chez Albert : le widget ouvre chaque synthèse par
+   « Établissement : Nom (Commune) », lu dans les signalements.
    Une synthèse est « à jour » quand son empreinte (consigne + matière) est celle d'aujourd'hui : seules celles-là sont
    exportées. Une proposition non relue est exportée telle quelle (choix du 24/12/2026 : la relecture se fait volontiers
    dans Excel).
@@ -87,8 +91,12 @@ function valeurMatiere(colonne, ligne) {
     .replace(/\*\*|==/g, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  texte = Socle.masquerCoordonnees(texte);
   return texte.length > VALEUR_MAX_SYNTHESE ? texte.slice(0, VALEUR_MAX_SYNTHESE) + "…" : texte;
 }
+// « 2026-11-30 » → « lun. 30/11/2026 »
+const JOURS_SEMAINE = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+const jourSemaine = (iso) => `${JOURS_SEMAINE[new Date(iso + "T12:00:00Z").getUTCDay()]} ${jourFr(iso)}`;
 // ligne d'extraction (versions { r, j } triées) → { texte, debut, fin } (jours ISO)
 function matiereSynthese(ligneSortie) {
   const colonnes = colonnesMatiere(),
@@ -106,7 +114,7 @@ function matiereSynthese(ligneSortie) {
           .filter((qualification, i, liste) => qualification && qualification !== liste[i - 1])
       : [];
     const lignesBloc = [
-      (jour ? jourFr(jour) : "Sans date") +
+      (jour ? jourSemaine(jour) : "Sans date") +
         (qualifications.length ? ` — ${libelle(config.qualCol)} : ${qualifications.join(" → ")}` : ""),
     ];
     colonnes.forEach((colonne) => {
@@ -123,10 +131,10 @@ function matiereSynthese(ligneSortie) {
   while (retenus.length > 1 && longueur(retenus) > TEXTE_MAX_SYNTHESE) retenus = retenus.slice(1);
   if (retenus.length < blocs.length) {
     const premierRetenu = retenus.find((bloc) => bloc.jour);
-    note = `\n(Texte trop long : les jours antérieurs au ${premierRetenu ? jourFr(premierRetenu.jour) : "premier jour transmis"} ne sont pas transmis.)`;
+    note = `\n(Texte trop long : les jours antérieurs au ${premierRetenu ? jourSemaine(premierRetenu.jour) : "premier jour transmis"} ne sont pas transmis.)`;
   }
   const entete = dates.length
-    ? `Signalements d'un établissement, du ${jourFr(dates[0])} au ${jourFr(dates[dates.length - 1])} : ${dates.length} jour(s) avec un signalement.`
+    ? `Signalements d'un établissement, du ${jourSemaine(dates[0])} au ${jourSemaine(dates[dates.length - 1])} : ${dates.length} jour(s) avec un signalement.`
     : "Signalements d'un établissement, sans date.";
   return {
     texte: [entete + note, ...retenus.map((bloc) => bloc.texte)].join("\n\n"),
@@ -152,8 +160,26 @@ function completerSynthese(ligneSortie) {
           : ligne.Empreinte === empreinte
             ? "a_jour"
             : "a_actualiser";
-  ligneSortie._synthese = { ligne, etat, matiere, empreinte };
-  ligneSortie.synthese = etat === "a_jour" ? String(ligne.Synthese || ligne.Proposition || "") : "";
+  const texte = ligne ? String(ligne.Synthese || ligne.Proposition || "") : "";
+  ligneSortie._synthese = { ligne, etat, matiere, empreinte, aVerifier: Socle.DONNEES_PERSONNELLES(texte) };
+  // ouverte par « Établissement : Nom (Commune) », ajouté par le widget (jamais envoyé à Albert)
+  ligneSortie.synthese =
+    etat === "a_jour" && texte ? `Établissement : ${identiteEtablissement(ligneSortie)}\n${texte}` : "";
+}
+// « Nom (Commune) » : dernières valeurs des colonnes de l'établissement de la table des réponses (Nom_etablissement,
+// Commune), à défaut la valeur affichée de la référence à l'établissement, à défaut la clé de regroupement
+function identiteEtablissement(ligneSortie) {
+  const colonnesTable = meta[config.tableId] || {},
+    derniere = (colonne) =>
+      !colonne || !colonnesTable[colonne]
+        ? ""
+        : (ligneSortie._rs || []).reduce(
+            (valeur, { r: ligne }) => texteCellule(config.tableId, colonne, ligne[colonne]).trim() || valeur,
+            "",
+          );
+  const nom = derniere("Nom_etablissement") || derniere(syntheseSource && syntheseSource.etab) || ligneSortie.cle,
+    commune = derniere("Commune");
+  return commune ? `${nom} (${commune})` : nom;
 }
 const ETIQUETTES_SYNTHESE = {
   a_actualiser: "À actualiser",
@@ -178,9 +204,11 @@ function celluleSynthese(ligneSortie) {
           ? String(ligne.Erreur || "")
           : "";
   const etiquette = etiquetteSynthese(synthese);
+  const alerte = synthese.aVerifier && ["a_jour", "a_actualiser"].includes(etat);
   return (
     `<td class="synthese ${etat}" data-cle="${esc(ligneSortie.cle)}" title="Ouvrir la synthèse">` +
     (etiquette ? `<span class="etat-synthese ${etat}">${esc(etiquette)}</span>` : "") +
+    (alerte ? ` <span class="etat-synthese erreur">Téléphone ou adresse ?</span>` : "") +
     `<div class="texte-synthese">${esc(texte)}</div></td>`
   );
 }
@@ -196,12 +224,7 @@ function resumeSyntheses() {
 
 // ---------- Demandes ----------
 const jourGrist = (iso) => (iso ? Date.parse(iso + "T00:00:00Z") / 1000 : null);
-function libelleSynthese(ligneSortie) {
-  const nom = config.idCols
-    .map((colonne) => ligneSortie["id_" + colonne])
-    .find((valeur) => typeof valeur === "string" && valeur);
-  return nom ? `${nom} (${ligneSortie.cle})` : ligneSortie.cle;
-}
+const libelleSynthese = (ligneSortie) => identiteEtablissement(ligneSortie);
 async function demanderSyntheses(lignesSortie) {
   const consigne = consigneSynthese();
   const demandes = lignesSortie.map((ligneSortie) => {
@@ -401,10 +424,15 @@ function ouvrirFicheSynthese(cle) {
     rejetee: "Synthèse rejetée par un agent : elle n'est pas exportée.",
     absente: "Aucune synthèse pour cet établissement.",
   }[etat];
+  const alerteDonnees =
+    avecTexte && ligneSortie._synthese.aVerifier
+      ? "La synthèse semble contenir un numéro de téléphone ou une adresse électronique : à retirer avant de valider."
+      : "";
   dialogue.innerHTML = `<form method="dialog">
     <h2>Synthèse — ${esc(ligne && ligne.Libelle ? ligne.Libelle : libelleSynthese(ligneSortie))}</h2>
     ${details.length ? `<p class="aide">${details.map(esc).join(" · ")}</p>` : ""}
     ${bandeau ? `<p class="bandeau ${etat === "erreur" ? "alerte" : "info"}">${esc(bandeau)}</p>` : ""}
+    ${alerteDonnees ? `<p class="bandeau alerte">${esc(alerteDonnees)}</p>` : ""}
     ${avecTexte ? `<textarea id="ficheTexte" rows="9"${modifiable ? "" : " readonly"}></textarea>` : ""}
     ${proposition ? `<details><summary>Proposition d'Albert, avant relecture</summary><p class="proposition">${esc(proposition)}</p></details>` : ""}
     <details><summary>${ligne ? "Ce qui a été envoyé à Albert" : "Ce qui sera envoyé à Albert"}</summary><pre class="matiere" id="ficheMatiere"></pre></details>

@@ -4,33 +4,37 @@ OK     table présente : bouton « Synthèses Albert… »
 OK     compte des établissements par état
 OK     colonnes envoyées annoncées : description et colonnes fusionnées
        matière (établissement 1) :
-         Signalements d'un établissement, du <DATE> au <DATE> : 2 jour(s) avec un signalement.
+         Signalements d'un établissement, du mer. <DATE> au jeu. <DATE> : 2 jour(s) avec un signalement.
 
-         <DATE> — Qualification : Perturbé
-         Description : Blocage partiel du portail
+         mer. <DATE> — Qualification : Perturbé
+         Description : Blocage partiel du portail. CE joignable au [téléphone], [adresse électronique]
 
-         <DATE> — Qualification : Perturbé
+         jeu. <DATE> — Qualification : Perturbé
          Description : Blocage partiel, levée prévue
 OK     en-tête : période et nombre de jours
-OK     premier jour : en-tête « **Nom**, **Commune** : », gras et surlignage retirés
+OK     chaque date porte son jour de la semaine
+OK     premier jour : en-tête « **Nom**, **Commune** : », gras et surlignage retirés ; téléphone et adresse masqués
 OK     rien d'autre que la qualification, la description et les colonnes fusionnées
 OK     colonne fusionnée envoyée avec son libellé
 OK     aperçu de ce qui est envoyé
-       demandes : 2 Demandée « Yvelines (2) » 2026-12-24→2026-12-24 | 1 Demandée « Yvelines (1) » 2026-12-23→2026-12-24 | 3 Demandée « Essonne (3) » 2026-12-24→2026-12-24 | 4 Demandée « Val-de-Marne (4) » 2026-12-24→2026-12-24
-OK     quatre demandes, consigne par défaut et empreinte
-OK     matière enregistrée telle qu'envoyée ; libellé lisible dans Grist
+       demandes : 2 Demandée « Lycée Hoche (Versailles) » 2026-12-24→2026-12-24 | 1 Demandée « Collège Albert Camus (Versailles) » 2026-12-23→2026-12-24 | 3 Demandée « Collège Paul Éluard (Évry) » 2026-12-24→2026-12-24 | 4 Demandée « École Jules Ferry (Vitry) » 2026-12-24→2026-12-24
+OK     quatre demandes, consigne par défaut (synthèses scolaires) et empreinte
+OK     matière enregistrée telle qu'envoyée ; libellé « Nom (Commune) » dans Grist
+OK     aucun téléphone ni adresse dans ce qui part
 OK     colonne Synthèse affichée d'office, demandes « Demandée… »
 OK     demandes en cours : pas redemandées
-       colonne : {"1":"À relire Le collège a connu un blocage partiel du portail le premier jour, puis une levée prévue le lendemain.","2":"À relire Fermeture administrative.","3":"Erreur Albert ne répond pas : 400 modèle inconnu","4":"Chez Albert…"}
+       colonne : {"1":"À relire Établissement : Collège Albert Camus (Versailles) Le collège a connu un blocage partiel du portail le premier jour, puis une levée prévue le lendemain.","2":"À relire Établissement : Lycée Hoche (Versailles) Fermeture administrative.","3":"Erreur Albert ne répond pas : 400 modèle inconnu","4":"Chez Albert…"}
 OK     réponses affichées d'elles-mêmes : à relire, erreur, en cours
+OK     synthèse avec un numéro de téléphone : signalée
+OK     fiche : alerte avant validation
 OK     fiche : statut, modèle, matière envoyée
 OK     validée avec la correction ; proposition d'Albert gardée
-OK     colonne : « Validée »
+OK     colonne : « Validée », ouverte par l'établissement
 OK     fiche : proposition d'origine consultable
 OK     rejetée : marquée, plus exportée
-       Excel : {"1":"Blocage partiel du portail le premier jour, levée prévue le lendemain.","2":"","3":"","4":""}
+       Excel : {"1":"Établissement : Collège Albert Camus (Versailles)\nBlocage partiel du portail le premier jour, levée prévue le lendemain.","2":"","3":"","4":""}
        Synthèses = rédigées par Albert (IA) à partir des signalements de la période ; 1 exportée(s), dont 1 validée(s) par un agent ; une synthèse qui n'est plus à jour n'est pas exportée
-OK     Excel : la synthèse validée seule (rejetée, erreur, en cours : vides)
+OK     Excel : la synthèse validée seule, ouverte par « Établissement : Nom (Commune) » (rejetée, erreur, en cours : vides)
 OK     onglet « Paramètres » : origine et nombre de synthèses relues
 OK     consigne modifiée sans être enregistrée : avis dans la fenêtre, rien n'est demandé
 OK     consigne enregistrée dans Config ; synthèse validée « à actualiser »
@@ -39,7 +43,7 @@ OK     nouveau signalement : « à actualiser »
 OK     synthèse plus à jour : pas exportée
 OK     fiche : explication, pas de validation possible
 OK     nouvelle synthèse demandée (l'ancienne reste dans la table)
-       {"longueur":23601,"debut":"2026-10-01","note":"(Texte trop long : les jours antérieurs au <DATE> ne sont pas transmis.)","premier":"Jour 15"}
+       {"longueur":23691,"debut":"2026-10-01","note":"(Texte trop long : les jours antérieurs au ven. <DATE> ne sont pas transmis.)","premier":"Jour 15"}
 OK     texte trop long : jours anciens laissés de côté, et annoncé
 OK     refus de Grist expliqué
 extractions-syntheses : tout est conforme
