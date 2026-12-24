@@ -12,7 +12,8 @@
    Utilise (window.Socle) : actionConfig, associerColonnes, auteurAMettreAJour, cibleRef, COLONNES_ATTENDUES,
      COLONNES_ETABLISSEMENT, DEFAUTS_GENERAL, espaces, formuleAuteur, formuleDerniereVersion, general, json,
      lireConfig, TABLE_ADMIN, TABLE_CELLULE, TABLE_CONFIG, COLONNES_CRENEAUX, colonnesAffectations,
-     colonnesEmargements, COLONNES_VIGILANCES, COLONNES_VIGILANCES_JOURNAL, colonnesAgents, colonnesActions.
+     colonnesEmargements, COLONNES_VIGILANCES, COLONNES_VIGILANCES_JOURNAL, COLONNES_SYNTHESES, colonnesAgents,
+     colonnesActions, lireMeta.
    Utilise aussi : Donnees (lecture et écriture du document).
    ===================================================================== */
 (function () {
@@ -40,8 +41,10 @@
     colonnesEmargements,
     COLONNES_VIGILANCES,
     COLONNES_VIGILANCES_JOURNAL,
+    COLONNES_SYNTHESES,
     colonnesAgents,
     colonnesActions,
+    lireMeta,
   } = window.Socle;
 
   /* ---------- Schéma des tables techniques du socle ---------- */
@@ -181,7 +184,7 @@
   // Colonne de données ; une formule sans isFormula est une formule d'initialisation (calculée à la création de la ligne)
   const descriptionColonne = (colonne) => ({
     type: colonne.type,
-    isFormula: false,
+    isFormula: !!colonne.isFormula,
     ...(colonne.widgetOptions ? { widgetOptions: colonne.widgetOptions } : {}),
     ...(colonne.formula ? { formula: colonne.formula } : {}),
   });
@@ -203,6 +206,7 @@
           ["RemoveColumn", nom, "B"],
           ["RemoveColumn", nom, "C"],
         ],
+        declencheurs: declencheursDe(nom, colonnes),
       });
       return;
     }
@@ -215,8 +219,15 @@
         titre: `Compléter la table ${nom}`,
         detail: `Colonnes ajoutées : ${manquantes.map((colonne) => colonne.id).join(", ")}.`,
         actions: manquantes.map((colonne) => ["AddColumn", nom, colonne.id, descriptionColonne(colonne)]),
+        declencheurs: declencheursDe(nom, manquantes),
       });
   }
+  // Formules d'initialisation recalculées quand d'autres colonnes changent (colonne.declencheur) : posées par appliquer,
+  // après la création des colonnes, Grist refusant recalcDeps dans AddColumn
+  const declencheursDe = (nom, colonnes) =>
+    colonnes
+      .filter((colonne) => colonne.declencheur && colonne.formula)
+      .map((colonne) => ({ table: nom, colonne: colonne.id, formula: colonne.formula, deps: colonne.declencheur }));
 
   // 1. Tables techniques
   function etapesTablesTechniques(plan) {
@@ -287,6 +298,12 @@
       reglagesGeneraux.vigilances_journal,
       COLONNES_VIGILANCES_JOURNAL,
       "Veille : journal des changements de vigilance (alertes, retour d'expérience).",
+    );
+    ajouterTableTechnique(
+      plan,
+      reglagesGeneraux.syntheses,
+      COLONNES_SYNTHESES,
+      "Synthèses des signalements par Albert : demandes du widget Extractions, propositions écrites par le relais n8n, relecture des agents.",
     );
     // Formules de la table Agents : après Affectations, qu'elles lisent
     const tableAgents = meta[reglagesGeneraux.agents];
@@ -675,6 +692,26 @@
   }
 
   // Applique les étapes cochées, une par une ; renvoie [{ etape, ok, erreur }]
+  async function poserDeclencheurs(declencheurs) {
+    Donnees.oublierStructure();
+    const meta = await lireMeta();
+    const ref = (table, colonne) =>
+      (meta[table] && meta[table].colonnes[colonne] && meta[table].colonnes[colonne].ref) || 0;
+    const actions = declencheurs
+      .map((declencheur) => ({ ...declencheur, cible: ref(declencheur.table, declencheur.colonne) }))
+      .filter((declencheur) => declencheur.cible)
+      .map((declencheur) => [
+        "UpdateRecord",
+        "_grist_Tables_column",
+        declencheur.cible,
+        {
+          formula: declencheur.formula,
+          recalcWhen: 0,
+          recalcDeps: ["L", ...declencheur.deps.map((colonne) => ref(declencheur.table, colonne)).filter(Boolean)],
+        },
+      ]);
+    if (actions.length) await Donnees.ecrire(actions);
+  }
   async function appliquer(etapes) {
     const resultats = [];
     for (const etape of etapes) {
@@ -682,6 +719,7 @@
         let actions = etape.actions;
         if (etape.configCle) actions = [actionConfig(await lireConfig(), etape.configCle, etape.configValeur)];
         if (actions.length) await Donnees.ecrire(actions);
+        if (etape.declencheurs && etape.declencheurs.length) await poserDeclencheurs(etape.declencheurs);
         resultats.push({ etape: etape, ok: true });
       } catch (erreur) {
         resultats.push({ etape: etape, ok: false, erreur: (erreur && erreur.message) || String(erreur) });

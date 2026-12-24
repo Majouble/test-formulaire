@@ -1,0 +1,45 @@
+OK     sans table Syntheses_IA : ni bouton ni colonne
+OK     table présente : bouton « Synthèses Albert… »
+        Synthèses par Albert 4 établissement(s) retenu(s) : 0 synthèse(s) à jour, 0 à actualiser, 0 en cours, 0 en erreur, 4 sans synthèse. Établissements à synthétiser sans synthèse à jour (4) tous les établissements retenus, hors demandes en cours (4), avec une nou
+OK     compte des établissements par état
+OK     colonnes envoyées annoncées : description et colonnes fusionnées
+       matière (établissement 1) :
+         Signalements d'un établissement, du <DATE> au <DATE> : 2 jour(s) avec un signalement.
+
+         <DATE> — Qualification : Perturbé
+         Description : Blocage partiel du portail
+
+         <DATE> — Qualification : Perturbé
+         Description : Blocage partiel, levée prévue
+OK     en-tête : période et nombre de jours
+OK     premier jour : en-tête « **Nom**, **Commune** : », gras et surlignage retirés
+OK     rien d'autre que la qualification, la description et les colonnes fusionnées
+OK     colonne fusionnée envoyée avec son libellé
+OK     aperçu de ce qui est envoyé
+       demandes : 2 Demandée « Yvelines (2) » 2026-12-24→2026-12-24 | 1 Demandée « Yvelines (1) » 2026-12-23→2026-12-24 | 3 Demandée « Essonne (3) » 2026-12-24→2026-12-24 | 4 Demandée « Val-de-Marne (4) » 2026-12-24→2026-12-24
+OK     quatre demandes, consigne par défaut et empreinte
+OK     matière enregistrée telle qu'envoyée ; libellé lisible dans Grist
+OK     colonne Synthèse affichée d'office, demandes « Demandée… »
+OK     demandes en cours : pas redemandées
+       colonne : {"1":"À relire Le collège a connu un blocage partiel du portail le premier jour, puis une levée prévue le lendemain.","2":"À relire Fermeture administrative.","3":"Erreur Albert ne répond pas : 400 modèle inconnu","4":"Chez Albert…"}
+OK     réponses affichées d'elles-mêmes : à relire, erreur, en cours
+OK     fiche : statut, modèle, matière envoyée
+OK     validée avec la correction ; proposition d'Albert gardée
+OK     colonne : « Validée »
+OK     fiche : proposition d'origine consultable
+OK     rejetée : marquée, plus exportée
+       Excel : {"1":"Blocage partiel du portail le premier jour, levée prévue le lendemain.","2":"","3":"","4":""}
+       Synthèses = rédigées par Albert (IA) à partir des signalements de la période ; 1 exportée(s), dont 1 validée(s) par un agent ; une synthèse qui n'est plus à jour n'est pas exportée
+OK     Excel : la synthèse validée seule (rejetée, erreur, en cours : vides)
+OK     onglet « Paramètres » : origine et nombre de synthèses relues
+OK     consigne modifiée sans être enregistrée : avis dans la fenêtre, rien n'est demandé
+OK     consigne enregistrée dans Config ; synthèse validée « à actualiser »
+OK     retour à la consigne par défaut : la synthèse est de nouveau à jour
+OK     nouveau signalement : « à actualiser »
+OK     synthèse plus à jour : pas exportée
+OK     fiche : explication, pas de validation possible
+OK     nouvelle synthèse demandée (l'ancienne reste dans la table)
+       {"longueur":23601,"debut":"2026-10-01","note":"(Texte trop long : les jours antérieurs au <DATE> ne sont pas transmis.)","premier":"Jour 15"}
+OK     texte trop long : jours anciens laissés de côté, et annoncé
+OK     refus de Grist expliqué
+extractions-syntheses : tout est conforme

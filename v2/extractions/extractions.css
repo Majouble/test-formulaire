@@ -347,3 +347,117 @@ button.lien {
 .decompte > select {
   margin-top: 4px;
 }
+/* Synthèses par Albert (2.63.0-alpha.12) */
+td.synthese {
+  min-width: 320px;
+  max-width: 520px;
+  cursor: pointer;
+  vertical-align: top;
+}
+td.synthese:hover {
+  background: var(--bleu-clair);
+}
+td.synthese.a_actualiser .texte-synthese,
+td.synthese.rejetee .texte-synthese {
+  color: var(--gris);
+  font-style: italic;
+}
+td.synthese.erreur .texte-synthese {
+  color: var(--rouge);
+}
+.texte-synthese {
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.etat-synthese {
+  display: inline-block;
+  font-size: 11px;
+  padding: 0 6px;
+  margin-bottom: 2px;
+  border-radius: 8px;
+  background: #feecc2;
+  color: #3a2400;
+}
+.etat-synthese.a_actualiser,
+.etat-synthese.rejetee {
+  background: #eee;
+  color: #666;
+}
+.etat-synthese.en_cours {
+  background: #e8edff;
+  color: #000091;
+}
+.etat-synthese.erreur {
+  background: #ffe9e9;
+  color: #ce0500;
+}
+td.synthese.a_jour .etat-synthese:not(:empty) {
+  font-weight: 600;
+}
+dialog.dlg-synthese {
+  border: 1px solid var(--bord);
+  border-radius: 10px;
+  padding: 0;
+  width: min(760px, 94vw);
+  max-height: 90vh;
+  color: inherit;
+  background: var(--fond-carte, #fff);
+}
+:root[data-theme="dark"] dialog.dlg-synthese {
+  background: #1e1e1e;
+}
+dialog.dlg-synthese::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+dialog.dlg-synthese form {
+  padding: 16px 18px;
+  display: grid;
+  gap: 10px;
+}
+dialog.dlg-synthese h2 {
+  margin: 0;
+  font-size: 16px;
+}
+dialog.dlg-synthese p {
+  margin: 0;
+}
+dialog.dlg-synthese fieldset {
+  border: 1px solid var(--bord);
+  border-radius: 6px;
+  display: grid;
+  gap: 4px;
+}
+dialog.dlg-synthese textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+dialog.dlg-synthese pre.matiere {
+  white-space: pre-wrap;
+  max-height: 260px;
+  overflow: auto;
+  background: var(--fond);
+  padding: 8px;
+  font-size: 12px;
+}
+dialog.dlg-synthese .actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+dialog.dlg-synthese .bandeau {
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--bleu-clair);
+}
+dialog.dlg-synthese .bandeau.alerte {
+  background: #ffe9e9;
+  color: #ce0500;
+}
+dialog.dlg-synthese .proposition {
+  white-space: pre-wrap;
+  color: var(--gris);
+}

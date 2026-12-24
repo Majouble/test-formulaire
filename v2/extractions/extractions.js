@@ -13,6 +13,8 @@ const CALCULEES = [
   { key: "qualDer", label: "Dernière qualification", type: "qual", defaut: true },
   { key: "qualHist", label: "Évolution de la qualification", type: "text", defaut: false },
   { key: "nbVersions", label: "Nb versions", type: "int", defaut: false },
+  // synthèse rédigée par Albert (extractions/syntheses.js) : proposée seulement si le document a la table des synthèses
+  { key: "synthese", label: "Synthèse (Albert)", type: "synthese", defaut: false },
 ];
 
 const { esc, $ } = Outils;
@@ -317,6 +319,7 @@ async function chargerTables() {
         general.actions,
         general.vigilances,
         general.vigilances_journal,
+        general.syntheses,
       ])
     : new Set();
   const reponses = general ? Socle.espaces(general).map((espace) => espace.reponses) : [];
@@ -481,7 +484,10 @@ function afficherReglages() {
   });
   remplirCases(
     $("calcCols"),
-    CALCULEES.map((calculee) => ({ id: calculee.key, label: calculee.label })),
+    CALCULEES.filter((calculee) => calculee.key !== "synthese" || syntheseSource).map((calculee) => ({
+      id: calculee.key,
+      label: calculee.label,
+    })),
     CALCULEES.filter((calculee) => config.calc[calculee.key]).map((calculee) => calculee.key),
     () => {
       const cochees = valeursCochees($("calcCols"));
@@ -821,6 +827,7 @@ function calculer() {
     if (!config.calc[calculee.key]) return;
     if (["nbJours", "premier", "dernier", "jours"].includes(calculee.key) && !config.dateCol) return;
     if (["qualMax", "qualDer", "qualHist"].includes(calculee.key) && !config.qualCol) return;
+    if (calculee.key === "synthese" && !syntheseSource) return;
     colonnes.push({
       key: calculee.key,
       label:
@@ -866,7 +873,8 @@ function calculer() {
   // 3. Agrégation
   const fcol = filtresColActifs(),
     ctxFiltres = fcol.length ? contexteFiltres(identifiantTable) : null,
-    plusieursPossibles = avecFiltresVerifies();
+    plusieursPossibles = avecFiltresVerifies(),
+    avecSynthese = !!(config.calc.synthese && syntheseSource);
   const sortie = [];
   for (const [k, lignesGroupe] of groupes) {
     const avecJour = lignesGroupe
@@ -1010,6 +1018,7 @@ function calculer() {
       ligneSortie.filtresOk = filtresValides.map((filtre) => "F" + filtre.n).join(", ");
       ligneSortie._nbFiltres = filtresValides.length;
     }
+    if (avecSynthese) completerSynthese(ligneSortie);
     sortie.push(ligneSortie);
   }
 
@@ -1119,6 +1128,7 @@ function majResultat() {
               return `<td class="num">${nombre === null ? esc(valeur ?? "") : nombre.toLocaleString("fr-FR")}</td>`;
             }
             if (colonne.type === "date") return `<td class="num">${jourFr(valeur)}</td>`;
+            if (colonne.type === "synthese") return celluleSynthese(ligneSortie);
             if (colonne.type === "qual" && valeur) {
               const styleChoix = colonneQualif.choiceOptions[valeur] || {};
               return `<td><span class="qual" style="background:${styleChoix.fillColor || "transparent"};color:${styleChoix.textColor || "inherit"}">${esc(valeur)}</span></td>`;
@@ -1176,7 +1186,8 @@ async function exporterExcel() {
       cols.forEach((colonne, i) => {
         const cell = row.getCell(i + 1);
         if (colonne.type === "date") cell.numFmt = "dd/mm/yyyy";
-        if (colonne.type === "text") cell.alignment = { wrapText: true, vertical: "top" };
+        if (colonne.type === "text" || colonne.type === "synthese")
+          cell.alignment = { wrapText: true, vertical: "top" };
         else cell.alignment = { vertical: "top" };
         if (colonne.type === "qual" && ligneSortie[colonne.key]) {
           const styleChoix = colonneQualif.choiceOptions[ligneSortie[colonne.key]] || {};
@@ -1199,7 +1210,7 @@ async function exporterExcel() {
           if (ligneTexte.length > max) max = ligneTexte.length;
         });
       });
-      feuille.getColumn(i + 1).width = Math.min(Math.max(max + 2, 10), 60);
+      feuille.getColumn(i + 1).width = Math.min(Math.max(max + 2, 10), colonne.type === "synthese" ? 90 : 60);
     });
 
     const feuilleParametres = classeur.addWorksheet("Paramètres");
@@ -1281,6 +1292,7 @@ function resumeParametres() {
   fcol.forEach((filtre) =>
     lignesParametres.push([`Filtre F${filtre.n}`, libelleFiltre(filtre).replace(/^F\d+ : /, "")]),
   );
+  if (resultat.colonnes.some((colonne) => colonne.type === "synthese")) lignesParametres.push(resumeSyntheses());
   lignesParametres.push(["Établissements retenus", `${resultat.lignes.length} sur ${resultat.total}`]);
   return lignesParametres;
 }
@@ -1381,6 +1393,7 @@ async function chargerEtAfficher(deviner = false) {
     if (config.qualCol && !valeursQualification().includes(config.exclure)) config.exclure = "";
   }
   await majDemande();
+  await majSyntheses();
   afficherReglages();
   afficherFiltres();
   majResultat();
@@ -1401,7 +1414,7 @@ function resumeDemande() {
   const parametres = resumeParametres()
     .filter(
       ([k]) =>
-        !/^(Extraction réalisée|Table|Regroupement|Jours non comptés|Jours déclinés|Somme de|Établissements retenus)/.test(
+        !/^(Extraction réalisée|Table|Regroupement|Jours non comptés|Jours déclinés|Somme de|Synthèses|Établissements retenus)/.test(
           k,
         ),
     )

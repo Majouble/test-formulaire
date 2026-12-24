@@ -101,7 +101,8 @@
       );
     return conditions.length ? `(${conditions.join(" or ")})` : "False";
   }
-  // jamais ouvertes aux partenaires : réglages, formulaires, équipe, planning, émargement, pages réservées, partenaires
+  // jamais ouvertes aux partenaires : réglages, formulaires, équipe, planning, émargement, synthèses, pages réservées,
+  // partenaires
   const tablesFermees = () =>
     new Set(
       [
@@ -114,6 +115,7 @@
         general.creneaux,
         general.affectations,
         general.emargements || "Emargements",
+        general.syntheses || "Syntheses_IA",
       ].filter(Boolean),
     );
   const tablesPartenaires = () => {
@@ -403,6 +405,27 @@
           "Agent actif : il émarge pour lui-même et voit ses propres émargements ; pas de suppression.",
           "Les autres émargements ne lui sont pas visibles (données personnelles).",
           "Propriétaires : tous les émargements, avec correction possible.",
+        ],
+      });
+    // Synthèses par Albert (widget Extractions) : les agents actifs demandent, relisent, corrigent ; pas de suppression
+    const tableSyntheses = general.syntheses || "Syntheses_IA";
+    if (meta[tableSyntheses])
+      out.push({
+        tableId: tableSyntheses,
+        colIds: "*",
+        titre: `${tableSyntheses} — synthèses par Albert`,
+        regles: [
+          { aclFormula: PROPRIETAIRE, permissionsText: "+CRUD", memo: `${MEMO} — propriétaires : tous les droits` },
+          {
+            aclFormula: membre(),
+            permissionsText: "+CRU-D",
+            memo: `${MEMO} — synthèses : demande et relecture par les agents actifs`,
+          },
+        ],
+        lignes: [
+          "Agent actif : il demande des synthèses à Albert (widget Extractions), les relit, les corrige, les valide ou les rejette ; pas de suppression.",
+          "Le relais n8n écrit les propositions avec la clé d'API d'un propriétaire ou d'un agent actif.",
+          "Propriétaires : tous les droits. Autres personnes (établissements, partenaires) : aucun accès.",
         ],
       });
     if (avecInvites)

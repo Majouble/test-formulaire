@@ -1,0 +1,33 @@
+WORKFLOW : Grist (webhook) (webhook → PRISME — webhook des synthèses (Header Authorization)) ; Toutes les 5 minutes (scheduleTrigger) ; Essai manuel (manualTrigger) ; Réglages (code) ; Grist : demandes (httpRequest → PRISME — Grist (clé d'API)) ; Choisir (code) ; Grist : en cours (httpRequest → PRISME — Grist (clé d'API)) ; Appels Albert (code) ; Albert (httpRequest → PRISME — Albert API (clé)) ; Réponses (code) ; Grist : résultats (httpRequest → PRISME — Grist (clé d'API)) ; Bilan (code)
+WORKFLOW (liens) : {"Grist (webhook)":[["Réglages"]],"Toutes les 5 minutes":[["Réglages"]],"Essai manuel":[["Réglages"]],"Réglages":[["Grist : demandes"]],"Grist : demandes":[["Choisir"]],"Choisir":[["Grist : en cours"]],"Grist : en cours":[["Appels Albert"]],"Appels Albert":[["Albert"]],"Albert":[["Réponses"]],"Réponses":[["Grist : résultats"]],"Grist : résultats":[["Bilan"]]}
+WEBHOOK : {"methode":"POST","chemin":"prisme-syntheses","authentification":"headerAuth","reponse":"onReceived"}
+ALBERT : débit {"batch":{"batchSize":1,"batchInterval":7000}} | erreurs : continueRegularOutput
+OK     aucune clé dans le fichier, réglages à renseigner à l'installation
+OK     exécutions réussies non conservées (pas de copie des signalements dans n8n), erreurs gardées
+OK     non réglé : arrêt sans appel (« Relais non réglé : renseigner le nœud « Réglages » (identifiants des documents et du modèl… »)
+OK     passage sans erreur
+       appels : Grist : demandes GET /api/docs/docScolaire/tables/Syntheses_IA/records | Grist : demandes GET /api/docs/docESR/tables/Syntheses_IA/records | Grist : en cours PATCH /api/docs/docScolaire/tables/Syntheses_IA/records | Grist : en cours PATCH /api/docs/docESR/tables/Syntheses_IA/records | Albert POST albert/chat/completions | Albert POST albert/chat/completions | Albert POST albert/chat/completions | Grist : résultats PATCH /api/docs/docScolaire/tables/Syntheses_IA/records | Grist : résultats PATCH /api/docs/docESR/tables/Syntheses_IA/records
+OK     les deux documents relus dans Grist, avec la clé Grist
+OK     avant l'appel : demandes passées « En cours », matière vide en « Erreur » (1:En cours,2:Erreur,5:En cours / 10:En cours)
+OK     trois appels à Albert, avec sa clé et le modèle réglé
+OK     seules la consigne et la matière de la demande sont envoyées
+OK     le contenu du webhook n'est pas utilisé
+OK     consigne vide : consigne de secours
+       scolaire : 1:Proposée 2:Erreur 3:Proposée 4:En cours 5:Proposée/1 6:Validée | ESR : 10:Proposée
+OK     proposition nettoyée (raisonnement, titre, guillemets) : « Le collège est bloqué le <JJ/MM> puis rouvre. »
+OK     matière vide : « Erreur » sans appel
+OK     proposition existante et demande « En cours » récente laissées
+OK     demande « En cours » trop ancienne reprise ; second document traité
+       bilan : {"documents":[{"document":"scolaire","demandes":[{"document":"scolaire","demande":1,"statut":"Proposée","erreur":""},{"document":"scolaire","demande":5,"statut":"Proposée","erreur":""}]},{"document":"ESR","demandes":[{"document":"ESR","demande":10,"statut":"Proposée","erreur":""}]}]}
+       essai 1 : 20:En cours/1 21:Erreur/1 | 30:En cours/1 | Albert ne répond pas : 429 {"detail":"erreur 429"}
+OK     429 : reste « En cours », un essai noté
+OK     400 : « Erreur » tout de suite
+OK     pas de réponse : reste « En cours »
+OK     relève 5 minutes après : demandes récentes laissées, pas d'appel
+       essai 2 : 20:En cours/2 21:Erreur/1 | Albert ne répond pas : 500 {"detail":"erreur 500"}
+       essai 3 : 20:Erreur/3 21:Erreur/1 | Albert ne répond pas : 429 {"detail":"erreur 429"}
+OK     troisième échec : « Erreur »
+OK     demande en erreur : plus reprise (un agent la redemande)
+OK     rien à faire : deux lectures, aucune écriture ni appel
+OK     table illisible : arrêt en erreur (« Document « scolaire » : lecture de la table Syntheses_IA impossible (403 {"error":"No view access"}). Table ab… »)
+syntheses-relais : tout est conforme

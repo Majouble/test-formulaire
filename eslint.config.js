@@ -66,6 +66,10 @@ const NOMS_FORMULAIRES = fichiersSaisie(path.join(__dirname, "v2/admin/formulair
 const FICHIERS_PLANNING = ["v2/admin/planning/*.js"];
 const NOMS_PLANNING = fichiersSaisie(path.join(__dirname, "v2/admin/planning")).flatMap(nomsDePremierNiveau);
 
+// Widget Extractions (v2/extractions/ : extractions.js puis syntheses.js) : même principe.
+const FICHIERS_EXTRACTIONS = ["v2/extractions/*.js"];
+const NOMS_EXTRACTIONS = fichiersSaisie(path.join(__dirname, "v2/extractions")).flatMap(nomsDePremierNiveau);
+
 const PARTAGES = [
   // API Grist (grist-plugin-api.js) et bibliothèques tierces
   "grist",
@@ -142,6 +146,14 @@ module.exports = [
   {
     files: FICHIERS_FORMULAIRES,
     languageOptions: { globals: Object.fromEntries(NOMS_FORMULAIRES.map((n) => [n, "writable"])) },
+    rules: {
+      "no-redeclare": ["error", { builtinGlobals: false }],
+      "no-unused-vars": ["warn", { vars: "local", args: "none", caughtErrors: "none", ignoreRestSiblings: true }],
+    },
+  },
+  {
+    files: FICHIERS_EXTRACTIONS,
+    languageOptions: { globals: Object.fromEntries(NOMS_EXTRACTIONS.map((n) => [n, "writable"])) },
     rules: {
       "no-redeclare": ["error", { builtinGlobals: false }],
       "no-unused-vars": ["warn", { vars: "local", args: "none", caughtErrors: "none", ignoreRestSiblings: true }],
