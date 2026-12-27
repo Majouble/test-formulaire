@@ -32,7 +32,7 @@ function docNum() {
   console.log('APERÇU :\n  ' + await apercu());
   await page.click('#resultat th[data-key=id_Nombre_de_sites]'); await page.waitForTimeout(150);
   console.log('TRI « Nombre de sites » :', await page.$$eval('#resultat tbody tr', l => l.map(tr => tr.children[1].textContent.trim()).join(', ')));
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnExcel')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnExcel').then(() => page.click('#dlgSansEnreg'))]);
   const ExcelJS = require('exceljs'), wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(await dl.path());
   const ws = wb.getWorksheet('Extraction'), entetes = ws.getRow(1).values.slice(1);
   const typeDe = v => v instanceof Date ? 'date' : typeof v;

@@ -116,6 +116,7 @@
         general.affectations,
         general.emargements || "Emargements",
         general.syntheses || "Syntheses_IA",
+        general.extractions_modeles || "Extractions_modeles",
       ].filter(Boolean),
     );
   const tablesPartenaires = () => {
@@ -425,6 +426,31 @@
         lignes: [
           "Agent actif : il demande des synthèses à Albert (widget Extractions), les relit, les corrige, les valide ou les rejette ; pas de suppression.",
           "Le relais n8n écrit les propositions avec la clé d'API d'un propriétaire ou d'un agent actif.",
+          "Propriétaires : tous les droits. Autres personnes (établissements, partenaires) : aucun accès.",
+        ],
+      });
+    // Modèles d'extraction (widget Extractions) : les agents actifs enregistrent et modifient ; chacun supprime les siens
+    const tableModeles = general.extractions_modeles || "Extractions_modeles";
+    if (meta[tableModeles])
+      out.push({
+        tableId: tableModeles,
+        colIds: "*",
+        titre: `${tableModeles} — modèles d'extraction`,
+        regles: [
+          { aclFormula: PROPRIETAIRE, permissionsText: "+CRUD", memo: `${MEMO} — propriétaires : tous les droits` },
+          {
+            aclFormula: `(${membre()}) and rec.Cree_par == user.Email`,
+            permissionsText: "+CRUD",
+            memo: `${MEMO} — modèles d'extraction : l'auteur peut supprimer les siens`,
+          },
+          {
+            aclFormula: membre(),
+            permissionsText: "+CRU-D",
+            memo: `${MEMO} — modèles d'extraction : enregistrés et modifiés par les agents actifs`,
+          },
+        ],
+        lignes: [
+          "Agent actif : il enregistre des modèles d'extraction (widget Extractions) et les met à jour ; il ne supprime que les siens.",
           "Propriétaires : tous les droits. Autres personnes (établissements, partenaires) : aucun accès.",
         ],
       });

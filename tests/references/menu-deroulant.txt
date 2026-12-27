@@ -1,9 +1,9 @@
 EXTRACTIONS, champ amélioré : md-champ · role=combobox · list natif=false
 CLIC → LISTE : Perturbé4 lignes | Fermé1 ligne
 FRAPPE « fer » : Fermé1 ligne
-ENTRÉE → valeur : Fermé | résultat : 1 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) | liste ouverte : false
+ENTRÉE → valeur : Fermé | résultat : 1 établissement sur 4 · 5 signalements | liste ouverte : false
 APRÈS « ; » (valeur déjà prise retirée) : Perturbé4 lignes
-CLIC → valeur : Fermé ; Perturbé | résultat : 4 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s)
+CLIC → valeur : Fermé ; Perturbé | résultat : 4 établissements sur 4 · 5 signalements
 FLÈCHE → liste ouverte : true
 FLÈCHE de nouveau → liste ouverte : false
 TABLEAU DE BORD, champ amélioré : md-champ · list natif=false

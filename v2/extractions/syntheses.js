@@ -14,7 +14,8 @@
    Une synthèse est « à jour » quand son empreinte (consigne + matière) est celle d'aujourd'hui : seules celles-là sont
    exportées. Une proposition non relue est exportée telle quelle (choix du 24/12/2026 : la relecture se fait volontiers
    dans Excel).
-   Définit : syntheseSource, majSyntheses, lireSyntheses, completerSynthese, celluleSynthese, resumeSyntheses.
+   Définit : syntheseSource, majSyntheses, lireSyntheses, completerSynthese, celluleSynthese, resumeSyntheses,
+     majBandeAlbert (bande « Synthèses Albert » au-dessus du tableau, 2.64).
    Utilise (extractions.js) : config, meta, resultat, socleConfig, socleGeneral, rolesSocle, texteCellule,
      elementsListe, jourFr, libelle, message, majResultat, afficherReglages, sauvegarder, esc, $.
    Utilise aussi : Socle (COLONNES_SYNTHESES, reglagesSyntheses, empreinte, ecrireConfig, lireConfig), Donnees. */
@@ -22,7 +23,8 @@
 
 const TEXTE_MAX_SYNTHESE = 24000; // caractères envoyés à Albert ; au-delà, les jours les plus anciens sont laissés de côté
 const VALEUR_MAX_SYNTHESE = 4000; // caractères d'une valeur (une description de la journée)
-const SUIVI_SYNTHESES = { intervalle: 10000, duree: 20 * 60 * 1000 };
+const SUIVI_SYNTHESES = { intervalle: 10000, duree: 2 * 60 * 60 * 1000 }; // suivi : 2 heures (≈ 700 synthèses)
+const SYNTHESES_PAR_MINUTE = 6; // rythme du relais n8n (une toutes les 7 s, un passage toutes les 3 minutes) : estimation
 const EN_ATTENTE = ["Demandée", "En cours"];
 
 let syntheseSource = null; // { table, description, etab } : table des synthèses présente dans le document
@@ -38,6 +40,7 @@ async function majSyntheses() {
     meta[table] && ["Table_source", "Cle", "Statut", "Matiere", "Empreinte"].every((colonne) => meta[table][colonne]);
   if (!window.Socle || !window.Socle.COLONNES_SYNTHESES || !complete || !config.tableId) {
     $("btnSyntheses").hidden = true;
+    majBandeAlbert();
     return;
   }
   const roles = (await rolesSocle(config.tableId)) || {};
@@ -314,11 +317,12 @@ function ouvrirDemandeSyntheses(consigneOuverte = false) {
       <label><input type="radio" name="synPortee" value="manquantes" checked /> sans synthèse à jour (${manquantes})</label>
       <label><input type="radio" name="synPortee" value="toutes" /> tous les établissements retenus, hors demandes en cours (${toutes}), avec une nouvelle synthèse</label>
     </fieldset>
-    <p class="aide">${reglages.plafond} demandes au plus par envoi, dans l'ordre du tableau. Albert répond au fil de l'eau (environ une synthèse toutes les 7 secondes) ; la colonne « Synthèse » se met à jour d'elle-même.</p>
+    <p class="bandeau" id="synDuree"></p>
+    <p class="aide">Albert répond au fil de l'eau, environ ${SYNTHESES_PAR_MINUTE} synthèses par minute (son débit est limité) ; la colonne « Synthèse » se met à jour d'elle-même. ${reglages.plafond} demandes au plus par envoi, dans l'ordre du tableau. Le compte Albert a aussi un quota de requêtes par jour.</p>
     <p class="aide">Envoyé à Albert, jour par jour : ${config.qualCol ? `la qualification, ` : ""}${
       colonnes.length
         ? colonnes.map((colonne) => `« ${esc(libelle(colonne))} »`).join(", ")
-        : "<b>aucune colonne</b> (cocher des colonnes fusionnées)"
+        : "<b>aucune colonne</b> (ajouter des colonnes « signalements réunis » dans l'onglet Colonnes)"
     }. Ni nom d'agent, ni commentaire, ni autre colonne.</p>
     <details><summary>Aperçu de ce qui sera envoyé (premier établissement)</summary><pre class="matiere" id="synApercu"></pre></details>
     <details id="synDetailsConsigne"${consigneOuverte ? " open" : ""}><summary>Consigne d'Albert${reglages.consignePropre ? "" : " (par défaut)"}</summary>
@@ -335,6 +339,21 @@ function ouvrirDemandeSyntheses(consigneOuverte = false) {
     $("synAvis").textContent = texte;
     $("synAvis").hidden = !texte;
   };
+  // nombre de demandes et durée estimée, selon la portée choisie
+  const majDuree = () => {
+    const toutesCochee = dialogue.querySelector('input[name="synPortee"]:checked').value === "toutes",
+      nombre = Math.min(toutesCochee ? toutes : manquantes, reglages.plafond),
+      minutes = Math.max(1, Math.round(nombre / SYNTHESES_PAR_MINUTE));
+    $("synDuree").textContent = nombre
+      ? `${nombre} demande${nombre > 1 ? "s" : ""} en un envoi : environ ${minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`} de rédaction.` +
+        ((toutesCochee ? toutes : manquantes) > reglages.plafond
+          ? ` Les ${(toutesCochee ? toutes : manquantes) - reglages.plafond} suivantes au prochain envoi (plafond).`
+          : "")
+      : "Rien à demander.";
+    $("synDemander").textContent = nombre ? `Demander ${nombre} synthèse${nombre > 1 ? "s" : ""}` : "Demander";
+  };
+  dialogue.querySelectorAll('input[name="synPortee"]').forEach((bouton) => bouton.addEventListener("change", majDuree));
+  majDuree();
   $("synApercu").textContent = lignesSortie[0]
     ? lignesSortie[0]._synthese.matiere.texte
     : "(aucun établissement retenu)";
@@ -480,6 +499,57 @@ function ouvrirFicheSynthese(cle) {
     });
   if (!dialogue.open) dialogue.showModal();
 }
+
+// ---------- Bande « Synthèses Albert » au-dessus du tableau (2.64) ----------
+// avancement sur les établissements retenus, bouton de demande, relecture ; colonne Synthèse ajoutée en un clic
+const aRelire = (ligneSortie) =>
+  ligneSortie._synthese.etat === "a_jour" && ligneSortie._synthese.ligne.Statut !== "Validée";
+function majBandeAlbert() {
+  const bande = $("bandeAlbert");
+  bande.hidden = !syntheseSource || !config.cleCol;
+  if (bande.hidden) return;
+  const lignesSortie = resultat.lignes;
+  lignesSortie.forEach((ligneSortie) => ligneSortie._synthese || completerSynthese(ligneSortie));
+  const compter = (etat) => lignesSortie.filter((ligneSortie) => ligneSortie._synthese.etat === etat).length,
+    total = lignesSortie.length,
+    aJour = compter("a_jour"),
+    enCours = compter("en_cours"),
+    relire = lignesSortie.filter(aRelire).length,
+    manquantes = lignesSortie.filter((ligneSortie) => aDemander(ligneSortie, false)).length;
+  const pourcent = (nombre) => `${total ? Math.round((100 * nombre) / total) : 0}%`;
+  $("jaugeFaites").style.width = pourcent(aJour);
+  $("jaugeEnCours").style.width = pourcent(enCours);
+  $("etatAlbert").textContent = total
+    ? [
+        `${aJour} à jour sur ${total}${relire ? ` (${relire} à relire)` : ""}`,
+        compter("a_actualiser") ? `${compter("a_actualiser")} à actualiser` : "",
+        enCours ? `${enCours} en cours` : "",
+        compter("erreur") ? `${compter("erreur")} en erreur` : "",
+        config.calc.synthese ? "" : "colonne absente de l'extraction",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "Aucun établissement retenu.";
+  $("btnSyntheses").hidden = !total;
+  $("btnSyntheses").textContent = manquantes
+    ? `Rédiger ${manquantes > 1 ? `les ${manquantes} manquantes` : "la manquante"}…`
+    : "Rédiger les synthèses…";
+  const bouton = $("btnRelire");
+  bouton.hidden = config.calc.synthese ? !relire : false;
+  bouton.textContent = config.calc.synthese ? `Relire (${relire})` : "Ajouter la colonne Synthèse";
+}
+$("btnRelire").addEventListener("click", () => {
+  if (!config.calc.synthese) {
+    config.calc.synthese = true;
+    if (config.ordre.length) config.ordre.push("calc:synthese");
+    afficherColonnes();
+    majResultat();
+    sauvegarder();
+    return;
+  }
+  const premiere = resultat.lignes.find(aRelire);
+  if (premiere) ouvrirFicheSynthese(premiere.cle);
+});
 
 // ---------- Événements ----------
 $("btnSyntheses").addEventListener("click", () => ouvrirDemandeSyntheses());

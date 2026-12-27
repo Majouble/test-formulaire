@@ -1,15 +1,15 @@
-OK     sans table Syntheses_IA : ni bouton ni colonne
+OK     sans table Syntheses_IA : ni bande, ni bouton, ni colonne
 OK     table présente : bouton « Synthèses Albert… »
         Synthèses par Albert 4 établissement(s) retenu(s) : 0 synthèse(s) à jour, 0 à actualiser, 0 en cours, 0 en erreur, 4 sans synthèse. Établissements à synthétiser sans synthèse à jour (4) tous les établissements retenus, hors demandes en cours (4), avec une nou
 OK     compte des établissements par état
 OK     colonnes envoyées annoncées : description et colonnes fusionnées
        matière (établissement 1) :
-         Signalements d'un établissement, du mer. <DATE> au jeu. <DATE> : 2 jour(s) avec un signalement.
+         Signalements d'un établissement, du sam. <DATE> au dim. <DATE> : 2 jour(s) avec un signalement.
 
-         mer. <DATE> — Qualification : Perturbé
+         sam. <DATE> — Qualification : Perturbé
          Description : Blocage partiel du portail. CE joignable au [téléphone], [adresse électronique]
 
-         jeu. <DATE> — Qualification : Perturbé
+         dim. <DATE> — Qualification : Perturbé
          Description : Blocage partiel, levée prévue
 OK     en-tête : période et nombre de jours
 OK     chaque date porte son jour de la semaine
@@ -17,7 +17,7 @@ OK     premier jour : en-tête « **Nom**, **Commune** : », gras et surlignage 
 OK     rien d'autre que la qualification, la description et les colonnes fusionnées
 OK     colonne fusionnée envoyée avec son libellé
 OK     aperçu de ce qui est envoyé
-       demandes : 2 Demandée « Lycée Hoche (Versailles) » 2026-12-24→2026-12-24 | 1 Demandée « Collège Albert Camus (Versailles) » 2026-12-23→2026-12-24 | 3 Demandée « Collège Paul Éluard (Évry) » 2026-12-24→2026-12-24 | 4 Demandée « École Jules Ferry (Vitry) » 2026-12-24→2026-12-24
+       demandes : 2 Demandée « Lycée Hoche (Versailles) » 2026-12-27→2026-12-27 | 1 Demandée « Collège Albert Camus (Versailles) » 2026-12-26→2026-12-27 | 3 Demandée « Collège Paul Éluard (Évry) » 2026-12-27→2026-12-27 | 4 Demandée « École Jules Ferry (Vitry) » 2026-12-27→2026-12-27
 OK     quatre demandes, consigne par défaut (synthèses scolaires) et empreinte
 OK     matière enregistrée telle qu'envoyée ; libellé « Nom (Commune) » dans Grist
 OK     aucun téléphone ni adresse dans ce qui part

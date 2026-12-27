@@ -1,7 +1,7 @@
-EXTRACTION : 3 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) | bouton visible
+EXTRACTION : 3 établissements sur 4 · 5 signalements | bouton visible
 FENÊTRE :
   Demander des compléments aux partenaires
-  3 établissements · Extractions ; Qualification (au moins une fois) : Perturbé. Chaque partenaire (DSDEN, rectorat…) verra, sur sa page des compléments, ceux de son périmètre.
+  3 établissements · Extractions ; Qualification (au moins un jour de la période) : Perturbé. Chaque partenaire (DSDEN, rectorat…) verra, sur sa page des compléments, ceux de son périmètre.
   Nom de la demande
   Données de l'établissement à compléter
    Internat
@@ -14,7 +14,7 @@ FENÊTRE :
   Créer la demande
   Annuler
 MESSAGE : Demande « Internats et référents » créée : 3 établissements, échéance le <DATE>. Suivi : Administration › Établissements.
-DEMANDE : {"id":"dm…","nom":"Internats et référents","referentiel":"Etablissements","etabs":[1,3,4],"donnees":["Internat","Referent_surete"],"reserves":true,"consigne":"Merci de compléter avant la réunion de vendredi.","echeance":"2026-11-27","cree_le":"oui","source":"Extractions ; Qualification (au moins une fois) : Perturbé","close":false}
+DEMANDE : {"id":"dm…","nom":"Internats et référents","referentiel":"Etablissements","etabs":[1,3,4],"donnees":["Internat","Referent_surete"],"reserves":true,"consigne":"Merci de compléter avant la réunion de vendredi.","echeance":"2026-11-27","cree_le":"oui","source":"Extractions ; Qualification (au moins un jour de la période) : Perturbé","close":false}
 FICHE : sélection 2 établissements | bouton visible
 FENÊTRE (fiche) : Demander des compléments aux partenaires / 2 établissements · Fiche établissement. Chaque partenaire (DSDEN, rectorat…) verra, sur sa page des compléments, ceux de son périmètre. / Nom de la demande / Données de l'établissement à compléter
 DEMANDE (fiche) : Compléments du <DATE> · 2 établissements · données Commune · réservés false · source « Fiche établissement » | Demande « Compléments du <DATE> » créée : 2 établissements. Suivi : Administration › Établissements.
@@ -24,7 +24,7 @@ CARTE :
   Internats et référents
   en cours échéance dépassée créée le <DATE> <HEURE> · échéance le <DATE>
   Etablissements · données : Internat, Référent sûreté ; éléments réservés du dernier signalement
-  Sélection : Extractions ; Qualification (au moins une fois) : Perturbé
+  Sélection : Extractions ; Qualification (au moins un jour de la période) : Perturbé
   Consigne : Merci de compléter avant la réunion de vendredi.
   0 établissement(s) complet(s) sur 3 — 0 %.
   Académie par département Visés Complets À compléter Taux

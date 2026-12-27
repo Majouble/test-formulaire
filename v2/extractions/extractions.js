@@ -27,9 +27,7 @@ let lignes = []; // lignes sources de la table courante
 let refCache = {}; // tableId -> { id -> valeur affichée }
 let config = configParDefaut();
 let filtres = filtresVides();
-let modeles = []; // modèles affichés : ceux du document (Config, clé « extractions ») puis ceux de la page
-let modelesDoc = [],
-  modelesPage = [],
+let modelesPage = [], // modèles d'avant la 2.64 enregistrés dans les options de la page (modeles.js)
   socleConfig = null,
   socleGeneral = null;
 let demandeSource = null; // { colEtab, referentiel } : table de réponses du socle, établissements des lignes retenues
@@ -76,6 +74,7 @@ function configParDefaut() {
     fusion: "distinct",
     prefixeDate: true,
     decomptes: [],
+    ordre: [], // ordre des colonnes de l'Excel (colonnes.js) ; vide : ordre d'origine
     calc: Object.fromEntries(CALCULEES.map((calculee) => [calculee.key, calculee.defaut])),
   };
 }
@@ -86,6 +85,7 @@ function reprendreConfig(enregistree) {
   if (reprise.declinaison && reprise.declinaison.col && !reprise.decomptes.length)
     reprise.decomptes = [{ col: reprise.declinaison.col, mesure: "jours", valeurs: reprise.declinaison.valeurs || [] }];
   delete reprise.declinaison;
+  if (!Array.isArray(reprise.ordre)) reprise.ordre = [];
   reprise.decomptes = reprise.decomptes.map((decompte) => ({
     col: decompte.col || "",
     mesure: decompte.mesure === "somme" ? "somme" : "jours",
@@ -320,6 +320,7 @@ async function chargerTables() {
         general.vigilances,
         general.vigilances_journal,
         general.syntheses,
+        general.extractions_modeles,
       ])
     : new Set();
   const reponses = general ? Socle.espaces(general).map((espace) => espace.reponses) : [];
@@ -474,100 +475,11 @@ function afficherReglages() {
   );
   if (!config.gravite.length && config.qualCol) config.gravite = valeursQualif.slice();
   $("gravite").value = config.gravite.join("\n");
-  remplirCases($("idCols"), cols, config.idCols, () => {
-    config.idCols = valeursCochees($("idCols"));
-    majResultat();
-  });
-  remplirCases($("fusCols"), cols, config.fusCols, () => {
-    config.fusCols = valeursCochees($("fusCols"));
-    majResultat();
-  });
-  remplirCases(
-    $("calcCols"),
-    CALCULEES.filter((calculee) => calculee.key !== "synthese" || syntheseSource).map((calculee) => ({
-      id: calculee.key,
-      label: calculee.label,
-    })),
-    CALCULEES.filter((calculee) => config.calc[calculee.key]).map((calculee) => calculee.key),
-    () => {
-      const cochees = valeursCochees($("calcCols"));
-      CALCULEES.forEach((calculee) => (config.calc[calculee.key] = cochees.includes(calculee.key)));
-      majResultat();
-    },
-  );
-  afficherDecomptes();
+  afficherColonnes();
   $("prefixeDate").checked = !!config.prefixeDate;
   if (!FUSIONS[config.fusion]) config.fusion = "distinct";
   $("fusion").value = config.fusion;
   $("fusionAide").textContent = FUSIONS[config.fusion];
-}
-
-// réglage « Décomptes par colonne » : un bloc par décompte (colonne, mesure, valeurs à afficher)
-function afficherDecomptes() {
-  const zone = $("decomptes"),
-    cols = colonnesTable(),
-    plusGrave = { id: PLUS_GRAVE, label: `${libelle(config.qualCol)} la plus grave du jour` };
-  zone.innerHTML = "";
-  config.decomptes.forEach((decompte, i) => {
-    const bloc = document.createElement("div");
-    bloc.className = "decompte";
-    bloc.dataset.i = i;
-    const choixColonne = document.createElement("select");
-    choixColonne.dataset.champ = "col";
-    choixColonne.setAttribute("aria-label", `Colonne du décompte ${i + 1}`);
-    remplirSelect(choixColonne, config.qualCol ? [plusGrave, ...cols] : cols, decompte.col, "— colonne —");
-    const retirer = document.createElement("button");
-    retirer.type = "button";
-    retirer.className = "icone";
-    retirer.dataset.retirer = i;
-    retirer.title = "Retirer ce décompte";
-    retirer.textContent = "✕";
-    const ligne = document.createElement("div");
-    ligne.className = "ligne";
-    ligne.append(choixColonne, retirer);
-    bloc.append(ligne);
-    const col = colonneDecompte(decompte);
-    if (col && decompte.col !== PLUS_GRAVE && natureColonne(config.tableId, col) === "num") {
-      const choixMesure = document.createElement("select");
-      choixMesure.dataset.champ = "mesure";
-      choixMesure.setAttribute("aria-label", `Mesure du décompte ${i + 1}`);
-      MESURES_DECOMPTE.forEach(([id, texte]) => choixMesure.add(new Option(texte, id)));
-      choixMesure.value = decompte.mesure;
-      bloc.append(choixMesure);
-    }
-    const aide = document.createElement("div");
-    aide.className = "aide";
-    if (col && decompte.mesure === "jours") {
-      const presentes = valeursProposees(col)
-        .map((proposition) => proposition.valeur)
-        .filter((valeur) => !jourNonCompte(col, valeur));
-      // une valeur cochée qui n'est plus dans les données reste affichée, pour pouvoir la décocher
-      const valeurs = ordonnerValeurs(col, [...new Set([...presentes, ...decompte.valeurs.filter(Boolean)])]);
-      const cases = document.createElement("div");
-      cases.className = "cases";
-      remplirCases(
-        cases,
-        [...valeurs.map((valeur) => ({ id: valeur, label: valeur })), { id: "", label: SANS_VALEUR }],
-        decompte.valeurs,
-        () => {
-          decompte.valeurs = valeursCochees(cases);
-          majResultat();
-          sauvegarder();
-        },
-      );
-      bloc.append(cases);
-      aide.textContent =
-        (decompte.col === PLUS_GRAVE
-          ? "Un jour compte une seule fois, pour sa qualification la plus grave : la somme des colonnes donne le nombre de jours de mobilisation."
-          : "Un jour compte pour chaque valeur vue ce jour-là : la somme des colonnes peut dépasser le nombre de jours de mobilisation.") +
-        ` Aucune case cochée : toutes les valeurs, ou les ${LIMITE_DECLINAISON} plus fréquentes.`;
-    } else if (col)
-      aide.textContent =
-        "Somme sur la période de la dernière version de chaque dossier (l'état de chaque jour) : une mise à jour reprend les réponses de la version précédente, qui ne sont donc pas comptées deux fois.";
-    else if (decompte.col && !config.dateCol) aide.textContent = "Choisir la date du dossier pour compter les jours.";
-    if (aide.textContent) bloc.append(aide);
-    zone.append(bloc);
-  });
 }
 
 // valeurs proposées dans le menu déroulant d'un filtre de colonne (commun/menu-deroulant.js) : valeurs distinctes de
@@ -653,16 +565,18 @@ function majCombinaison() {
   formule.style.borderColor = err ? "var(--rouge)" : "";
   $("aideCombinaison").textContent =
     nombreActifs < 2
-      ? "Ajoutez un deuxième filtre pour choisir comment ils se combinent."
+      ? "Ajoutez une deuxième condition pour choisir comment elles se combinent."
       : filtres.combinaison === "cascade"
-        ? "Établissements qui vérifient tous les filtres."
+        ? "Établissements qui vérifient toutes les conditions."
         : filtres.combinaison === "autonome"
-          ? "Établissements qui vérifient au moins un filtre, sans doublon : la colonne « Filtres vérifiés » dit lesquels."
+          ? "Établissements qui vérifient au moins une condition, sans doublon : la colonne « Filtres vérifiés » dit lesquelles."
           : err
-            ? `Formule à corriger : ${err}. En attendant, tous les filtres s'appliquent.`
-            : "Numéros des filtres, ET, OU, NON et parenthèses ; la colonne « Filtres vérifiés » dit lesquels sont vrais.";
+            ? `Formule à corriger : ${err}. En attendant, toutes les conditions s'appliquent.`
+            : "Numéros des conditions, ET, OU, NON et parenthèses ; la colonne « Filtres vérifiés » dit lesquelles sont vraies.";
 }
 function afficherFiltres() {
+  $("aideJours").textContent =
+    config.exclure && config.qualCol ? `Les jours entièrement en « ${config.exclure} » ne comptent pas.` : "";
   $("du").value = filtres.du;
   $("au").value = filtres.au;
   $("joursMin").value = filtres.joursMin;
@@ -673,8 +587,10 @@ function afficherFiltres() {
   div.innerHTML = "";
   const colonneQualif = (meta[config.tableId] || {})[config.qualCol] || { choiceOptions: {} };
   (config.qualCol ? valeursQualification() : []).forEach((valeur) => {
-    const puce = document.createElement("span");
+    const puce = document.createElement("button");
+    puce.type = "button";
     puce.className = "puce" + (filtres.qualValeurs.includes(valeur) ? " on" : "");
+    puce.setAttribute("aria-pressed", String(filtres.qualValeurs.includes(valeur)));
     puce.textContent = valeur;
     const styleChoix = colonneQualif.choiceOptions[valeur] || {};
     if (styleChoix.fillColor) puce.style.background = styleChoix.fillColor;
@@ -689,21 +605,7 @@ function afficherFiltres() {
     div.append(puce);
   });
   if (!config.qualCol)
-    div.innerHTML = '<span class="aide">Choisir la colonne de qualification dans les réglages.</span>';
-}
-
-function afficherModeles() {
-  modeles = [
-    ...modelesDoc.map((modele) => ({ ...modele, doc: true })),
-    ...modelesPage.map((modele) => ({ ...modele, doc: false })),
-  ];
-  const sel = $("modele"),
-    courant = sel.value;
-  sel.innerHTML = '<option value="">— Modèle d\'extraction —</option>';
-  modeles.forEach((modele, i) =>
-    sel.add(new Option(modele.doc ? `${modele.nom} · document` : `${modele.nom} · cette page`, String(i))),
-  );
-  sel.value = modeles[courant] ? courant : "";
+    div.innerHTML = '<span class="aide">Choisir la colonne de qualification dans l\'onglet Source.</span>';
 }
 
 // ---------- Calcul ----------
@@ -1046,7 +948,13 @@ function calculer() {
     colonnes.splice(suivante < 0 ? colonnes.length : suivante, 0, ...ajoutees);
   }
 
-  // 6. Tri
+  // 6. Ordre des colonnes choisi dans l'onglet Colonnes (colonnes.js) ; colonnes des filtres à seuil à la fin
+  colonnes.forEach((colonne) => (colonne.groupe = groupeDe(colonne)));
+  const rangs = new Map(ordreColonnes().map((groupe, i) => [groupe, i]));
+  const rangColonne = (colonne) => (rangs.has(colonne.groupe) ? rangs.get(colonne.groupe) : Infinity);
+  colonnes.sort((colonneA, colonneB) => rangColonne(colonneA) - rangColonne(colonneB));
+
+  // 7. Tri
   const col = colonnes.find((colonne) => colonne.key === tri.key);
   if (col) {
     sortie.sort((ligneA, ligneB) => tri.sens * comparer(ligneA[col.key], ligneB[col.key], col.type));
@@ -1090,21 +998,44 @@ function majResultat() {
   resultat = calculer();
   const tab = $("resultat");
   const colonneQualif = (meta[config.tableId] || {})[config.qualCol] || { choiceOptions: {} };
+  afficherEtiquettes();
   if (!config.tableId || !config.cleCol) {
-    $("compte").textContent = "Choisir la table et la colonne de regroupement dans les réglages.";
+    $("compte").textContent = "Choisir la table et ce qui fait une ligne dans l'onglet Source.";
+    $("piedTableau").textContent = "";
     tab.innerHTML = "";
-    $("detailsReglages").open = true;
+    majBandeAlbert();
+    choisirOnglet("Source");
     return;
   }
-  $("compte").textContent =
-    `${resultat.lignes.length} établissement(s) retenu(s) sur ${resultat.total} · ${resultat.sources} ligne(s) source(s)` +
-    (resultat.plusieurs ? ` · dont ${resultat.plusieurs} retenu(s) par plusieurs filtres (comptés une fois)` : "") +
-    (resultat.lignes.length > LIMITE_APERCU
-      ? ` · aperçu limité aux ${LIMITE_APERCU} premiers (l'export contient tout)`
-      : "") +
-    (resultat.valeursMasquees
-      ? ` · jours par valeur : ${LIMITE_DECLINAISON} valeurs les plus fréquentes par décompte, ${resultat.valeursMasquees} autre(s) sans colonne (à cocher dans les réglages)`
-      : "");
+  const pluriel = (nombre, mot) => `${nombre.toLocaleString("fr-FR")} ${mot}${nombre > 1 ? "s" : ""}`;
+  const periode =
+    filtres.du || filtres.au
+      ? filtres.du && filtres.au
+        ? ` · du ${jourFr(filtres.du)} au ${jourFr(filtres.au)}`
+        : filtres.du
+          ? ` · depuis le ${jourFr(filtres.du)}`
+          : ` · jusqu'au ${jourFr(filtres.au)}`
+      : "";
+  $("compte").innerHTML =
+    `<b>${esc(pluriel(resultat.lignes.length, "établissement"))}</b> sur ${resultat.total.toLocaleString("fr-FR")}` +
+    ` · ${esc(pluriel(resultat.sources, "signalement"))}${esc(periode)}`;
+  $("piedTableau").textContent = [
+    resultat.plusieurs
+      ? `${resultat.plusieurs} établissement(s) vérifient plusieurs conditions : chacun n'apparaît qu'une fois.`
+      : "",
+    resultat.lignes.length > LIMITE_APERCU
+      ? `Aperçu limité aux ${LIMITE_APERCU} premiers établissements ; l'export contient tout.`
+      : "",
+    resultat.valeursMasquees
+      ? `Décomptes : ${LIMITE_DECLINAISON} valeurs les plus fréquentes par décompte ; ${resultat.valeursMasquees} autre(s) sans colonne (à cocher dans l'onglet Colonnes).`
+      : "",
+    resultat.colonnes.some((colonne) => colonne.type === "synthese")
+      ? "Un clic sur une synthèse ouvre sa fiche de relecture."
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  majBandeAlbert();
   const thead =
     "<thead><tr>" +
     resultat.colonnes
@@ -1159,7 +1090,8 @@ function chargerScript(url) {
     document.head.append(balise);
   });
 }
-async function exporterExcel() {
+// nom : nom du fichier sans extension (modèle ou extraction nommée, modeles.js) ; à défaut, table et date du jour
+async function exporterExcel(nom) {
   const btn = $("btnExcel");
   btn.disabled = true;
   message("");
@@ -1222,13 +1154,16 @@ async function exporterExcel() {
     resumeParametres().forEach(([parametre, valeur]) => feuilleParametres.addRow({ p: parametre, v: valeur }));
 
     const buf = await classeur.xlsx.writeBuffer();
-    const nom = `extraction_${config.tableId}_${Outils.dates.aujourdhui()}.xlsx`;
-    telecharger(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), nom);
-    message(`${resultat.lignes.length} ligne(s) exportée(s) dans ${nom}.`, "info");
+    const fichier = `${nom || `extraction_${config.tableId}_${Outils.dates.aujourdhui()}`}.xlsx`;
+    telecharger(
+      new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+      fichier,
+    );
+    message(`${resultat.lignes.length} ligne(s) exportée(s) dans ${fichier}.`, "info");
   } catch (erreur) {
     console.error(erreur);
     message("Export Excel impossible (" + erreur.message + "). Export CSV proposé à la place.");
-    exporterCSV();
+    exporterCSV(nom);
   } finally {
     btn.disabled = false;
   }
@@ -1296,7 +1231,7 @@ function resumeParametres() {
   lignesParametres.push(["Établissements retenus", `${resultat.lignes.length} sur ${resultat.total}`]);
   return lignesParametres;
 }
-function exporterCSV() {
+function exporterCSV(nom) {
   const cols = resultat.colonnes;
   const celluleCsv = (valeur) => `"${String(valeur ?? "").replace(/"/g, '""')}"`; // cellule CSV entre guillemets
   const lignesCsv = [cols.map((colonne) => celluleCsv(colonne.label)).join(";")].concat(
@@ -1316,7 +1251,7 @@ function exporterCSV() {
   );
   telecharger(
     new Blob(["﻿" + lignesCsv.join("\r\n")], { type: "text/csv;charset=utf-8" }),
-    `extraction_${config.tableId}.csv`,
+    `${nom || `extraction_${config.tableId}`}.csv`,
   );
 }
 function telecharger(blob, nom) {
@@ -1330,17 +1265,28 @@ function telecharger(blob, nom) {
 }
 
 // ---------- Sauvegarde (options du widget) ----------
+/* Les réglages en cours sont gardés dans ce navigateur, pour ce document (« prisme-extractions:<document> ») : on
+   retrouve son extraction en revenant, sans dépendre des options du widget, qui restent un brouillon tant qu'un
+   propriétaire ne les enregistre pas (icône verte). Les options sont encore écrites : elles servent de réglages de
+   départ à qui ouvre la page pour la première fois. */
 let minuteur = null;
 function sauvegarder() {
+  majEtatModele();
   clearTimeout(minuteur);
   minuteur = setTimeout(() => {
     const opts = { config, filtres, modeles: modelesPage };
     try {
       grist.setOptions(opts);
     } catch (erreur) {}
-    Outils.stockage.ecrireJSON("prisme-extractions", opts);
+    Outils.stockage.ecrireJSON(cleStockage("prisme-extractions"), {
+      ...opts,
+      courant: refModeleCourant(),
+      le: Date.now(),
+    });
   }, 600);
 }
+let identifiantDocument = "";
+const cleStockage = (prefixe) => (identifiantDocument ? `${prefixe}:${identifiantDocument}` : prefixe);
 
 // ---------- Événements ----------
 async function changerTable(tableId) {
@@ -1408,9 +1354,10 @@ async function majDemande() {
   const ref = colEtab && ((meta[config.tableId] || {})[colEtab] || {}).refTable;
   if (ref) demandeSource = { colEtab, referentiel: ref };
   $("btnDemande").hidden = !demandeSource;
+  $("menuActions").hidden = !demandeSource;
 }
 function resumeDemande() {
-  const modele = $("modele").value !== "" && modeles[$("modele").value];
+  const modele = modeleCourant();
   const parametres = resumeParametres()
     .filter(
       ([k]) =>
@@ -1443,7 +1390,7 @@ $("table").addEventListener("change", (evenement) => changerTable(evenement.targ
 ["cleCol", "dateCol"].forEach((id) =>
   $(id).addEventListener("change", (evenement) => {
     config[id] = evenement.target.value;
-    afficherDecomptes();
+    afficherColonnes();
     majResultat();
     sauvegarder();
   }),
@@ -1462,7 +1409,7 @@ $("qualCol").addEventListener("change", (evenement) => {
 });
 $("exclure").addEventListener("change", (evenement) => {
   config.exclure = evenement.target.value;
-  afficherDecomptes();
+  afficherColonnes();
   majResultat();
   sauvegarder();
 });
@@ -1471,7 +1418,7 @@ $("gravite").addEventListener("change", (evenement) => {
     .split("\n")
     .map((morceau) => morceau.trim())
     .filter(Boolean);
-  afficherDecomptes();
+  afficherColonnes();
   afficherFiltres();
   majResultat();
   sauvegarder();
@@ -1487,38 +1434,6 @@ $("fusion").addEventListener("change", (evenement) => {
   majResultat();
   sauvegarder();
 });
-// décomptes par colonne : colonne, mesure, ajout, retrait (les cases des valeurs ont leur propre écoute)
-$("decomptes").addEventListener("change", (evenement) => {
-  const controle = evenement.target.closest("select[data-champ]");
-  if (!controle) return;
-  const decompte = config.decomptes[+controle.closest("[data-i]").dataset.i];
-  if (controle.dataset.champ === "col") {
-    decompte.col = controle.value;
-    decompte.valeurs = [];
-    const col = colonneDecompte({ ...decompte, mesure: "somme" });
-    // colonne de nombres : somme proposée d'abord
-    decompte.mesure =
-      col && decompte.col !== PLUS_GRAVE && natureColonne(config.tableId, col) === "num" ? "somme" : "jours";
-  } else decompte.mesure = controle.value;
-  afficherDecomptes();
-  majResultat();
-  sauvegarder();
-});
-$("decomptes").addEventListener("click", (evenement) => {
-  const bouton = evenement.target.closest("[data-retirer]");
-  if (!bouton) return;
-  config.decomptes.splice(+bouton.dataset.retirer, 1);
-  afficherDecomptes();
-  majResultat();
-  sauvegarder();
-});
-$("ajoutDecompte").addEventListener("click", () => {
-  config.decomptes.push({ col: "", mesure: "jours", valeurs: [] });
-  afficherDecomptes();
-  const listes = $("decomptes").querySelectorAll('select[data-champ="col"]');
-  listes[listes.length - 1].focus();
-});
-["idCols", "fusCols", "calcCols"].forEach((id) => $(id).addEventListener("change", sauvegarder));
 [
   ["du", "change"],
   ["au", "change"],
@@ -1574,107 +1489,145 @@ $("formule").addEventListener("input", (evenement) => {
   majResultat();
   sauvegarder();
 });
-$("btnReinit").addEventListener("click", () => {
-  filtres = filtresVides();
-  afficherFiltres();
-  majResultat();
-  sauvegarder();
-});
 $("btnRafraichir").addEventListener("click", async () => {
   refCache = {};
   await chargerMeta();
   await chargerEtAfficher();
   message("Données rafraîchies.", "info");
 });
-$("btnExcel").addEventListener("click", exporterExcel);
 
-// Modèles : enregistrés pour tout le document (clé « extractions » de Config, propriétaires) ; à défaut de droit
-// d'écriture sur Config, pour cette page seulement (options du widget)
-const upsert = (liste, modele) =>
-  [...liste.filter((candidat) => candidat.nom !== modele.nom), modele].sort((modeleA, modeleB) =>
-    modeleA.nom.localeCompare(modeleB.nom, "fr"),
-  );
-async function ecrireModelesDoc(liste) {
-  const valeursExtractions = (socleConfig && socleConfig.valeurs.extractions) || {};
-  await window.Socle.ecrireConfig("extractions", { ...valeursExtractions, modeles: liste });
-  socleConfig = await window.Socle.lireConfig();
-  modelesDoc = liste;
+// ---------- Onglets du volet de réglages ----------
+const ONGLETS = ["Etab", "Colonnes", "Source"];
+function choisirOnglet(nom) {
+  ONGLETS.forEach((onglet) => {
+    $("onglet" + onglet).setAttribute("aria-selected", String(onglet === nom));
+    $("panneau" + onglet).hidden = onglet !== nom;
+  });
 }
-$("btnEnregModele").addEventListener("click", async () => {
-  const choisi = $("modele").value !== "" ? modeles[$("modele").value] : null;
-  const nom = $("nomModele").value.trim() || (choisi ? choisi.nom : "");
-  if (!nom) {
-    message("Donner un nom au modèle.");
-    return;
-  }
-  const modele = { nom, config: JSON.parse(JSON.stringify(config)), filtres: JSON.parse(JSON.stringify(filtres)) };
-  let doc = false;
-  if (window.Socle && socleConfig && !(choisi && choisi.nom === nom && !choisi.doc)) {
-    try {
-      await ecrireModelesDoc(upsert(modelesDoc, modele));
-      doc = true;
-    } catch (_) {
-      doc = false;
-    }
-  }
-  if (!doc) {
-    modelesPage = upsert(modelesPage, modele);
-    sauvegarder();
-  }
-  $("nomModele").value = "";
-  afficherModeles();
-  $("modele").value = String(modeles.findIndex((candidat) => candidat.nom === nom && candidat.doc === doc));
-  message(
-    doc
-      ? `Modèle « ${nom} » enregistré pour tout le document.`
-      : `Modèle « ${nom} » enregistré pour cette page (seuls les propriétaires partagent un modèle avec tout le document).`,
-    "info",
+ONGLETS.forEach((onglet) => $("onglet" + onglet).addEventListener("click", () => choisirOnglet(onglet)));
+$("panneauEtab")
+  .closest(".volet")
+  .addEventListener("keydown", (evenement) => {
+    if (!evenement.target.matches('[role="tab"]') || !["ArrowLeft", "ArrowRight"].includes(evenement.key)) return;
+    const i = ONGLETS.findIndex((onglet) => $("onglet" + onglet) === evenement.target),
+      suivant = ONGLETS[(i + (evenement.key === "ArrowRight" ? 1 : ONGLETS.length - 1)) % ONGLETS.length];
+    choisirOnglet(suivant);
+    $("onglet" + suivant).focus();
+  });
+
+// ---------- Étiquettes des filtres appliqués (au-dessus du tableau), chacune retirable ----------
+const LIBELLES_QUAL_MODE = {
+  une: "au moins un jour",
+  max: "la plus grave",
+  derniere: "la dernière",
+};
+function etiquettesFiltres() {
+  const etiquettes = [];
+  if (filtres.du || filtres.au)
+    etiquettes.push({
+      texte: `Période : ${filtres.du ? jourCourt(filtres.du) : "…"} → ${filtres.au ? jourCourt(filtres.au) : "…"}`,
+      retirer: () => Object.assign(filtres, { du: "", au: "" }),
+    });
+  if (filtres.qualValeurs.length && config.qualCol)
+    etiquettes.push({
+      texte: `${libelle(config.qualCol)} : ${filtres.qualValeurs.join(", ")} (${LIBELLES_QUAL_MODE[filtres.qualMode] || ""})`,
+      retirer: () => (filtres.qualValeurs = []),
+    });
+  if (filtres.joursMin !== "" || filtres.joursMax !== "")
+    etiquettes.push({
+      texte:
+        filtres.joursMin !== "" && filtres.joursMax !== ""
+          ? `De ${filtres.joursMin} à ${filtres.joursMax} jours touchés`
+          : filtres.joursMin !== ""
+            ? `Au moins ${filtres.joursMin} jour${filtres.joursMin > 1 ? "s" : ""} touché${filtres.joursMin > 1 ? "s" : ""}`
+            : `Au plus ${filtres.joursMax} jour${filtres.joursMax > 1 ? "s" : ""} touché${filtres.joursMax > 1 ? "s" : ""}`,
+      retirer: () => Object.assign(filtres, { joursMin: "", joursMax: "" }),
+    });
+  const actifs = filtresColActifs();
+  actifs.forEach((filtre) =>
+    etiquettes.push({
+      texte: actifs.length > 1 ? libelleFiltre(filtre) : FC.libelle(filtre, libelle),
+      retirer: () => filtres.colonnes.splice(filtre.n - 1, 1),
+    }),
   );
-});
-$("btnSupprModele").addEventListener("click", async () => {
-  const i = $("modele").value;
-  if (i === "") return;
-  const modele = modeles[i];
-  try {
-    if (modele.doc) await ecrireModelesDoc(modelesDoc.filter((candidat) => candidat.nom !== modele.nom));
-    else {
-      modelesPage = modelesPage.filter((candidat) => candidat.nom !== modele.nom);
-      sauvegarder();
-    }
-    afficherModeles();
-    message(`Modèle « ${modele.nom} » supprimé.`, "info");
-  } catch (erreur) {
-    message(`Suppression impossible : ${erreur.message || erreur} (modèle du document : réservé aux propriétaires).`);
-  }
-});
-$("modele").addEventListener("change", async (evenement) => {
-  const modele = modeles[evenement.target.value];
-  if (!modele) return;
-  const tableChange = modele.config.tableId !== config.tableId;
-  config = reprendreConfig(modele.config);
-  filtres = normaliserFiltres(JSON.parse(JSON.stringify(modele.filtres)));
-  tri = { key: null, sens: -1 };
-  if (tableChange) await chargerEtAfficher(false);
-  else {
-    afficherReglages();
+  if (actifs.length > 1 && filtres.combinaison !== "cascade")
+    etiquettes.push({
+      texte: filtres.combinaison === "formule" ? `Combinaison : ${filtres.formule}` : "Au moins une des conditions",
+      retirer: () => (filtres.combinaison = "cascade"),
+    });
+  return etiquettes;
+}
+function afficherEtiquettes() {
+  const zone = $("etiquettes"),
+    etiquettes = etiquettesFiltres();
+  zone.innerHTML = etiquettes.length
+    ? etiquettes
+        .map(
+          (etiquette, i) =>
+            `<span class="etiquette">${esc(etiquette.texte)}<button type="button" data-retirer="${i}" aria-label="Retirer : ${esc(etiquette.texte)}" title="Retirer ce filtre">✕</button></span>`,
+        )
+        .join("") + '<button type="button" class="lien" id="btnReinit">Tout effacer</button>'
+    : "";
+  zone.onclick = (evenement) => {
+    const bouton = evenement.target.closest("button");
+    if (!bouton) return;
+    if (bouton.id === "btnReinit") filtres = filtresVides();
+    else etiquettes[+bouton.dataset.retirer].retirer();
     afficherFiltres();
     majResultat();
     sauvegarder();
+  };
+}
+
+// ---------- Période : raccourcis ----------
+document.querySelector(".raccourcis").addEventListener("click", (evenement) => {
+  const bouton = evenement.target.closest("[data-periode]");
+  if (!bouton) return;
+  const aujourdhui = Outils.dates.aujourdhui(),
+    choix = bouton.dataset.periode;
+  if (choix === "tout") Object.assign(filtres, { du: "", au: "" });
+  else if (choix === "jour") Object.assign(filtres, { du: aujourdhui, au: aujourdhui });
+  else {
+    const debut = new Date(aujourdhui + "T12:00:00Z");
+    debut.setUTCDate(debut.getUTCDate() - (Number(choix) - 1));
+    Object.assign(filtres, { du: debut.toISOString().slice(0, 10), au: aujourdhui });
   }
-  message(`Modèle « ${modele.nom} » appliqué.`, "info");
+  afficherFiltres();
+  majResultat();
+  sauvegarder();
+});
+
+// ---------- Actions sur la sélection (menu) ----------
+function basculerMenu(bouton, menu, ouvrir = menu.hidden) {
+  menu.hidden = !ouvrir;
+  bouton.setAttribute("aria-expanded", String(ouvrir));
+}
+$("btnActions").addEventListener("click", () => basculerMenu($("btnActions"), $("listeActions")));
+$("listeActions").addEventListener("click", () => basculerMenu($("btnActions"), $("listeActions"), false));
+const dansMenu = (evenement, classe) =>
+  evenement.composedPath().some((element) => element.classList && element.classList.contains(classe));
+document.addEventListener("click", (evenement) => {
+  if (!dansMenu(evenement, "menu-actions")) basculerMenu($("btnActions"), $("listeActions"), false);
 });
 
 // ---------- Démarrage ----------
 async function demarrer(options) {
   if (optionsChargees) return;
   optionsChargees = true;
-  let opts = options && options.config ? options : null;
-  if (!opts) opts = Outils.stockage.lireJSON("prisme-extractions");
+  try {
+    identifiantDocument = (await grist.docApi.getDocName()) || "";
+  } catch (_) {
+    identifiantDocument = "";
+  }
+  // réglages de ce navigateur d'abord (dernière extraction de la personne), à défaut ceux de la page
+  const locale = Outils.stockage.lireJSON(cleStockage("prisme-extractions"));
+  const page = options && options.config ? options : null;
+  const opts = locale && locale.config ? locale : page;
   if (opts) {
     config = reprendreConfig(opts.config);
     filtres = normaliserFiltres(opts.filtres);
-    modelesPage = opts.modeles || [];
   }
+  modelesPage = (page && page.modeles) || (locale && locale.modeles) || [];
   if (window.Socle) {
     try {
       socleConfig = await window.Socle.lireConfig();
@@ -1683,7 +1636,6 @@ async function demarrer(options) {
       socleConfig = null;
       socleGeneral = null;
     }
-    modelesDoc = (socleConfig && socleConfig.valeurs.extractions && socleConfig.valeurs.extractions.modeles) || [];
   }
   await chargerMeta();
   await chargerTables();
@@ -1697,7 +1649,7 @@ async function demarrer(options) {
   } else {
     await chargerEtAfficher(false);
   }
-  afficherModeles();
+  await chargerModeles(opts && opts.courant);
 }
 
 grist.ready({ requiredAccess: "full" });

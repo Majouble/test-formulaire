@@ -1,0 +1,36 @@
+OK     installation : table des modèles d'extraction proposée
+       colonnes : Nom, Reglages, Cree_par, Cree_le, Modifie_par, Modifie_le, Dernier_usage, Utilisations
+OK     table créée avec ses colonnes
+       Extractions_modeles — modèles d'extractionAgent actif : il enregistre des modèles d'extraction (widget Extractions) et les met à jour ; il ne supprime que les siens.Propriétaires : tous les droits. Autres personnes (étab
+OK     règle d'accès proposée : les agents actifs enregistrent, chacun supprime les siens
+OK     onglet Établissements ouvert d'office
+       4 établissements sur 4 · 5 signalements | Nouvelle extraction
+       étiquettes : Qualification : Perturbé (au moins un jour) | Au moins 2 jours touchés | 1 établissement sur 4 · 5 signalements
+OK     étiquettes des filtres appliqués
+OK     une étiquette retirée : son filtre est effacé
+OK     « Tout effacer »
+       liste : cle, id:Departement, id:Academie, calc:nbJours, calc:premier, calc:dernier, calc:qualMax, calc:qualDer
+OK     liste dans l'ordre du tableau
+OK     flèche : colonne déplacée dans le tableau, le focus la suit
+OK     croix : colonne retirée
+OK     colonne réunie ajoutée à la fin, avec ses réglages
+OK     colonne reprise placée avec l'identification
+       fenêtre : Nommer cette extraction ? En les nommant, vous et vos collègues retrouverez ces réglages dans le menu Extraction. Nom de l'extraction Sert aussi de nom au fichier : Extraction - <JJ-MM-AAAA>.xlsx Télécharger sans enregistrer Enregistrer et télécharger Sans enregistrement, ces réglages restent dans «
+OK     téléchargement sans modèle : fenêtre « Nommer cette extraction ? »
+OK     sans enregistrer : fichier extraction_Reponses_<AAAA-MM-JJ>.xlsx
+OK     réglages gardés dans « Mes dernières extractions »
+       Sert aussi de nom au fichier : Etablissements fermes 27-12-2026.xlsx
+       modèles : [{"id":1,"nom":"Établissements fermés","usage":1,"ordre":"cle,id:Departement,id:Academie,id:Qualification,calc:nbJours,calc:qualMax,calc:premier,calc:dernier,fus:Description"}]
+OK     enregistrer et télécharger : le fichier porte le nom du modèle, sans accent (Etablissements fermes <JJ-MM-AAAA>.xlsx)
+OK     modèle écrit dans Extractions_modeles et affiché en en-tête
+OK     modèle non modifié : téléchargement direct, usage noté
+OK     réglage changé : mention « modifiée »
+OK     fenêtre « Vous avez modifié ce modèle » (mettre à jour coché)
+OK     nom déjà pris : Enregistrement impossible : Un modèle s'appelle déjà « établissements FERMÉS » : choisissez un autre nom, ou mettez-le à jour.
+OK     mettre à jour et télécharger : le modèle prend les nouveaux réglages
+OK     page rouverte : réglages, ordre des colonnes et modèle retrouvés
+OK     nouvelle extraction vide : réglages d'office
+OK     modèle réappliqué depuis le menu
+OK     suppression : confirmation demandée
+OK     modèle supprimé, réglages gardés
+extractions-ergonomie : tout est conforme

@@ -43,17 +43,17 @@ function docEssai() {
   const egal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   // décompte n (créé au besoin) : colonne, puis mesure ; valeurs = cases de ce décompte
   const decompte = async (n, col, mesure) => {
-    while (await page.locator('#decomptes .decompte').count() <= n) await page.click('#ajoutDecompte');
-    await page.selectOption(`#decomptes [data-i="${n}"] select[data-champ="col"]`, col);
-    if (mesure) await page.selectOption(`#decomptes [data-i="${n}"] select[data-champ="mesure"]`, mesure);
+    while (await page.locator('#listeColonnes [data-decompte]').count() <= n) { await page.click('#ajoutColonne'); await page.click('#choixAjout [data-type=decompte]'); }
+    await page.selectOption(`#listeColonnes [data-decompte="${n}"] select[data-champ="col"]`, col);
+    if (mesure) await page.selectOption(`#listeColonnes [data-decompte="${n}"] select[data-champ="mesure"]`, mesure);
   };
-  const cases = (n) => `#decomptes [data-i="${n}"] .cases label`;
-  const retirer = (n) => page.click(`#decomptes [data-i="${n}"] [data-retirer]`);
+  const cases = (n) => `#listeColonnes [data-decompte="${n}"] .cases label`;
+  const retirer = (n) => page.click(`#listeColonnes [data-decompte="${n}"] [data-retirer]`);
 
-  ok(await page.evaluate(() => config.decomptes.length === 0 && !document.querySelector('#decomptes .decompte')), 'page enregistrée avant ce réglage : aucune déclinaison');
+  ok(await page.evaluate(() => config.decomptes.length === 0 && !document.querySelector('#listeColonnes [data-decompte]')), 'page enregistrée avant ce réglage : aucune déclinaison');
   ok(!(await entetes()).some(t => t.startsWith('Jours – ')), 'aucune colonne ajoutée par défaut');
   const avant = await entetes();
-  await page.evaluate(() => { document.getElementById('detailsReglages').open = true; });
+  await page.click('#ongletColonnes');
 
   // 1. qualification la plus grave du jour
   await decompte(0, '@plus_grave');
@@ -90,50 +90,50 @@ function docEssai() {
   await decompte(0, 'Description');
   let cols = (await entetes()).filter(t => t.startsWith('Jours – '));
   ok(cols.length === 30 && cols.includes('Jours – Texte') && cols.includes('Jours – Fait 00'), `texte libre : ${cols.length} colonnes, les valeurs les plus fréquentes d'abord`);
-  const compte = await page.textContent('#compte'); console.log('       ' + compte);
-  ok(/30 valeurs les plus fréquentes par décompte, 11 autre/.test(compte), 'valeurs sans colonne annoncées');
+  const compte = await page.textContent('#piedTableau'); console.log('       ' + compte);
+  ok(/30 valeurs les plus fréquentes par décompte ; 11 autre/.test(compte), 'valeurs sans colonne annoncées');
   await page.locator(cases(0), { hasText: 'Fait 39' }).locator('input').check();
-  ok(egal((await entetes()).filter(t => t.startsWith('Jours – ')), ['Jours – Fait 39']) && !/plus fréquentes/.test(await page.textContent('#compte')), 'valeur cochée : sa seule colonne');
+  ok(egal((await entetes()).filter(t => t.startsWith('Jours – ')), ['Jours – Fait 39']) && !/plus fréquentes/.test(await page.textContent('#piedTableau')), 'valeur cochée : sa seule colonne');
 
   // 5. valeurs choisies, période, tri
   await decompte(0, '@plus_grave');
   await page.locator(cases(0), { hasText: 'Perturbé' }).locator('input').check();
   ok(egal((await entetes()).filter(t => t.startsWith('Jours – ')), ['Jours – Perturbé']), 'qualification : une seule colonne si une seule valeur cochée');
-  await page.fill('#au', '2026-11-03'); await page.dispatchEvent('#au', 'change');
+  await page.click('#ongletEtab'); await page.fill('#au', '2026-11-03'); await page.dispatchEvent('#au', 'change');
   ok((await jours(1))['Perturbé'] === '1' && (await jours(2))['Perturbé'] === '2', 'le décompte suit la période');
   const triPar = async () => { await page.locator('#resultat th', { hasText: 'Jours – Perturbé' }).click(); return page.evaluate(() => resultat.lignes.map(l => l._rs[0].r.Etablissement).join()); };
   const croissant = await triPar(), decroissant = await triPar();
   ok(croissant === '1,2' && decroissant === '2,1', 'tri numérique sur une colonne déclinée');
-  await page.fill('#au', ''); await page.dispatchEvent('#au', 'change');
+  await page.fill('#au', ''); await page.dispatchEvent('#au', 'change'); await page.click('#ongletColonnes');
 
   // 6. enregistrement, modèle, exports
   await page.waitForTimeout(800);
   ok(await page.evaluate(() => JSON.stringify(window.__OPTS.config.decomptes) === '[{"col":"@plus_grave","mesure":"jours","valeurs":["Perturbé"]}]'), 'réglage enregistré avec la page');
-  await page.fill('#nomModele', 'Jours perturbés'); await page.click('#btnEnregModele'); await page.waitForTimeout(400);
+  await page.click('#btnEnregModele'); await page.fill('#nomModele', 'Jours perturbés'); await page.click('#dlgEnreg'); await page.waitForTimeout(400);
   await retirer(0); ok(!(await entetes()).some(t => t.startsWith('Jours – ')), 'déclinaison retirée');
-  await page.selectOption('#modele', '');
-  await page.selectOption('#modele', { index: 1 }); await page.waitForTimeout(400);
-  ok((await entetes()).includes('Jours – Perturbé') && await page.evaluate(() => document.querySelector('#decomptes .cases input:checked').value === 'Perturbé'), 'modèle appliqué : déclinaison et valeurs cochées reprises');
+  ok(await page.isVisible('#modifiee'), 'modèle modifié : mention « modifiée »');
+  await page.click('#btnModeles'); await page.click('#menuModeles [data-modele="0"]'); await page.waitForTimeout(400);
+  ok((await entetes()).includes('Jours – Perturbé') && await page.evaluate(() => document.querySelector('#listeColonnes .cases input:checked').value === 'Perturbé'), 'modèle appliqué : déclinaison et valeurs cochées reprises');
   await page.evaluate(() => { config.decomptes[0].valeurs = []; afficherReglages(); majResultat(); });
 
   // 6 bis. plusieurs décomptes : qualification la plus grave du jour et somme des tirs de mortiers
   await decompte(1, 'Tirs');
-  ok(await page.inputValue('#decomptes [data-i="1"] select[data-champ="mesure"]') === 'somme', 'colonne de nombres : somme proposée d\'office');
+  ok(await page.inputValue('#listeColonnes [data-decompte="1"] select[data-champ="mesure"]') === 'somme', 'colonne de nombres : somme proposée d\'office');
   let tetes = (await entetes()).filter(t => /^(Jours|Somme) – /.test(t));
   console.log('       ' + tetes.join(' | '));
   ok(egal(tetes, ['Jours – Fermé', 'Jours – Perturbé', 'Jours – (sans valeur)', 'Somme – Tirs de mortiers']), 'deux décomptes côte à côte, dans l\'ordre des réglages');
   const somme = (k) => page.evaluate(k => { const i = resultat.lignes.findIndex(l => l._rs[0].r.Etablissement === k), n = resultat.colonnes.findIndex(c => c.label === 'Somme – Tirs de mortiers'); return document.querySelectorAll('#resultat tbody tr')[i].children[n].textContent; }, k);
   ok(await somme(1) === '6' && await somme(2) === '', `somme sur la dernière version de chaque dossier : ${await somme(1)} (et non 8), vide sans nombre`);
   ok(egal(await jours(1), { 'Fermé': '1', 'Perturbé': '2', '(sans valeur)': '1' }), 'premier décompte inchangé');
-  await page.selectOption('#decomptes [data-i="1"] select[data-champ="mesure"]', 'jours');
+  await page.selectOption('#listeColonnes [data-decompte="1"] select[data-champ="mesure"]', 'jours');
   ok((await entetes()).includes('Jours – 5'), 'colonne de nombres comptée en jours par valeur si on le choisit');
-  await page.selectOption('#decomptes [data-i="1"] select[data-champ="mesure"]', 'somme');
+  await page.selectOption('#listeColonnes [data-decompte="1"] select[data-champ="mesure"]', 'somme');
   await decompte(2, 'Qualification');
   tetes = (await entetes()).filter(t => t.startsWith('Jours – Fermé'));
   ok(egal(tetes, ['Jours – Fermé (Qualification la plus grave du jour)', 'Jours – Fermé (Qualification)']), `même valeur dans deux décomptes : libellés distingués (${tetes.join(' | ')})`);
   await retirer(2);
   ok(await page.evaluate(() => { const c = reprendreConfig({ declinaison: { col: '@plus_grave', valeurs: ['Fermé'] } }); return JSON.stringify(c.decomptes) === '[{"col":"@plus_grave","mesure":"jours","valeurs":["Fermé"]}]' && !('declinaison' in c); }), 'réglage de la 2.63.0-alpha.7 repris comme premier décompte');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnExcel')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnExcel').then(() => page.click('#dlgSansEnreg'))]);
   const ExcelJS = require('exceljs'), wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(await dl.path());
   const f = wb.worksheets[0], tetesXl = f.getRow(1).values, c = tetesXl.indexOf('Jours – Fermé'), cs = tetesXl.indexOf('Somme – Tirs de mortiers');
   const cellules = [2, 3].map(i => f.getRow(i).getCell(c).value);
@@ -147,12 +147,12 @@ function docEssai() {
   ok(/"Jours – Fermé";"Jours – Perturbé";"Jours – \(sans valeur\)";"Somme – Tirs de mortiers"/.test(fs.readFileSync(await csv.path(), 'utf8')), 'CSV : colonnes déclinées présentes');
 
   // 7. sans date du dossier ; changement de table
-  await page.selectOption('#dateCol', '');
+  await page.click('#ongletSource'); await page.selectOption('#dateCol', '');
   const sansDate = (await entetes()).filter(t => /^(Jours|Somme) – /.test(t));
-  ok(egal(sansDate, ['Somme – Tirs de mortiers']) && /date du dossier/.test(await page.textContent('#decomptes [data-i="0"]')), 'sans date du dossier : pas de jours par valeur (signalé), la somme reste');
-  await page.selectOption('#dateCol', 'Date_faits');
+  ok(egal(sansDate, ['Somme – Tirs de mortiers']) && /date d'un signalement/.test(await page.textContent('#listeColonnes [data-decompte="0"]')), 'sans date du dossier : pas de jours par valeur (signalé), la somme reste');
+  await page.selectOption('#dateCol', 'Date_faits'); await page.click('#ongletColonnes');
   ok((await entetes()).includes('Jours – Fermé'), 'date rétablie : déclinaison de nouveau affichée');
-  await page.locator('#decomptes').scrollIntoViewIfNeeded();
+  await page.locator('#listeColonnes').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'sorties/extractions-jours-par-valeur.png', fullPage: true });
   await page.evaluate(() => changerTable('Etablissements')); await page.waitForTimeout(300);
   ok(await page.evaluate(() => config.decomptes.length === 0), 'changement de table : déclinaison effacée');
