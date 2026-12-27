@@ -298,13 +298,19 @@ async function noterUsage(modele) {
 }
 
 // ---------- Dernières extractions (ce navigateur) ----------
+// « 27/12 à 21:20 » : moment d'une extraction, à l'heure de Paris
+function momentCourt(ms) {
+  const p = Outils.dates.parties(ms),
+    deux = (n) => String(n).padStart(2, "0");
+  return `${deux(p.jour)}/${deux(p.mois)} à ${deux(p.heures)}:${deux(p.minutes)}`;
+}
 const lireRecentes = () => Outils.stockage.lireJSON(cleStockage("prisme-extractions-recentes"), []) || [];
 function ajouterRecente(nom) {
   const signature = signatureDe(config, filtres);
   const recentes = lireRecentes().filter((recente) => signatureDe(recente.config, recente.filtres) !== signature);
   recentes.unshift({
     nom,
-    quand: `le ${Outils.dates.dateHeure(Date.now())}`,
+    quand: `le ${momentCourt(Date.now())}`,
     modele: courant,
     ...reglagesActuels(),
   });
@@ -439,7 +445,7 @@ async function telechargerFichier(format, modele) {
   const nom = modele ? nomFichier(modele.nom) : null;
   if (format === "csv") exporterCSV(nom);
   else await exporterExcel(nom);
-  ajouterRecente(modele ? modele.nom : `Extraction du ${Outils.dates.dateHeure(Date.now())}`);
+  ajouterRecente(modele ? modele.nom : `Extraction du ${momentCourt(Date.now())}`);
   await noterUsage(modele);
 }
 async function demanderTelechargement(format) {
