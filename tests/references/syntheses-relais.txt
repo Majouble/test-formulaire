@@ -1,5 +1,5 @@
-WORKFLOW : Grist (webhook) (webhook → PRISME — webhook des synthèses (Header Authorization)) ; Toutes les 5 minutes (scheduleTrigger) ; Essai manuel (manualTrigger) ; Réglages (code) ; Grist : demandes (httpRequest → PRISME — Grist (clé d'API)) ; Choisir (code) ; Grist : en cours (httpRequest → PRISME — Grist (clé d'API)) ; Appels Albert (code) ; Albert (httpRequest → PRISME — Albert API (clé)) ; Réponses (code) ; Grist : résultats (httpRequest → PRISME — Grist (clé d'API)) ; Bilan (code)
-WORKFLOW (liens) : {"Grist (webhook)":[["Réglages"]],"Toutes les 5 minutes":[["Réglages"]],"Essai manuel":[["Réglages"]],"Réglages":[["Grist : demandes"]],"Grist : demandes":[["Choisir"]],"Choisir":[["Grist : en cours"]],"Grist : en cours":[["Appels Albert"]],"Appels Albert":[["Albert"]],"Albert":[["Réponses"]],"Réponses":[["Grist : résultats"]],"Grist : résultats":[["Bilan"]]}
+WORKFLOW : Grist (webhook) (webhook → PRISME — webhook des synthèses (Header Authorization)) ; Toutes les 3 minutes (scheduleTrigger) ; Essai manuel (manualTrigger) ; Réglages (code) ; Grist : demandes (httpRequest → PRISME — Grist (clé d'API)) ; Choisir (code) ; Grist : en cours (httpRequest → PRISME — Grist (clé d'API)) ; Appels Albert (code) ; Albert (httpRequest → PRISME — Albert API (clé)) ; Réponses (code) ; Grist : résultats (httpRequest → PRISME — Grist (clé d'API)) ; Bilan (code)
+WORKFLOW (liens) : {"Grist (webhook)":[["Réglages"]],"Toutes les 3 minutes":[["Réglages"]],"Essai manuel":[["Réglages"]],"Réglages":[["Grist : demandes"]],"Grist : demandes":[["Choisir"]],"Choisir":[["Grist : en cours"]],"Grist : en cours":[["Appels Albert"]],"Appels Albert":[["Albert"]],"Albert":[["Réponses"]],"Réponses":[["Grist : résultats"]],"Grist : résultats":[["Bilan"]]}
 WEBHOOK : {"methode":"POST","chemin":"prisme-syntheses","authentification":"headerAuth","reponse":"onReceived"}
 ALBERT : débit {"batch":{"batchSize":1,"batchInterval":7000}} | erreurs : continueRegularOutput
 OK     aucune clé dans le fichier, réglages à renseigner à l'installation
@@ -23,11 +23,16 @@ OK     demande « En cours » trop ancienne reprise ; second document traité
 OK     429 : reste « En cours », un essai noté
 OK     400 : « Erreur » tout de suite
 OK     pas de réponse : reste « En cours »
-OK     relève 5 minutes après : demandes récentes laissées, pas d'appel
+OK     relève 3 minutes après : demandes récentes laissées, pas d'appel
        essai 2 : 20:En cours/2 21:Erreur/1 | Albert ne répond pas : 500 {"detail":"erreur 500"}
        essai 3 : 20:Erreur/3 21:Erreur/1 | Albert ne répond pas : 429 {"detail":"erreur 429"}
 OK     troisième échec : « Erreur »
 OK     demande en erreur : plus reprise (un agent la redemande)
+       passage en cours ailleurs : 50:En cours 51:Demandée | 52:Proposée
+OK     passage déjà en cours sur un document : ce document est laissé (Albert limite le débit), l'autre est traité
+OK     passage interrompu depuis plus de 15 minutes : ses demandes sont reprises
+       réponses mêlées : 60:Proposée 61:En cours/1 62:Erreur/1 63:Erreur | sans erreur
+OK     réponses mêlées dans un passage : toutes écrites (une écriture par jeu de champs)
 OK     rien à faire : deux lectures, aucune écriture ni appel
 OK     table illisible : arrêt en erreur (« Document « scolaire » : lecture de la table Syntheses_IA impossible (403 {"error":"No view access"}). Table ab… »)
 syntheses-relais : tout est conforme

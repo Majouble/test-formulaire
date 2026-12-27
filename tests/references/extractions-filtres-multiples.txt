@@ -1,16 +1,16 @@
-SANS FILTRE | 4 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) | 2, 1, 3, 4 | combinaison : inactive | Ajoutez un deuxième filtre pour choisir comment ils se combinent.
+SANS FILTRE | 4 établissements sur 4 · 5 signalements | 2, 1, 3, 4 | combinaison : inactive | Ajoutez une deuxième condition pour choisir comment elles se combinent.
 FOCUS GARDÉ : val | valeur : blocage ; intrusion
-F1 | 2 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) | 1, 3 | combinaison : inactive | Ajoutez un deuxième filtre pour choisir comment ils se combinent.
+F1 | 2 établissements sur 4 · 5 signalements | 1, 3 | combinaison : inactive | Ajoutez une deuxième condition pour choisir comment elles se combinent.
 FOCUS GARDÉ (2e filtre) : val
-F1 ET F2 (cascade) | 1 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) | 3 | combinaison : cascade | Établissements qui vérifient tous les filtres.
-F1 OU F2 (autonomes) | 2 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) · dont 1 retenu(s) par plusieurs filtres (comptés une fois) | 1 [F1], 3 [F1, F2] | combinaison : autonome | Établissements qui vérifient au moins un filtre, sans doublon : la colonne « Filtres vérifiés » dit lesquels.
-F1 OU F2 OU F3 (ne contient pas « levée ») | 4 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) · dont 1 retenu(s) par plusieurs filtres (comptés une fois) | 2 [F3], 1 [F1], 3 [F1, F2, F3], 4 [F3] | combinaison : autonome | Établissements qui vérifient au moins un filtre, sans doublon : la colonne « Filtres vérifiés » dit lesquels.
-F1 ET F2 ET F3 | 1 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) | 3 | combinaison : cascade | Établissements qui vérifient tous les filtres.
-F2 retiré (F1 ET ex-F3) | 1 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) | 3 | combinaison : cascade | Établissements qui vérifient tous les filtres.
+F1 ET F2 (cascade) | 1 établissement sur 4 · 5 signalements | 3 | combinaison : cascade | Établissements qui vérifient toutes les conditions.
+F1 OU F2 (autonomes) | 2 établissements sur 4 · 5 signalements | 1 [F1], 3 [F1, F2] | combinaison : autonome | Établissements qui vérifient au moins une condition, sans doublon : la colonne « Filtres vérifiés » dit lesquelles.
+F1 OU F2 OU F3 (ne contient pas « levée ») | 4 établissements sur 4 · 5 signalements | 2 [F3], 1 [F1], 3 [F1, F2, F3], 4 [F3] | combinaison : autonome | Établissements qui vérifient au moins une condition, sans doublon : la colonne « Filtres vérifiés » dit lesquelles.
+F1 ET F2 ET F3 | 1 établissement sur 4 · 5 signalements | 3 | combinaison : cascade | Établissements qui vérifient toutes les conditions.
+F2 retiré (F1 ET ex-F3) | 1 établissement sur 4 · 5 signalements | 3 | combinaison : cascade | Établissements qui vérifient toutes les conditions.
 « est renseigné » : champ valeur caché : true
-F1 ET Description renseignée | 0 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) |  | combinaison : cascade | Établissements qui vérifient tous les filtres.
+F1 ET Description renseignée | 0 établissement sur 4 · 5 signalements |  | combinaison : cascade | Établissements qui vérifient toutes les conditions.
 EXCEL : dernière colonne Filtres vérifiés | 1 → F1 ; 3 → F1
-PARAMÈTRES : Filtres de colonnes = autonomes : au moins un filtre (OU) | Filtre F1 = « Description » contient « blocage ; intrusion », au moins une fois | Filtre F2 = « Description » n'est pas vide, jamais
+PARAMÈTRES : Filtres de colonnes = au moins une condition (OU) | Filtre F1 = « Description » contient « blocage ; intrusion », au moins une fois | Filtre F2 = « Description » n'est pas vide, jamais
 ENREGISTRÉ : {"c":"autonome","f":[{"col":"Description","op":"contains","val":"blocage ; intrusion","portee":"une","mesure":"jours","colMesure":"","cmp":"ge","seuil":"","versions":"toutes"},{"col":"Description","op":"nempty","val":"levée","portee":"jamais","mesure":"jours","colMesure":"","cmp":"ge","seuil":"","versions":"toutes"}]}
 ANCIEN FILTRE REPRIS : Description contains « fermeture » une
-ANCIEN FILTRE | 1 établissement(s) retenu(s) sur 4 · 5 ligne(s) source(s) | 2 | combinaison : inactive | Ajoutez un deuxième filtre pour choisir comment ils se combinent.
+ANCIEN FILTRE | 1 établissement sur 4 · 5 signalements | 2 | combinaison : inactive | Ajoutez une deuxième condition pour choisir comment elles se combinent.

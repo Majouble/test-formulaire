@@ -6,23 +6,24 @@
     <!-- Widget « Extractions » du socle v2 (2.44) : une ligne par établissement, filtres, export Excel ; page créée depuis l'administration (onglet Tableau de bord). -->
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
-    <script src="../commun/outils.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/donnees.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/theme.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/marque.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/menu-deroulant.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/socle.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/filtres-colonnes.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/demandes.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/metier/etablissements.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/metier/planning.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/metier/validation.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/metier/veille.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/metier/syntheses.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/metier/campagnes.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/metier/tableaux-de-bord.js?v=2.63.0-alpha.12"></script>
-    <script src="../commun/metier/point-de-situation.js?v=2.63.0-alpha.12"></script>
-    <link rel="stylesheet" href="extractions.css?v=2.63.0-alpha.12" />
+    <script src="../commun/outils.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/donnees.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/theme.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/marque.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/menu-deroulant.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/socle.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/filtres-colonnes.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/demandes.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/metier/etablissements.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/metier/planning.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/metier/validation.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/metier/veille.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/metier/syntheses.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/metier/extractions.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/metier/campagnes.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/metier/tableaux-de-bord.js?v=2.64.0-alpha.1"></script>
+    <script src="../commun/metier/point-de-situation.js?v=2.64.0-alpha.1"></script>
+    <link rel="stylesheet" href="extractions.css?v=2.64.0-alpha.1" />
   </head>
   <body>
     <header>
@@ -30,61 +31,96 @@
       <span class="version" id="version"></span>
       <span class="spacer"></span>
       <div class="modeles">
-        <select id="modele" title="Modèles d'extraction enregistrés">
-          <option value="">— Modèle d'extraction —</option>
-        </select>
-        <button id="btnSupprModele" title="Supprimer le modèle sélectionné">Supprimer</button>
-        <input type="text" id="nomModele" placeholder="Nom du nouveau modèle" />
-        <button id="btnEnregModele">Enregistrer</button>
+        <span class="etiquette-modele">Extraction</span>
+        <div class="menu-modeles">
+          <button type="button" id="btnModeles" aria-haspopup="true" aria-expanded="false">
+            <span id="nomExtraction">Nouvelle extraction</span> <span aria-hidden="true">▾</span>
+          </button>
+          <div id="menuModeles" class="menu" hidden></div>
+        </div>
+        <span id="modifiee" class="pastille-modifiee" hidden>modifiée</span>
+        <button type="button" id="btnEnregModele" class="principal">Enregistrer</button>
+        <button type="button" id="btnEnregSous">Enregistrer sous…</button>
       </div>
     </header>
-    <main>
-      <div id="message" class="message"></div>
+    <div class="page">
+      <aside class="volet">
+        <div class="onglets" role="tablist" aria-label="Réglages de l'extraction">
+          <button type="button" role="tab" id="ongletEtab" aria-controls="panneauEtab" aria-selected="true">
+            Établissements<small>qui garder</small>
+          </button>
+          <button type="button" role="tab" id="ongletColonnes" aria-controls="panneauColonnes" aria-selected="false">
+            Colonnes<small>l'ordre de l'Excel</small>
+          </button>
+          <button type="button" role="tab" id="ongletSource" aria-controls="panneauSource" aria-selected="false">
+            Source<small>réglée d'office</small>
+          </button>
+        </div>
 
-      <details id="detailsReglages">
-        <summary>Réglages de la source et du regroupement</summary>
-        <div class="panel">
-          <div>
-            <label class="titre" for="table">Table des réponses</label>
-            <select id="table"></select>
-            <div class="aide">Ex. table MEN ou MESRE.</div>
-          </div>
-          <div>
-            <label class="titre" for="cleCol">Regrouper par</label>
-            <select id="cleCol"></select>
-            <div class="aide">Une ligne par valeur de cette colonne (UAI, ou identifiant de site pour l'ESR).</div>
-          </div>
-          <div>
-            <label class="titre" for="dateCol">Date du dossier</label>
-            <select id="dateCol"></select>
-            <div class="aide">Sert à compter les jours (un dossier par jour).</div>
-          </div>
-          <div>
-            <label class="titre" for="qualCol">Qualification</label>
-            <select id="qualCol"></select>
-          </div>
-          <div>
-            <label class="titre" for="exclure">Ne pas compter les jours entièrement en</label>
-            <select id="exclure"></select>
-            <div class="aide">Un jour ne compte pas si toutes ses versions portent cette qualification.</div>
-          </div>
-          <div>
-            <label class="titre" for="gravite">Ordre de gravité (du moins au plus grave)</label>
-            <textarea id="gravite" placeholder="Une qualification par ligne"></textarea>
-            <div class="aide">Prérempli avec l'ordre des choix de la colonne.</div>
-          </div>
-          <div>
-            <label class="titre">Colonnes d'identification reprises</label>
-            <div class="cases" id="idCols"></div>
-            <div class="aide">Dernière valeur non vide (nom, commune, académie…).</div>
-          </div>
-          <div>
-            <label class="titre">Colonnes fusionnées</label>
-            <div class="cases" id="fusCols"></div>
-            <div class="aide">
-              Valeurs des versions de l'établissement, dans l'ordre chronologique (valeurs vides ignorées).
+        <section class="panneau" id="panneauEtab" role="tabpanel" aria-labelledby="ongletEtab">
+          <p class="intro">
+            Quels établissements garder ? Chaque réglage réduit la liste ; le résumé au-dessus du tableau dit ce qui est
+            appliqué.
+          </p>
+          <div class="bloc">
+            <h2>Période des signalements</h2>
+            <div class="ligne">
+              <label>du <input type="date" id="du" /></label>
+              <label>au <input type="date" id="au" /></label>
             </div>
-            <label for="fusion">Valeurs répétées</label>
+            <div class="raccourcis">
+              <button type="button" class="puce" data-periode="jour">Aujourd'hui</button>
+              <button type="button" class="puce" data-periode="7">7 derniers jours</button>
+              <button type="button" class="puce" data-periode="tout">Toute la période</button>
+            </div>
+          </div>
+          <div class="bloc">
+            <h2>Qualification</h2>
+            <div class="puces" id="qualPuces"></div>
+            <label class="sous-titre" for="qualMode">Garder l'établissement si cette qualification apparaît</label>
+            <select id="qualMode">
+              <option value="une">au moins un jour de la période</option>
+              <option value="max">comme qualification la plus grave</option>
+              <option value="derniere">comme dernière qualification connue</option>
+            </select>
+          </div>
+          <div class="bloc">
+            <h2>Nombre de jours touchés</h2>
+            <div class="ligne">
+              <label>au moins <input type="number" min="0" id="joursMin" /></label>
+              <label>au plus <input type="number" min="0" id="joursMax" placeholder="—" /></label>
+            </div>
+            <div class="aide" id="aideJours"></div>
+          </div>
+          <div class="bloc filtres-col">
+            <h2>Autres conditions</h2>
+            <div id="filtresCol"></div>
+            <button type="button" class="lien" id="ajoutFiltreCol">+ Ajouter une condition</button>
+            <label class="sous-titre" for="combinaison">Les conditions se combinent</label>
+            <select id="combinaison"></select>
+            <input
+              type="text"
+              id="formule"
+              placeholder="ex. 1 ET (2 OU 3)"
+              aria-label="Formule de combinaison des conditions"
+              hidden
+            />
+            <span class="aide" id="aideCombinaison"></span>
+          </div>
+        </section>
+
+        <section class="panneau" id="panneauColonnes" role="tabpanel" aria-labelledby="ongletColonnes" hidden>
+          <p class="intro">
+            Les colonnes de l'Excel, dans l'ordre. Les flèches les déplacent ; la croix retire une colonne.
+          </p>
+          <ol id="listeColonnes" class="liste-colonnes"></ol>
+          <div class="ajout-colonne">
+            <button type="button" id="ajoutColonne" class="ajout" aria-expanded="false">+ Ajouter une colonne</button>
+            <div id="choixAjout" class="choix-ajout" hidden></div>
+          </div>
+          <div class="bloc" id="reglagesFusion" hidden>
+            <h2>Colonnes « signalements réunis »</h2>
+            <label class="sous-titre" for="fusion">Valeurs répétées</label>
             <select id="fusion">
               <option value="distinct">Une seule fois (à sa première date)</option>
               <option value="changements">À chaque changement (A, B, A)</option>
@@ -93,93 +129,91 @@
             <div class="aide" id="fusionAide"></div>
             <label><input type="checkbox" id="prefixeDate" /> Préfixer chaque valeur par sa date</label>
           </div>
-          <div>
-            <label class="titre">Colonnes calculées</label>
-            <div class="cases" id="calcCols"></div>
+        </section>
+
+        <section class="panneau" id="panneauSource" role="tabpanel" aria-labelledby="ongletSource" hidden>
+          <p class="intro encadre">
+            Réglée d'office pour les tables de PRISME. À ne changer que pour une autre table, ou pour regrouper
+            autrement (le site plutôt que l'établissement).
+          </p>
+          <div class="bloc">
+            <label class="sous-titre" for="table">Table des signalements</label>
+            <select id="table"></select>
           </div>
-          <div>
-            <span class="titre">Décomptes par colonne</span>
-            <div class="aide">
-              Jours par valeur d'une colonne (ex. qualification la plus grave du jour), ou somme d'une colonne de
-              nombres.
+          <div class="bloc">
+            <label class="sous-titre" for="cleCol">Une ligne par</label>
+            <select id="cleCol"></select>
+            <div class="aide">UAI, ou identifiant de site pour l'ESR.</div>
+          </div>
+          <div class="bloc">
+            <label class="sous-titre" for="dateCol">Date d'un signalement</label>
+            <select id="dateCol"></select>
+            <div class="aide">Sert à compter les jours (un dossier par jour).</div>
+          </div>
+          <div class="bloc">
+            <label class="sous-titre" for="qualCol">Qualification</label>
+            <select id="qualCol"></select>
+          </div>
+          <div class="bloc">
+            <label class="sous-titre" for="exclure">Ne pas compter les jours entièrement en</label>
+            <select id="exclure"></select>
+            <div class="aide">Un jour ne compte pas si toutes ses versions portent cette qualification.</div>
+          </div>
+          <div class="bloc">
+            <label class="sous-titre" for="gravite">Ordre de gravité (du moins au plus grave)</label>
+            <textarea id="gravite" placeholder="Une qualification par ligne"></textarea>
+            <div class="aide">Prérempli avec l'ordre des choix de la colonne.</div>
+          </div>
+        </section>
+      </aside>
+
+      <main>
+        <div id="message" class="message" role="status"></div>
+        <div class="barre">
+          <p class="compte" id="compte">Chargement…</p>
+          <div class="actions">
+            <button type="button" id="btnRafraichir" title="Relire les signalements dans Grist">Rafraîchir</button>
+            <div class="menu-actions" id="menuActions" hidden>
+              <button type="button" id="btnActions" aria-haspopup="true" aria-expanded="false">
+                Actions sur la sélection ▾
+              </button>
+              <div class="menu" id="listeActions" hidden>
+                <button
+                  type="button"
+                  id="btnDemande"
+                  hidden
+                  title="Demander aux partenaires (DSDEN, rectorats…) de compléter les fiches des établissements retenus"
+                >
+                  Demander des compléments…
+                </button>
+              </div>
             </div>
-            <div id="decomptes"></div>
-            <button type="button" class="lien" id="ajoutDecompte">+ Ajouter un décompte</button>
+            <button type="button" id="btnCSV">CSV</button>
+            <button type="button" id="btnExcel" class="principal">Télécharger Excel</button>
           </div>
         </div>
-      </details>
-
-      <div class="filtres">
-        <div class="bloc">
-          <span class="titre"><b>Période</b></span>
-          <div class="ligne">du <input type="date" id="du" /> au <input type="date" id="au" /></div>
-        </div>
-        <div class="bloc">
-          <span class="titre"><b>Jours de mobilisation</b></span>
-          <div class="ligne">
-            min <input type="number" min="0" id="joursMin" /> max <input type="number" min="0" id="joursMax" />
+        <div class="etiquettes" id="etiquettes"></div>
+        <div class="bande-albert" id="bandeAlbert" hidden>
+          <strong>Synthèses Albert</strong>
+          <div class="avancement">
+            <div class="jauge" aria-hidden="true"><span id="jaugeFaites"></span><span id="jaugeEnCours"></span></div>
+            <span id="etatAlbert"></span>
           </div>
+          <button type="button" id="btnSyntheses" hidden>Rédiger les synthèses…</button>
+          <button type="button" class="lien" id="btnRelire" hidden>Relire</button>
         </div>
-        <div class="bloc">
-          <span class="titre"
-            ><b>Qualification</b>
-            <select id="qualMode" style="width: auto">
-              <option value="une">au moins une fois</option>
-              <option value="max">la plus grave</option>
-              <option value="derniere">la dernière</option>
-            </select>
-          </span>
-          <div class="puces" id="qualPuces"></div>
-        </div>
-        <div class="bloc filtres-col">
-          <span class="titre"
-            ><b>Valeurs dans les colonnes</b>
-            <select id="combinaison" style="width: auto" title="Comment se combinent les filtres de colonnes"></select>
-            <input
-              type="text"
-              id="formule"
-              placeholder="ex. 1 ET (2 OU 3)"
-              aria-label="Formule de combinaison des filtres"
-              hidden
-            />
-          </span>
-          <div id="filtresCol"></div>
-          <button type="button" class="lien" id="ajoutFiltreCol">+ Ajouter un filtre de colonne</button>
-          <span class="aide" id="aideCombinaison"></span>
-        </div>
-        <div class="bloc">
-          <button id="btnReinit" title="Effacer les filtres">Effacer les filtres</button>
-        </div>
-      </div>
+        <div class="tableau"><table id="resultat"></table></div>
+        <p class="aide" id="piedTableau"></p>
+      </main>
+    </div>
 
-      <div class="barre">
-        <span class="compte" id="compte">Chargement…</span>
-        <span class="spacer" style="flex: 1"></span>
-        <button id="btnRafraichir">Rafraîchir les données</button>
-        <button
-          id="btnDemande"
-          hidden
-          title="Demander aux partenaires (DSDEN, rectorats…) de compléter les fiches des établissements retenus"
-        >
-          Demander des compléments…
-        </button>
-        <button
-          id="btnSyntheses"
-          hidden
-          title="Faire rédiger par Albert une synthèse des signalements de chaque établissement retenu"
-        >
-          Synthèses Albert…
-        </button>
-        <button id="btnExcel" class="principal">Télécharger Excel</button>
-      </div>
-
-      <div class="tableau"><table id="resultat"></table></div>
-    </main>
-
+    <dialog id="dlgModele" class="dlg-synthese" aria-labelledby="dlgModeleTitre"></dialog>
     <dialog id="dlgSyntheses" class="dlg-synthese" aria-label="Synthèses par Albert"></dialog>
     <dialog id="dlgSynthese" class="dlg-synthese" aria-label="Synthèse d'un établissement"></dialog>
 
-    <script src="extractions.js?v=2.63.0-alpha.12"></script>
-    <script src="syntheses.js?v=2.63.0-alpha.12"></script>
+    <script src="extractions.js?v=2.64.0-alpha.1"></script>
+    <script src="syntheses.js?v=2.64.0-alpha.1"></script>
+    <script src="colonnes.js?v=2.64.0-alpha.1"></script>
+    <script src="modeles.js?v=2.64.0-alpha.1"></script>
   </body>
 </html>

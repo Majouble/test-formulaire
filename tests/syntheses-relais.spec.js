@@ -1,5 +1,5 @@
 // Relais des synthèses par Albert (v2/syntheses/relais-albert-n8n.json), rejoué par executeur-n8n.js sans navigateur :
-// réveil par le webhook de Grist (son contenu est ignoré : les demandes sont relues dans Grist), relève toutes les 5 minutes,
+// réveil par le webhook de Grist (son contenu est ignoré : les demandes sont relues dans Grist), relève toutes les 3 minutes, un seul passage à la fois par document,
 // demandes « Demandée » et « En cours » trop anciennes, plusieurs documents, consigne et matière de la demande seules
 // envoyées à Albert, réponse nettoyée (<think>, titre, guillemets), proposition écrite ; panne ou débit dépassé (pas de
 // réponse, 429, 5xx) : nouvel essai après 15 minutes, « Erreur » au troisième ; autre refus (400) : « Erreur » tout de suite ;
@@ -44,6 +44,9 @@ async function lancer({ documents, albert, depart = "Grist (webhook)", lireGrist
       const lignes = documents[doc].filter((l) => !filtre.Statut || filtre.Statut.includes(l.fields.Statut));
       return { statusCode: 200, statusMessage: "OK", headers: {}, body: { records: JSON.parse(JSON.stringify(lignes)) } };
     }
+    // comme Grist : un PATCH dont les lignes n'ont pas toutes les mêmes champs est refusé
+    const champs = new Set(corps.records.map((r) => Object.keys(r.fields).sort().join(",")));
+    if (champs.size > 1) return { statusCode: 400, statusMessage: "Bad Request", headers: {}, body: { error: "PATCH requires all records to have same fields" } };
     for (const r of corps.records) Object.assign(documents[doc].find((l) => l.id === r.id).fields, r.fields);
     return { statusCode: 200, statusMessage: "OK", headers: {}, body: null };
   };
@@ -85,7 +88,7 @@ const reponseAlbert = (texte, extra = {}) => ({ statusCode: 200, statusMessage: 
       demande(1),
       demande(2, { Matiere: "  " }),
       demande(3, { Statut: "Proposée", Synthese: "déjà là" }),
-      demande(4, { Statut: "En cours", Envoyee_le: maintenant() - 60 }),
+      demande(4, { Statut: "En cours", Envoyee_le: maintenant() - 60, Erreur: "Albert ne répond pas : 429" }),
       demande(5, { Statut: "En cours", Envoyee_le: vieux, Essais: 1 }),
       demande(6, { Statut: "Validée" }),
     ],
@@ -134,17 +137,35 @@ const reponseAlbert = (texte, extra = {}) => ({ statusCode: 200, statusMessage: 
   ok(d2.docScolaire[0].fields.Statut === "En cours" && d2.docScolaire[0].fields.Essais === 1 && /429/.test(d2.docScolaire[0].fields.Erreur), "429 : reste « En cours », un essai noté");
   ok(d2.docScolaire[1].fields.Statut === "Erreur" && /400/.test(d2.docScolaire[1].fields.Erreur), "400 : « Erreur » tout de suite");
   ok(d2.docESR[0].fields.Statut === "En cours" && /ETIMEDOUT/.test(d2.docESR[0].fields.Erreur), "pas de réponse : reste « En cours »");
-  r = await lancer({ documents: d2, albert: albertEnPanne, depart: "Toutes les 5 minutes" });
-  ok(!r.appels.some((a) => a.noeud === "Albert"), "relève 5 minutes après : demandes récentes laissées, pas d'appel");
+  r = await lancer({ documents: d2, albert: albertEnPanne, depart: "Toutes les 3 minutes" });
+  ok(!r.appels.some((a) => a.noeud === "Albert"), "relève 3 minutes après : demandes récentes laissées, pas d'appel");
   for (const k of [2, 3]) {
     d2.docScolaire[0].fields.Envoyee_le = vieux;
-    r = await lancer({ documents: d2, albert: albertEnPanne, depart: "Toutes les 5 minutes" });
+    r = await lancer({ documents: d2, albert: albertEnPanne, depart: "Toutes les 3 minutes" });
     console.log(`       essai ${k} :`, etat(d2.docScolaire), "|", d2.docScolaire[0].fields.Erreur);
   }
   ok(d2.docScolaire[0].fields.Statut === "Erreur" && d2.docScolaire[0].fields.Essais === 3, "troisième échec : « Erreur »");
   d2.docScolaire[0].fields.Envoyee_le = vieux;
-  r = await lancer({ documents: d2, albert: albertEnPanne, depart: "Toutes les 5 minutes" });
+  r = await lancer({ documents: d2, albert: albertEnPanne, depart: "Toutes les 3 minutes" });
   ok(!r.appels.some((a) => a.noeud === "Albert"), "demande en erreur : plus reprise (un agent la redemande)");
+
+  // 3 bis. un seul passage à la fois : demande « En cours » sans erreur et récente = un autre passage la traite
+  const d3 = { docScolaire: [demande(50, { Statut: "En cours", Envoyee_le: maintenant() - 30 }), demande(51)], docESR: [demande(52)] };
+  r = await lancer({ documents: d3, albert: () => reponseAlbert("Synthèse.") });
+  console.log("       passage en cours ailleurs :", etat(d3.docScolaire), "|", etat(d3.docESR));
+  ok(d3.docScolaire[1].fields.Statut === "Demandée" && d3.docESR[0].fields.Statut === "Proposée",
+    "passage déjà en cours sur un document : ce document est laissé (Albert limite le débit), l'autre est traité");
+  d3.docScolaire[0].fields.Envoyee_le = vieux;
+  r = await lancer({ documents: d3, albert: () => reponseAlbert("Synthèse.") });
+  ok(d3.docScolaire[0].fields.Statut === "Proposée" && d3.docScolaire[1].fields.Statut === "Proposée", "passage interrompu depuis plus de 15 minutes : ses demandes sont reprises");
+
+  // 3 ter. réponses mêlées dans un même passage (proposition, refus passager, refus définitif, matière vide) : chaque
+  // écriture n'a que des lignes aux mêmes champs (Grist refuse les autres)
+  const d4 = { docScolaire: [demande(60), demande(61), demande(62), demande(63, { Matiere: "" })], docESR: [] };
+  const mele = { "Signalements 60": reponseAlbert("Synthèse."), "Signalements 61": code(429), "Signalements 62": code(400) };
+  r = await lancer({ documents: d4, albert: (c) => mele[c.messages[1].content] });
+  console.log("       réponses mêlées :", etat(d4.docScolaire), "|", r.echec || "sans erreur");
+  ok(!r.echec && etat(d4.docScolaire) === "60:Proposée 61:En cours/1 62:Erreur/1 63:Erreur", "réponses mêlées dans un passage : toutes écrites (une écriture par jeu de champs)");
 
   // 4. rien à faire ; table illisible
   r = await lancer({ documents: { docScolaire: [demande(40, { Statut: "Validée" })], docESR: [] }, albert: () => reponseAlbert("x") });

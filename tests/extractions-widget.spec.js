@@ -39,12 +39,15 @@ function docExtr() {
   console.log('RÉSULTAT :', await page.textContent('#compte'), '\n  ' + (await page.$$eval('#resultat tr', l => l.map(tr => [...tr.children].map(c => c.textContent.trim()).join(' ¦ ')))).join('\n  '));
   await page.fill('#joursMin', '2'); await page.waitForTimeout(200);
   console.log('2 JOURS OU PLUS :', await page.textContent('#compte'));
-  await page.fill('#nomModele', 'Mobilisés deux jours'); await page.click('#btnEnregModele'); await page.waitForTimeout(800);
+  await page.click('#btnEnregModele'); await page.fill('#nomModele', 'Mobilisés deux jours'); await page.click('#dlgEnreg'); await page.waitForTimeout(800);
   console.log('MODÈLE :', await page.textContent('#message'), '| Config :', await page.evaluate(() => { const C = window.__DOC__.__data.Config, i = C.Cle.indexOf('extractions'); return i < 0 ? 'absent' : JSON.parse(C.Valeur[i]).modeles.map(m => m.nom).join(', '); }),
-    '| liste :', await page.$$eval('#modele option', l => l.map(o => o.textContent).join(' / ')));
+    '| en-tête :', await page.textContent('#nomExtraction'), '| modifiée :', await page.isVisible('#modifiee'));
+  await page.click('#btnModeles');
+  console.log('MENU :', (await page.$$eval('#menuModeles .titre-menu, #menuModeles .entree b, #menuModeles .vide', l => l.map(e => e.textContent.trim()))).join(' / '));
+  await page.click('#btnModeles');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnExcel')]);
   const ExcelJS = require('exceljs'), wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(await dl.path());
-  console.log('EXCEL :', dl.suggestedFilename(), '|', wb.worksheets.map(w => `${w.name} (${w.rowCount} lignes)`).join(', '), '|', JSON.stringify(wb.getWorksheet('Extraction').getRow(2).values.slice(1, 8)));
+  console.log('EXCEL :', dl.suggestedFilename().replace(/\d{2}-\d{2}-\d{4}/, '<JJ-MM-AAAA>'), '|', wb.worksheets.map(w => `${w.name} (${w.rowCount} lignes)`).join(', '), '|', JSON.stringify(wb.getWorksheet('Extraction').getRow(2).values.slice(1, 8)));
   await page.screenshot({ path: __C.sorties + '/extractions-113.png' });
   await browser.close();
 })();

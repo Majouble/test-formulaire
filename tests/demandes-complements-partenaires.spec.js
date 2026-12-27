@@ -46,7 +46,7 @@ const demandes = d => { const C = d.__data.Config, i = C.Cle.indexOf('demandes')
   await page.click('#qualPuces .puce:has-text("Perturbé")'); await page.waitForTimeout(300);
   await page.click('#qualPuces .puce:has-text("Fermé")'); await page.waitForTimeout(300);   // « Perturbé » seul : Camus, Éluard, Jules Ferry
   console.log('EXTRACTION :', (await page.textContent('#compte')).trim(), '| bouton', await page.$eval('#btnDemande', b => b.hidden ? 'caché' : 'visible'));
-  await page.click('#btnDemande'); await page.waitForTimeout(800);
+  await page.click('#btnActions'); await page.click('#btnDemande'); await page.waitForTimeout(800);
   console.log('FENÊTRE :\n  ' + (await texte(page, '#dm-dialog')).split('\n').join('\n  '));
   await page.fill('#dm-nom', 'Internats et référents'); await page.check('#dm-reserves');
   await page.fill('#dm-consigne', 'Merci de compléter avant la réunion de vendredi.'); await page.fill('#dm-echeance', '2026-11-27');

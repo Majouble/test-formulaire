@@ -158,6 +158,9 @@ Menaces de mort visant la principale sur Instagram, plainte (9/12).
 
 Réponds uniquement par la description synthétique.`;
 
+  /* demandes au plus par envoi : un clic suffit pour une extraction ordinaire (2.64 : 50 auparavant, il fallait
+     recliquer) ; garde-fou contre un envoi démesuré, le compte Albert ayant un quota de requêtes par jour */
+  const PLAFOND_PAR_DEFAUT = 500;
   function reglagesSyntheses(config) {
     const reglages = (config && config.valeurs && config.valeurs.syntheses) || {};
     const plafond = Number(reglages.plafond);
@@ -165,7 +168,7 @@ Réponds uniquement par la description synthétique.`;
       consigne:
         typeof reglages.consigne === "string" && reglages.consigne.trim() ? reglages.consigne : CONSIGNE_SYNTHESE,
       consignePropre: typeof reglages.consigne === "string" && !!reglages.consigne.trim(),
-      plafond: Number.isInteger(plafond) && plafond > 0 ? plafond : 50,
+      plafond: Number.isInteger(plafond) && plafond > 0 ? plafond : PLAFOND_PAR_DEFAUT,
     };
   }
 

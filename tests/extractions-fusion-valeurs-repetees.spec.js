@@ -67,7 +67,7 @@ function doc2() {
   ok(await page.evaluate(() => { const m = { nom: 't', config: JSON.parse(JSON.stringify(config)) }; return m.config.fusion === 'changements'; }), 'réglage repris dans la configuration des modèles');
 
   await page.evaluate(() => { document.querySelector('details') && (document.querySelector('details').open = true); });
-  const el = await page.$('#fusion'); if (el) { await el.scrollIntoViewIfNeeded(); }
+  await page.click('#ongletColonnes'); const el = await page.$('#fusion'); if (el && await el.isVisible()) { await el.scrollIntoViewIfNeeded(); }
   fs.mkdirSync('sorties', { recursive: true });
   await page.screenshot({ path: 'sorties/run147.png' });
   await browser.close();

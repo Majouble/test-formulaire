@@ -12,7 +12,8 @@
    Utilise (window.Socle) : actionConfig, associerColonnes, auteurAMettreAJour, cibleRef, COLONNES_ATTENDUES,
      COLONNES_ETABLISSEMENT, DEFAUTS_GENERAL, espaces, formuleAuteur, formuleDerniereVersion, general, json,
      lireConfig, TABLE_ADMIN, TABLE_CELLULE, TABLE_CONFIG, COLONNES_CRENEAUX, colonnesAffectations,
-     colonnesEmargements, COLONNES_VIGILANCES, COLONNES_VIGILANCES_JOURNAL, COLONNES_SYNTHESES, colonnesAgents,
+     colonnesEmargements, COLONNES_VIGILANCES, COLONNES_VIGILANCES_JOURNAL, COLONNES_SYNTHESES, COLONNES_MODELES_EXTRACTION,
+     colonnesAgents,
      colonnesActions, lireMeta.
    Utilise aussi : Donnees (lecture et écriture du document).
    ===================================================================== */
@@ -42,6 +43,7 @@
     COLONNES_VIGILANCES,
     COLONNES_VIGILANCES_JOURNAL,
     COLONNES_SYNTHESES,
+    COLONNES_MODELES_EXTRACTION,
     colonnesAgents,
     colonnesActions,
     lireMeta,
@@ -304,6 +306,12 @@
       reglagesGeneraux.syntheses,
       COLONNES_SYNTHESES,
       "Synthèses des signalements par Albert : demandes du widget Extractions, propositions écrites par le relais n8n, relecture des agents.",
+    );
+    ajouterTableTechnique(
+      plan,
+      reglagesGeneraux.extractions_modeles,
+      COLONNES_MODELES_EXTRACTION,
+      "Modèles d'extraction : réglages du widget Extractions enregistrés sous un nom, partagés par l'équipe.",
     );
     // Formules de la table Agents : après Affectations, qu'elles lisent
     const tableAgents = meta[reglagesGeneraux.agents];

@@ -62,8 +62,8 @@
     ["derniere", "dernière version de chaque dossier"],
   ];
   const COMBINAISONS = [
-    ["cascade", "en cascade : tous les filtres (ET)"],
-    ["autonome", "autonomes : au moins un filtre (OU)"],
+    ["cascade", "toutes les conditions (ET)"],
+    ["autonome", "au moins une condition (OU)"],
     ["formule", "combinaison personnalisée…"],
   ];
   const SANS_VALEUR = new Set(["empty", "nempty", "true", "false"]);

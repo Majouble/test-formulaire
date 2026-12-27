@@ -1,4 +1,4 @@
-ÉTAPE : Créer la table Syntheses_IASynthèses des signalements par Albert : demandes du widget Extractions, propositions écrites par le relais n8n, relecture des agents. Ajouter Agents.Champs_acce
+ÉTAPE : Créer la table Syntheses_IASynthèses des signalements par Albert : demandes du widget Extractions, propositions écrites par le relais n8n, relecture des agents. Créer la table Extractions
 OK     table des synthèses proposée par l'installation
 COLONNES : Table_source, Cle, Libelle, Debut, Fin, Statut, Synthese, Proposition, Matiere, Consigne, Empreinte, Modele, Demandee_par, Demandee_le, Envoyee_le, Traitee_le, Essais, Erreur, Relue_par, Relue_le, A_traiter
 OK     table créée avec ses colonnes (sans A, B, C)

@@ -14,7 +14,7 @@ OK     choix multiples : chaque élément compte, le jour en RAS n'est pas décl
        texte calculé : {"Yvelines":"4","(sans valeur)":""} (total 4)
 OK     colonne texte : acceptée comme les autres
 OK     texte libre : 30 colonnes, les valeurs les plus fréquentes d'abord
-       2 établissement(s) retenu(s) sur 2 · 48 ligne(s) source(s) · jours par valeur : 30 valeurs les plus fréquentes par décompte, 11 autre(s) sans colonne (à cocher dans les réglages)
+       Décomptes : 30 valeurs les plus fréquentes par décompte ; 11 autre(s) sans colonne (à cocher dans l'onglet Colonnes).
 OK     valeurs sans colonne annoncées
 OK     valeur cochée : sa seule colonne
 OK     qualification : une seule colonne si une seule valeur cochée
@@ -22,6 +22,7 @@ OK     le décompte suit la période
 OK     tri numérique sur une colonne déclinée
 OK     réglage enregistré avec la page
 OK     déclinaison retirée
+OK     modèle modifié : mention « modifiée »
 OK     modèle appliqué : déclinaison et valeurs cochées reprises
 OK     colonne de nombres : somme proposée d'office
        Jours – Fermé | Jours – Perturbé | Jours – (sans valeur) | Somme – Tirs de mortiers

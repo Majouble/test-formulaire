@@ -35,6 +35,9 @@
 * {
   box-sizing: border-box;
 }
+[hidden] {
+  display: none !important;
+}
 body {
   margin: 0;
   font:
@@ -47,10 +50,12 @@ body {
   color: #161616;
   background: #fff;
 }
+/* ---------- En-tête : extraction en cours (modèle) ---------- */
 header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 8px 12px;
   border-bottom: 2px solid var(--bleu);
 }
@@ -66,43 +71,196 @@ header .version {
 header .spacer {
   flex: 1;
 }
-main {
-  padding: 10px 12px;
+.modeles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
 }
-details {
+.etiquette-modele {
+  color: var(--gris);
+}
+#btnModeles {
+  font-weight: 600;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pastille-modifiee {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: #feecc2;
+  color: #3a2400;
+}
+.menu-modeles,
+.menu-actions {
+  position: relative;
+}
+.menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  width: min(420px, 92vw);
+  max-height: 70vh;
+  overflow: auto;
+  background: #fff;
   border: 1px solid var(--bord);
-  border-radius: 6px;
-  margin-bottom: 10px;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+}
+:root[data-theme="dark"] .menu {
+  background: #1e1e1e;
+}
+.menu[hidden] {
+  display: none;
+}
+.menu .titre-menu {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gris);
+  padding: 8px 8px 2px;
+}
+.menu .titre-menu + .vide {
+  padding: 2px 8px 6px;
+  color: var(--gris);
+  font-size: 12px;
+}
+.menu button.entree {
+  border: 0;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: inherit;
+  background: none;
+}
+.menu button.entree:hover,
+.menu button.entree.courant {
+  background: var(--bleu-clair);
+}
+.menu button.entree b {
+  color: var(--bleu);
+  font-weight: 600;
+}
+.menu button.entree small {
+  color: var(--gris);
+}
+.menu .pied-menu {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  border-top: 1px solid var(--bord);
+  margin-top: 4px;
+  padding: 6px 8px 2px;
+}
+/* ---------- Mise en page : volet de réglages + résultat ---------- */
+.page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+.volet {
+  flex: 1 1 300px;
+  max-width: 380px;
+  border-right: 1px solid var(--bord);
   background: var(--fond);
 }
-details > summary {
-  cursor: pointer;
-  padding: 7px 10px;
-  font-weight: 600;
+main {
+  flex: 999 1 520px;
+  min-width: 0;
+  padding: 10px 14px;
 }
-details[open] > summary {
+.onglets {
+  display: flex;
+  background: #fff;
   border-bottom: 1px solid var(--bord);
 }
-.panel {
-  padding: 10px;
-  display: grid;
-  gap: 10px 16px;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+:root[data-theme="dark"] .onglets {
+  background: #161616;
 }
-.panel .large {
-  grid-column: 1 / -1;
-}
-label.titre,
-.panel span.titre {
-  display: block;
+.onglets button {
+  flex: 1 1 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: inherit;
   font-weight: 600;
+  padding: 7px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.onglets button small {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--gris);
+}
+.onglets button[aria-selected="true"] {
+  color: var(--bleu);
+  border-bottom-color: var(--bleu);
+}
+.panneau {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.panneau[hidden] {
+  display: none;
+}
+.panneau .intro {
+  margin: 0;
+  color: var(--gris);
   font-size: 12px;
-  margin-bottom: 3px;
+}
+.panneau .intro.encadre {
+  background: var(--bleu-clair);
+  color: inherit;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.panneau h2 {
+  margin: 0;
+  font-size: 13px;
+}
+.bloc {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.bloc .ligne {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+.bloc .ligne label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sous-titre {
+  font-size: 12px;
+}
+.raccourcis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 .aide {
   color: var(--gris);
   font-size: 11px;
-  margin-top: 2px;
+  margin: 2px 0 0;
 }
 select,
 input[type="text"],
@@ -111,10 +269,16 @@ input[type="date"],
 textarea {
   width: 100%;
   padding: 4px 6px;
-  border: 1px solid #bbb;
+  border: 1px solid #929292;
   border-radius: 4px;
   font: inherit;
   background: #fff;
+}
+.bloc .ligne input[type="number"] {
+  width: 64px;
+}
+.bloc .ligne input[type="date"] {
+  width: 140px;
 }
 textarea {
   min-height: 90px;
@@ -132,37 +296,10 @@ textarea {
   display: block;
   white-space: nowrap;
 }
-.filtres {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-  align-items: flex-end;
-  padding: 10px;
-  border: 1px solid var(--bord);
-  border-radius: 6px;
-  margin-bottom: 10px;
-}
-.filtres .bloc {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.filtres .ligne {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.filtres input[type="number"] {
-  width: 70px;
-}
-.filtres input[type="date"] {
-  width: 140px;
-}
 .puces {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  max-width: 520px;
 }
 .puce {
   border: 1px solid #bbb;
@@ -171,11 +308,15 @@ textarea {
   cursor: pointer;
   user-select: none;
   background: #fff;
+  color: #3a3a3a;
   font-size: 12px;
 }
 .puce.on {
   outline: 2px solid var(--bleu);
   font-weight: 600;
+}
+.puce.on::before {
+  content: "✓ ";
 }
 button {
   font: inherit;
@@ -194,15 +335,283 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
+button.icone {
+  padding: 2px 7px;
+  border-color: #bbb;
+  color: var(--gris);
+}
+button.lien {
+  border: none;
+  padding: 2px 0;
+  text-decoration: underline;
+  background: none;
+  align-self: flex-start;
+}
+/* ---------- Colonnes : liste unique, dans l'ordre de l'Excel ---------- */
+.liste-colonnes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.liste-colonnes > li {
+  background: #fff;
+  border: 1px solid var(--bord);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+:root[data-theme="dark"] .liste-colonnes > li {
+  background: #161616;
+}
+.liste-colonnes .tete {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.liste-colonnes .fleches {
+  display: flex;
+  flex-direction: column;
+}
+.liste-colonnes .fleches button {
+  border: 0;
+  padding: 0 4px;
+  line-height: 1.1;
+  color: var(--gris);
+  background: none;
+}
+.liste-colonnes .fleches button:disabled {
+  visibility: hidden;
+}
+.liste-colonnes .nom {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.liste-colonnes .nom b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.liste-colonnes .nom small {
+  color: var(--gris);
+  font-size: 11px;
+}
+.type-colonne {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  white-space: nowrap;
+  background: #eee;
+  color: #3a3a3a;
+}
+.type-colonne.calcul {
+  background: #e8edff;
+  color: #000091;
+}
+.type-colonne.decompte {
+  background: #fee9e5;
+  color: #8d2c00;
+}
+.type-colonne.fusion {
+  background: #fff1c2;
+  color: #3a2400;
+}
+.type-colonne.synthese {
+  background: #000091;
+  color: #fff;
+}
+.liste-colonnes .reglages {
+  margin: 6px 0 0 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.liste-colonnes .pied {
+  color: var(--gris);
+  font-size: 11px;
+  border: 1px dashed var(--bord);
+  background: none;
+}
+.ajout-colonne button.ajout {
+  border-style: dashed;
+}
+.choix-ajout {
+  margin-top: 6px;
+  background: #fff;
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+:root[data-theme="dark"] .choix-ajout {
+  background: #161616;
+}
+.choix-ajout[hidden] {
+  display: none;
+}
+.choix-ajout button.type {
+  border: 0;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+}
+.choix-ajout button.type:hover,
+.choix-ajout button.type[aria-pressed="true"] {
+  background: var(--bleu-clair);
+}
+.choix-ajout button.type b {
+  color: var(--bleu);
+}
+.choix-ajout button.type small {
+  color: var(--gris);
+}
+.choix-ajout .ligne {
+  display: flex;
+  gap: 6px;
+  padding: 4px 8px;
+}
+/* ---------- Conditions (filtres de colonnes) ---------- */
+.filtres-col .filtre {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid var(--bord);
+  border-radius: 6px;
+  margin-bottom: 4px;
+}
+:root[data-theme="dark"] .filtres-col .filtre {
+  background: #161616;
+}
+.filtres-col .ligne {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.filtres-col .ligne select.col,
+.filtres-col .ligne select.op {
+  width: auto;
+  max-width: 150px;
+}
+.filtres-col .ligne input[data-champ="val"] {
+  width: 130px;
+}
+.filtres-col .portee {
+  font-size: 12px;
+}
+.filtres-col .portee select {
+  width: auto;
+  max-width: 100%;
+}
+.filtres-col .portee input[type="number"] {
+  width: 70px;
+}
+.filtres-col .num-f {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--bleu);
+  min-width: 20px;
+}
+#formule {
+  width: 200px;
+}
+/* ---------- Résultat ---------- */
 .barre {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 6px 0 8px;
+  gap: 8px 12px;
+  margin-bottom: 8px;
   flex-wrap: wrap;
 }
 .barre .compte {
+  margin: 0;
+  flex: 1 1 280px;
+  font-size: 14px;
+}
+.barre .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.barre #btnExcel {
   font-weight: 600;
+}
+.etiquettes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.etiquettes:empty {
+  display: none;
+}
+.etiquette {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 2px 1px 9px;
+  border-radius: 12px;
+  background: var(--bleu-clair);
+  color: var(--bleu);
+  font-size: 12px;
+}
+.etiquette button {
+  border: 0;
+  background: none;
+  color: var(--bleu);
+  padding: 1px 6px;
+}
+.bande-albert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border: 1px solid #c1c1fb;
+  border-radius: 8px;
+  background: #f5f5fe;
+}
+:root[data-theme="dark"] .bande-albert {
+  background: var(--bleu-clair);
+  border-color: #3a3a6a;
+}
+.bande-albert[hidden] {
+  display: none;
+}
+.bande-albert strong {
+  color: var(--bleu);
+}
+.bande-albert .avancement {
+  flex: 1 1 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+.jauge {
+  height: 7px;
+  border-radius: 4px;
+  background: #dcdcf6;
+  overflow: hidden;
+  display: flex;
+}
+.jauge span:first-child {
+  background: var(--bleu);
+}
+.jauge span:last-child {
+  background: #8585f6;
 }
 .message {
   padding: 6px 10px;
@@ -222,7 +631,7 @@ button:disabled {
 }
 .tableau {
   overflow: auto;
-  max-height: calc(100vh - 120px);
+  max-height: calc(100vh - 170px);
   border: 1px solid var(--bord);
   border-radius: 6px;
 }
@@ -242,7 +651,6 @@ th {
   top: 0;
   background: var(--bleu-clair);
   cursor: pointer;
-  white-space: nowrap;
   font-size: 12px;
   z-index: 1;
 }
@@ -261,91 +669,47 @@ td.num {
   border-radius: 3px;
   padding: 0 5px;
   display: inline-block;
+  white-space: nowrap;
 }
-.filtres-col {
+.decompte-col {
   display: flex;
-  flex-direction: column;
   gap: 4px;
 }
-.filtres-col .ligne select.col {
-  width: 180px;
-}
-.filtres-col .ligne select.op {
-  width: 150px;
-}
-.filtres-col .ligne input[data-champ="val"] {
-  width: 200px;
-}
-.filtres-col .filtre {
+/* ---------- Fenêtre d'enregistrement ---------- */
+dialog .choix-enreg {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 4px 0;
-  border-bottom: 1px dashed var(--bord);
-}
-.filtres-col .filtre:last-of-type {
-  border-bottom: none;
-}
-.filtres-col .portee {
-  margin-left: 26px;
-  font-size: 12px;
-  flex-wrap: wrap;
-}
-.filtres-col .portee select {
-  width: auto;
-}
-.filtres-col .portee input[type="number"] {
-  width: 70px;
-}
-.filtres-col .resume {
-  margin-left: 26px;
-  font-size: 11px;
-  color: var(--gris);
-}
-#formule {
-  width: 200px;
-}
-.filtres-col .num-f {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--bleu);
-  min-width: 20px;
-}
-button.icone {
-  padding: 2px 7px;
-  border-color: #bbb;
-  color: var(--gris);
-}
-button.lien {
-  border: none;
-  padding: 2px 0;
-  text-decoration: underline;
-  background: none;
-  align-self: flex-start;
-}
-.modeles {
-  display: flex;
   gap: 6px;
-  align-items: center;
 }
-.modeles select {
-  width: 220px;
-}
-.modeles input {
-  width: 200px;
-}
-.decompte {
-  border: 1px solid var(--bord);
-  border-radius: 4px;
-  padding: 6px;
-  margin: 4px 0;
-}
-.decompte .ligne {
+dialog .choix-enreg label {
   display: flex;
-  gap: 4px;
+  gap: 8px;
+  align-items: flex-start;
+  border: 2px solid var(--bord);
+  border-radius: 6px;
+  padding: 8px 10px;
+  cursor: pointer;
 }
-.decompte > select {
-  margin-top: 4px;
+dialog .choix-enreg label:has(input:checked) {
+  border-color: var(--bleu);
+}
+dialog .choix-enreg small {
+  display: block;
+  color: var(--gris);
+}
+dialog .champ-nom {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 600;
+}
+dialog .champ-nom small {
+  font-weight: 400;
+  color: var(--gris);
+}
+dialog .note {
+  font-size: 12px;
+  color: var(--gris);
 }
 /* Synthèses par Albert (2.63.0-alpha.12) */
 td.synthese {

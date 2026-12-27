@@ -56,7 +56,8 @@ function docEssai({ avecTable = true } = {}) {
 
   // 1. document sans la table : rien
   let page = await ouvrir(docEssai({ avecTable: false }));
-  ok(await page.isHidden('#btnSyntheses') && !(await page.$$eval('#calcCols label', (l) => l.map((e) => e.textContent))).some((t) => /Synthèse/.test(t)), 'sans table Syntheses_IA : ni bouton ni colonne');
+  await page.click('#ongletColonnes'); await page.click('#ajoutColonne');
+  ok(await page.isHidden('#bandeAlbert') && await page.isHidden('#btnSyntheses') && !/Synthèse/.test(await page.textContent('#choixAjout')), 'sans table Syntheses_IA : ni bande, ni bouton, ni colonne');
   await page.close();
 
   page = await ouvrir(docEssai());
@@ -128,7 +129,7 @@ function docEssai({ avecTable = true } = {}) {
 
   // 6. export : seules les synthèses à jour
   const exporter = async () => {
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnExcel')]);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnExcel').then(() => page.click('#dlgSansEnreg'))]);
     const ExcelJS = require('exceljs'), wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(await dl.path());
     const f = wb.worksheets[0], n = f.getRow(1).values.indexOf('Synthèse (Albert)'), cle = f.getRow(1).values.indexOf('Etablissement');
     const valeurs = {}; f.eachRow((l, i) => { if (i > 1) valeurs[l.getCell(cle).value] = l.getCell(n).value; });

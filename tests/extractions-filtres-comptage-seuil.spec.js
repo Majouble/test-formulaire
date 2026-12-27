@@ -57,7 +57,7 @@ function docComptages() {
   await etat('F1 sur la dernière version de chaque dossier (le 3 : RAS le soir, ne compte plus)');
   await page.selectOption(`${F(0)} [data-champ=versions]`, 'toutes');
   // F2 : toutes les lignes, somme de Blessés ≥ 5
-  await page.click('#ajoutFiltreCol');
+  await page.keyboard.press('Escape'); await page.click('#ajoutFiltreCol');
   await page.selectOption(`${F(1)} [data-champ=portee]`, 'compter'); await page.waitForTimeout(100);
   console.log('SANS COLONNE + compter : 1er choix =', await page.$eval(`${F(1)} select.col option`, o => o.textContent));
   await page.selectOption(`${F(1)} [data-champ=mesure]`, 'sum'); await page.waitForTimeout(100);
@@ -70,7 +70,7 @@ function docComptages() {
   await page.selectOption(`${F(1)} [data-champ=mesure]`, 'max'); await page.waitForTimeout(200);
   await etat('F2 maximum de Blessés ≥ 5');
   // F3 : Description contient « blocage », jamais ; formule
-  await page.click('#ajoutFiltreCol');
+  await page.keyboard.press('Escape'); await page.click('#ajoutFiltreCol');
   await page.selectOption(`${F(2)} select.col`, 'Description'); await page.fill(`${F(2)} input[data-champ=val]`, 'blocage');
   await page.selectOption(`${F(2)} [data-champ=portee]`, 'jamais'); await page.waitForTimeout(150);
   await page.selectOption('#combinaison', 'formule'); await page.waitForTimeout(150);
@@ -82,13 +82,13 @@ function docComptages() {
   await page.fill('#formule', '1 OU (2 ET 3)'); await page.waitForTimeout(200);
   await etat('« 1 OU (2 ET 3) »');
   // F4 : opérateur ≥ sur un nombre, à chaque fois
-  await page.click('#ajoutFiltreCol');
+  await page.keyboard.press('Escape'); await page.click('#ajoutFiltreCol');
   await page.selectOption(`${F(3)} select.col`, 'Blesses'); await page.selectOption(`${F(3)} select.op`, 'ge'); await page.fill(`${F(3)} input[data-champ=val]`, '1');
   await page.selectOption(`${F(3)} [data-champ=portee]`, 'toutes'); await page.waitForTimeout(150);
   await page.fill('#formule', '4'); await page.waitForTimeout(200);
   await etat('« 4 » : Blessés ≥ 1 à chaque fois');
   await page.fill('#formule', '1 OU (2 ET 3)'); await page.waitForTimeout(200);
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnExcel')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnExcel').then(() => page.click('#dlgSansEnreg'))]);
   const ExcelJS = require('exceljs'), wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(await dl.path());
   const ws = wb.getWorksheet('Extraction'), en = ws.getRow(1).values.slice(1);
   const ix = en.findIndex(x => /^F1 :/.test(x)) + 1;
